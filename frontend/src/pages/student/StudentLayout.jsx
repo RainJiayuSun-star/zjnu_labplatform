@@ -7,56 +7,8 @@ import { projectsApi } from '../../api/projects.js';
 import StatusPill from '../../components/StatusPill.jsx';
 import Timeline from '../../components/Timeline.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { weekLongLabel } from '../../utils/dates.js';
 import StudentRightRail from './StudentRightRail.jsx';
-
-export function weekShortLabel(weekKey) {
-  if (!weekKey || typeof weekKey !== 'string') return 'Week';
-  const match = weekKey.match(/W(\d{2})$/i);
-  return match ? `W${match[1]}` : weekKey;
-}
-
-export function weekLongLabel(weekKey) {
-  if (!weekKey || typeof weekKey !== 'string') return 'Week';
-  const match = weekKey.match(/W(\d{2})$/i);
-  return match ? `Week ${Number(match[1])}` : weekKey;
-}
-
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-export function formatWeekDateRange(weekStart, weekEnd) {
-  const parse = (raw) => {
-    if (!raw || typeof raw !== 'string') return null;
-    const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (!match) return null;
-    return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
-  };
-  const s = parse(weekStart);
-  const e = parse(weekEnd);
-  if (!s || !e) return '';
-  if (s.year !== e.year) {
-    return `${SHORT_MONTHS[s.month - 1]} ${s.day}, ${s.year} – ${SHORT_MONTHS[e.month - 1]} ${e.day}, ${e.year}`;
-  }
-  return `${SHORT_MONTHS[s.month - 1]} ${s.day} – ${SHORT_MONTHS[e.month - 1]} ${e.day}, ${e.year}`;
-}
-
-export function formatShortDate(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
-export function formatTimestamp(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 function getJoinedYear(joinedAt) {
   if (!joinedAt) return null;

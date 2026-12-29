@@ -136,6 +136,7 @@ if docker compose -f "${COMPOSE_FILE}" ps --status running --services 2>/dev/nul
     cleanup_tmp() { rm -f "${TMP_BACKUP}"; }
     trap cleanup_tmp EXIT
 
+    umask 077
     echo "==> Creating pre-deploy database snapshot: ${BACKUP_FILE}"
     docker compose -f "${COMPOSE_FILE}" exec -T postgres sh -c 'pg_dump -U "${POSTGRES_USER:-labplatform}" -d "${POSTGRES_DB:-labplatform}"' | gzip > "${TMP_BACKUP}"
     gzip -t "${TMP_BACKUP}"

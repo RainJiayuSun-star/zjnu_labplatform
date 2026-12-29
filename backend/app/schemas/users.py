@@ -4,7 +4,12 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models import UserRole
-from app.schemas.auth import UserOut
+from app.schemas.auth import (
+    UserOut,
+    strip_optional_name,
+    strip_optional_text,
+    strip_required_name,
+)
 from app.services.auth import normalize_email
 
 _EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
@@ -31,18 +36,12 @@ class AdminUserCreateRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def validate_name(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            raise ValueError("Name cannot be empty")
-        return cleaned
+        return strip_required_name(value)
 
     @field_validator("degree_track")
     @classmethod
     def validate_degree_track(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        cleaned = value.strip()
-        return cleaned or None
+        return strip_optional_text(value)
 
 
 class AdminUserCreateResponse(BaseModel):
@@ -62,20 +61,12 @@ class AdminUserUpdateRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def validate_name(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        cleaned = value.strip()
-        if not cleaned:
-            raise ValueError("Name cannot be empty")
-        return cleaned
+        return strip_optional_name(value)
 
     @field_validator("degree_track")
     @classmethod
     def validate_degree_track(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        cleaned = value.strip()
-        return cleaned or None
+        return strip_optional_text(value)
 
     @model_validator(mode="after")
     def reject_null_required_fields(self) -> "AdminUserUpdateRequest":

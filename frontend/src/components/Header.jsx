@@ -2,12 +2,12 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import AccountMenu from './AccountMenu.jsx';
 
-export default function Header({ navItems = [], children }) {
+export default function Header({ navItems = [], inert = false, children }) {
   const { user, isAdmin, isAlumni } = useAuth();
   const homePath = isAdmin ? '/admin/reports' : '/student/weeks';
 
   return (
-    <div className="sticky top-0 z-30">
+    <div className="sticky top-0 z-30" inert={inert ? true : undefined}>
       <header className="bg-[#f9f9fd]/95 backdrop-blur-md border-b border-[#c2c7d0]/40 px-5 sm:px-6 h-16 flex items-center justify-between gap-4">
         <Link
           to={user ? homePath : '/login'}

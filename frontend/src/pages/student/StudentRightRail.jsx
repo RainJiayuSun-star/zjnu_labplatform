@@ -2,12 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import ProjectCard from '../../components/ProjectCard.jsx';
 import { ChevronIcon } from '../../components/Timeline.jsx';
-
-function shortWeek(weekKey) {
-  if (!weekKey || typeof weekKey !== 'string') return 'Week';
-  const match = weekKey.match(/W(\d{2})$/i);
-  return match ? `W${match[1]}` : weekKey;
-}
+import { weekShortLabel } from '../../utils/dates.js';
 
 export default function StudentRightRail({
   myProjects = [],
@@ -28,7 +23,7 @@ export default function StudentRightRail({
 
   const activeProjects = myProjects.filter((p) => p.status === 'ACTIVE');
   const completedProjects = myProjects.filter((p) => p.status === 'COMPLETED');
-  const weekTag = targetWeekKey ? shortWeek(targetWeekKey) : null;
+  const weekTag = targetWeekKey ? weekShortLabel(targetWeekKey) : null;
 
   return (
     <aside className="lg:col-span-3 bg-white border-t lg:border-t-0 lg:border-l border-[#e2e6ee] p-4 space-y-4">

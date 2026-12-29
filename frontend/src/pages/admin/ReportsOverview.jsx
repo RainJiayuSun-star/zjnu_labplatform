@@ -2,14 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { adminApi } from '../../api/admin.js';
 import { UserAvatar } from '../../components/AccountMenu.jsx';
-import StatusPill from '../../components/StatusPill.jsx';
+import StatusPill, {
+  StatusCountsGrid,
+  statusDotClass,
+  statusDotLabel,
+} from '../../components/StatusPill.jsx';
 import Timeline, { ChevronIcon } from '../../components/Timeline.jsx';
 import {
   formatTimestamp,
   formatWeekDateRange,
   weekLongLabel,
   weekShortLabel,
-} from '../student/StudentLayout.jsx';
+} from '../../utils/dates.js';
 import { formatAcademicMeta, parseYearFromAdminRoute } from './AdminLayout.jsx';
 
 function rowUrgencyRank(row) {
@@ -18,22 +22,6 @@ function rowUrgencyRank(row) {
   if (row.report.status === 'SLOW') return 1;
   if (row.report.status === 'NEED_PI' && row.report.request_resolved) return 2;
   return 3;
-}
-
-function dotColorClass(dot) {
-  if (!dot?.submitted) return 'border border-[#cbd2dd] bg-transparent';
-  if (dot.status === 'NEED_PI') {
-    return dot.request_resolved ? 'bg-[#376593]' : 'bg-[#c53030]';
-  }
-  if (dot.status === 'SLOW') return 'bg-[#d97706]';
-  return 'bg-[#2f855a]';
-}
-
-function dotStatusLabel(dot) {
-  if (!dot?.submitted) return 'Missing';
-  if (dot.status === 'NEED_PI') return dot.request_resolved ? 'Resolved' : 'Need PI';
-  if (dot.status === 'SLOW') return 'Slow';
-  return 'On Track';
 }
 
 function renderAdminWeekMeta(week) {
@@ -49,45 +37,6 @@ function renderAdminWeekMeta(week) {
     >
       {week.submitted_count}/{week.expected_count}
     </span>
-  );
-}
-
-function StatusCountsGrid({ counts }) {
-  const c = counts || {};
-  return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-      <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
-        <div className="text-[#515f74]">On Track</div>
-        <div className="text-base font-semibold text-[#1f6b3b] tabular-nums mt-0.5">
-          {c.on_track ?? 0}
-        </div>
-      </div>
-      <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
-        <div className="text-[#515f74]">Slow</div>
-        <div className="text-base font-semibold text-[#9a5b08] tabular-nums mt-0.5">
-          {c.slow ?? 0}
-        </div>
-      </div>
-      <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
-        <div className="text-[#515f74]">Need PI</div>
-        <div className="flex items-baseline gap-1.5 mt-0.5">
-          <span className="text-base font-semibold text-[#b42318] tabular-nums">
-            {c.need_pi ?? 0}
-          </span>
-          {c.need_pi > 0 && (
-            <span className="text-xs text-[#515f74] tabular-nums">
-              {c.open_need_pi ?? 0} open
-            </span>
-          )}
-        </div>
-      </div>
-      <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
-        <div className="text-[#515f74]">Missing</div>
-        <div className="text-base font-semibold text-[#515f74] tabular-nums mt-0.5">
-          {c.missing ?? 0}
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -934,13 +883,30 @@ export default function ReportsOverview() {
                       >
                         {/* Compact Row */}
                         <div
+                          role="button"
+                          tabIndex={0}
+                          aria-expanded={isExp}
                           onClick={() => {
                             setExpandedUserId((prev) =>
                               prev === row.user_id ? null : row.user_id,
                             );
                             setHighlightedUserId(null);
                           }}
-                          className="py-3.5 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-start cursor-pointer hover:bg-[#fcfcfd] -mx-2 px-2 rounded-lg transition"
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Enter' && e.key !== ' ') return;
+                            if (
+                              e.target !== e.currentTarget &&
+                              e.target.closest?.('button, a, input, select, textarea')
+                            ) {
+                              return;
+                            }
+                            e.preventDefault();
+                            setExpandedUserId((prev) =>
+                              prev === row.user_id ? null : row.user_id,
+                            );
+                            setHighlightedUserId(null);
+                          }}
+                          className="py-3.5 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-start cursor-pointer hover:bg-[#fcfcfd] -mx-2 px-2 rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79]/40"
                         >
                           <div className="md:col-span-3 space-y-1">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -1013,7 +979,7 @@ export default function ReportsOverview() {
                                   <div className="flex items-center gap-1.5">
                                     {(strip.dots || []).map((dot) => {
                                       const short = weekShortLabel(dot.week_key);
-                                      const label = dotStatusLabel(dot);
+                                      const label = statusDotLabel(dot);
                                       return (
                                         <button
                                           key={dot.week_key}
@@ -1029,7 +995,7 @@ export default function ReportsOverview() {
                                         >
                                           <span className="tabular-nums">{short}</span>
                                           <span
-                                            className={`inline-block w-2 h-2 rounded-full ${dotColorClass(dot)}`}
+                                            className={`inline-block w-2 h-2 rounded-full ${statusDotClass(dot)}`}
                                             aria-hidden="true"
                                           />
                                         </button>

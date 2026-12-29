@@ -279,6 +279,7 @@ async def build_project_recent_summary(
             .where(
                 ProjectUpdate.project_id == project_id,
                 WeeklyReport.week_start >= cutoff_start,
+                WeeklyReport.week_start <= current_week.week_start,
             )
         )
     ).scalar_one()

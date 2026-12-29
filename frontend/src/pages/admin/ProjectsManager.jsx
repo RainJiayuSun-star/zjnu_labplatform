@@ -8,11 +8,13 @@ import StatusPill from '../../components/StatusPill.jsx';
 import { ChevronIcon } from '../../components/Timeline.jsx';
 import {
   ProjectCollaborationSection,
+  ProjectMetaCard,
+  ProjectProgressCard,
   ProjectReferencesSection,
   ProjectStagesSection,
-  getProgressStageLabel,
-} from '../student/ProjectBlueprint.jsx';
-import { weekShortLabel } from '../student/StudentLayout.jsx';
+  computeLeadNames,
+} from '../../components/ProjectSections.jsx';
+import { weekShortLabel } from '../../utils/dates.js';
 
 const VISIBILITY_OPTIONS = [
   {
@@ -102,10 +104,6 @@ function ProjectDetailPane({
     setProgressDraft(project.progress_value ?? 0);
   }, [project.id, project.progress_value]);
 
-  const [editingMeta, setEditingMeta] = useState(false);
-  const [titleDraft, setTitleDraft] = useState(project.title || '');
-  const [thesisDraft, setThesisDraft] = useState(project.thesis || '');
-  const [proposalDraft, setProposalDraft] = useState(project.proposal_note || '');
   const [savingMeta, setSavingMeta] = useState(false);
 
   const [savingStages, setSavingStages] = useState(false);
@@ -117,7 +115,8 @@ function ProjectDetailPane({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState('');
 
-  const progressDirty = progressDraft !== (project.progress_value ?? 0);
+  const creatorFallback =
+    directoryUsers.find((u) => u.id === project.created_by)?.name || '';
   const hasDirectUpdates = (project.team_notes || []).some((n) => n.kind === 'project_update');
   const rs = project.recent_summary;
   const freshness =
@@ -147,25 +146,12 @@ function ProjectDetailPane({
     }
   }
 
-  async function handleSaveMeta(e) {
-    e.preventDefault();
-    const cleaned = titleDraft.trim();
-    if (!cleaned) {
-      setError('Project title is required.');
-      return;
-    }
+  async function handleSaveMeta(payload) {
     setSavingMeta(true);
     setError('');
     try {
-      const updated = await projectsApi.update(project.id, {
-        title: cleaned,
-        thesis: thesisDraft.trim(),
-        proposal_note: proposalDraft.trim(),
-      });
+      const updated = await projectsApi.update(project.id, payload);
       onReplaceProject(updated);
-      setEditingMeta(false);
-    } catch (err) {
-      setError(err?.message || 'Unable to save project details.');
     } finally {
       setSavingMeta(false);
     }
@@ -217,7 +203,15 @@ function ProjectDetailPane({
     setSavingStages(true);
     try {
       const savedStages = await projectsApi.replaceStages(project.id, nextStages);
-      onReplaceProject({ ...project, stages: savedStages });
+      const activeStageLabel = savedStages.find((s) => s.status === 'ACTIVE')?.name ?? null;
+      onReplaceProject({
+        ...project,
+        stages: savedStages,
+        active_stage_label: activeStageLabel,
+        recent_summary: project.recent_summary
+          ? { ...project.recent_summary, active_stage_label: activeStageLabel }
+          : project.recent_summary,
+      });
     } finally {
       setSavingStages(false);
     }
@@ -252,13 +246,23 @@ function ProjectDetailPane({
   async function handleInviteMember(payload) {
     const added = await projectsApi.addMember(project.id, payload);
     const members = [...(project.members || []), added];
-    onReplaceProject({ ...project, member_count: members.length, members });
+    onReplaceProject({
+      ...project,
+      member_count: members.length,
+      members,
+      lead_names: computeLeadNames(members, creatorFallback),
+    });
   }
 
   async function handleRemoveMember(userId) {
     await projectsApi.removeMember(project.id, userId);
     const members = (project.members || []).filter((m) => m.user_id !== userId);
-    onReplaceProject({ ...project, member_count: members.length, members });
+    onReplaceProject({
+      ...project,
+      member_count: members.length,
+      members,
+      lead_names: computeLeadNames(members, creatorFallback),
+    });
   }
 
   return (
@@ -294,51 +298,16 @@ function ProjectDetailPane({
         </div>
       )}
 
-      {/* Manual progress slider (zero % text) */}
-      <section className="bg-white rounded-xl border border-[#e2e6ee] p-5 space-y-3 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-semibold text-[#1c2430]">Overall Stage Progress</span>
-          <span className="text-[#515f74]">{getProgressStageLabel(progressDraft)}</span>
-        </div>
-        <div
-          className="w-full h-2 rounded-full bg-[#e8ecf2] overflow-hidden"
-          role="progressbar"
-          aria-valuenow={progressDraft}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label={`${project.title} progress`}
-        >
-          <div
-            className={`h-full rounded-full transition-all duration-200 ${
-              project.status === 'COMPLETED' ? 'bg-[#1f6b3b]' : 'bg-[#376593]'
-            }`}
-            style={{ width: `${Math.max(0, Math.min(100, Number(progressDraft) || 0))}%` }}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-3 pt-1">
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={5}
-            value={progressDraft}
-            aria-label="Project progress"
-            aria-valuetext={getProgressStageLabel(progressDraft)}
-            onChange={(e) => setProgressDraft(Number(e.target.value))}
-            className="flex-1 min-w-[160px] accent-[#194d79] cursor-pointer"
-          />
-          {progressDirty && (
-            <button
-              type="button"
-              disabled={savingProgress}
-              onClick={handleSaveProgress}
-              className="academic-blue px-3 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
-            >
-              {savingProgress ? 'Saving...' : 'Save Progress'}
-            </button>
-          )}
-        </div>
-      </section>
+      <ProjectProgressCard
+        title={project.title}
+        status={project.status}
+        progressValue={project.progress_value}
+        progressDraft={progressDraft}
+        canEdit
+        saving={savingProgress}
+        onChangeDraft={setProgressDraft}
+        onSave={handleSaveProgress}
+      />
 
       {/* Fixed-format Recent Summary */}
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-2">
@@ -350,95 +319,16 @@ function ProjectDetailPane({
         </p>
       </section>
 
-      {/* Research Question & Proposal Notes */}
-      <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3 text-xs">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-            Research Question
-          </h3>
-          {!editingMeta && (
-            <button
-              type="button"
-              onClick={() => {
-                setTitleDraft(project.title || '');
-                setThesisDraft(project.thesis || '');
-                setProposalDraft(project.proposal_note || '');
-                setEditingMeta(true);
-              }}
-              className="text-[#194d79] font-medium hover:underline cursor-pointer"
-            >
-              Edit
-            </button>
-          )}
-        </div>
-
-        {editingMeta ? (
-          <form onSubmit={handleSaveMeta} className="space-y-3">
-            <div className="space-y-1">
-              <label htmlFor="adm-proj-title" className="block font-medium text-[#515f74]">
-                Project Title
-              </label>
-              <input
-                id="adm-proj-title"
-                type="text"
-                value={titleDraft}
-                onChange={(e) => setTitleDraft(e.target.value)}
-                className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-sm text-[#1c2430] focus:outline-none focus:border-[#194d79]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="adm-proj-thesis" className="block font-medium text-[#515f74]">
-                Research Question
-              </label>
-              <textarea
-                id="adm-proj-thesis"
-                rows={3}
-                value={thesisDraft}
-                onChange={(e) => setThesisDraft(e.target.value)}
-                className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-sm text-[#1c2430] leading-relaxed focus:outline-none focus:border-[#194d79] resize-none"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="adm-proj-proposal" className="block font-medium text-[#515f74]">
-                Proposal &amp; Notes
-              </label>
-              <textarea
-                id="adm-proj-proposal"
-                rows={2}
-                value={proposalDraft}
-                onChange={(e) => setProposalDraft(e.target.value)}
-                className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] leading-relaxed focus:outline-none focus:border-[#194d79] resize-none"
-              />
-            </div>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setEditingMeta(false)}
-                className="px-3 py-1.5 rounded-lg border border-[#d6dce6] text-[#515f74] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingMeta}
-                className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
-              >
-                {savingMeta ? 'Saving...' : 'Save Details'}
-              </button>
-            </div>
-          </form>
-        ) : (
-          <>
-            <p className="text-sm text-[#1c2430] leading-relaxed">
-              {project.thesis || 'No research question added yet.'}
-            </p>
-            <div className="pt-2 border-t border-[#eef0f5] text-[#515f74] leading-relaxed">
-              <span className="font-semibold text-[#1c2430]">Proposal &amp; Notes:</span>{' '}
-              {project.proposal_note || 'No proposal notes yet.'}
-            </div>
-          </>
-        )}
-      </section>
+      <ProjectMetaCard
+        key={`meta-${project.id}`}
+        heading="Research Question"
+        thesisLabel="Research Question"
+        idPrefix="adm-proj"
+        project={project}
+        canEdit
+        saving={savingMeta}
+        onSave={handleSaveMeta}
+      />
 
       <ProjectStagesSection
         key={`stages-${project.id}`}

@@ -1,24 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { adminApi } from '../../api/admin.js';
-import { weekShortLabel } from '../student/StudentLayout.jsx';
-
-function cellDotClass(cell) {
-  if (!cell?.submitted) return 'border border-[#cbd2dd] bg-transparent';
-  if (cell.status === 'NEED_PI') {
-    return cell.request_resolved ? 'bg-[#376593]' : 'bg-[#c53030]';
-  }
-  if (cell.status === 'SLOW') return 'bg-[#d97706]';
-  return 'bg-[#2f855a]';
-}
-
-function cellStatusText(cell) {
-  if (!cell?.expected) return 'Not expected';
-  if (!cell?.submitted) return 'Missing';
-  if (cell.status === 'NEED_PI') return cell.request_resolved ? 'Resolved' : 'Need PI';
-  if (cell.status === 'SLOW') return 'Slow';
-  return 'On Track';
-}
+import { statusDotClass, statusDotLabel } from '../../components/StatusPill.jsx';
+import { ChevronIcon } from '../../components/Timeline.jsx';
+import { weekShortLabel } from '../../utils/dates.js';
 
 export default function AnalyticsPage() {
   const navigate = useNavigate();
@@ -67,18 +52,10 @@ export default function AnalyticsPage() {
             <option value={8}>Last 8 Weeks</option>
             <option value={4}>Last 4 Weeks</option>
           </select>
-          <svg
+          <ChevronIcon
+            open
             className="w-3.5 h-3.5 text-[#515f74] pointer-events-none absolute right-2.5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m6 9 6 6 6-6" />
-          </svg>
+          />
         </div>
       </div>
 
@@ -136,7 +113,7 @@ export default function AnalyticsPage() {
                           </td>
                           {(row.cells || []).map((cell) => {
                             const short = weekShortLabel(cell.week_key);
-                            const label = cellStatusText(cell);
+                            const label = statusDotLabel(cell, { checkExpected: true });
                             if (!cell.expected && !cell.submitted) {
                               return (
                                 <td
@@ -162,7 +139,7 @@ export default function AnalyticsPage() {
                                   className="p-1.5 rounded-md hover:bg-[#eef4f9] transition cursor-pointer"
                                 >
                                   <span
-                                    className={`inline-block w-2.5 h-2.5 rounded-full ${cellDotClass(cell)}`}
+                                    className={`inline-block w-2.5 h-2.5 rounded-full ${statusDotClass(cell)}`}
                                     aria-hidden="true"
                                   />
                                 </button>

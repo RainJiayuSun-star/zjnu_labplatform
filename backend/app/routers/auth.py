@@ -203,10 +203,15 @@ async def upload_avatar(
 @router.post("/account/password", response_model=PasswordChangeResponse)
 async def change_password(
     payload: PasswordChangeRequest,
-    user: User = Depends(require_active_user),
+    user: User = Depends(allow_password_change_only_if_forced),
     auth: tuple[User, Session] = Depends(get_authenticated_session),
     db: AsyncSession = Depends(get_db),
 ) -> PasswordChangeResponse:
+    if not user.is_active and not user.must_change_password:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is inactive",
+        )
     if not verify_password(payload.current_password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

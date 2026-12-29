@@ -33,6 +33,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
+umask 077
 echo "==> Dumping PostgreSQL database to ${DAILY_DB}"
 docker compose -f "${COMPOSE_FILE}" exec -T postgres sh -c 'pg_dump -U "${POSTGRES_USER:-labplatform}" -d "${POSTGRES_DB:-labplatform}"' | gzip > "${TMP_DB}"
 gzip -t "${TMP_DB}"

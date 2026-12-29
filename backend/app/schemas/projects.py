@@ -149,7 +149,7 @@ class ProjectStagesReplaceRequest(BaseModel):
 
 class ProjectCreateRequest(BaseModel):
     title: str = Field(max_length=200)
-    thesis: str = Field(default="", max_length=2000)
+    thesis: str = Field(default="", max_length=4000)
     proposal_note: str = Field(default="", max_length=4000)
     progress_value: int = Field(default=15, ge=0, le=100)
     stages: list[ProjectStageInput] | None = Field(default=None, max_length=50)
@@ -167,7 +167,7 @@ class ProjectCreateRequest(BaseModel):
 
 class ProjectUpdateRequest(BaseModel):
     title: str | None = Field(default=None, max_length=200)
-    thesis: str | None = Field(default=None, max_length=2000)
+    thesis: str | None = Field(default=None, max_length=4000)
     proposal_note: str | None = Field(default=None, max_length=4000)
     progress_value: int | None = Field(default=None, ge=0, le=100)
     status: ProjectStatus | None = None

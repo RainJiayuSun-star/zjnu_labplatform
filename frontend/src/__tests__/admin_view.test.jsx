@@ -987,7 +987,7 @@ describe('Admin View', () => {
     renderApp(['/admin/settings']);
 
     expect(await screen.findByRole('heading', { name: 'Lab Settings' })).toBeInTheDocument();
-    expect(screen.getByText('Zhao Lei')).toBeInTheDocument();
+    expect(await screen.findByText('Zhao Lei')).toBeInTheDocument();
     expect(screen.getByText('Wu Jing')).toBeInTheDocument();
 
     // Self-deactivation button for Dr. Sun is disabled
@@ -1163,5 +1163,127 @@ describe('Admin View', () => {
     await Promise.resolve();
     expect(screen.getByText('Li Tao')).toBeInTheDocument();
     expect(screen.queryByText('Zhao Lei')).not.toBeInTheDocument();
+  });
+
+  it('supports keyboard Enter/Space on member rows without hijacking nested Seen button', async () => {
+    const overview = makeWeekOverview();
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') return jsonResponse(overview);
+      if (url.pathname === '/api/v1/admin/reports/rep-zhao/seen') {
+        return jsonResponse({ ...overview.member_updates[0].report, seen_by_admin: true });
+      }
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/reports']);
+    expect(await screen.findByRole('heading', { name: 'Week 51' })).toBeInTheDocument();
+
+    const rowContainer = document.getElementById('member-row-stu-zhao');
+    const toggleRow = within(rowContainer).getByRole('button', { name: /Zhao Lei/i });
+    expect(toggleRow).toHaveAttribute('aria-expanded', 'false');
+
+    // Pressing Enter on nested Seen button triggers Seen without expanding row
+    const seenBtn = within(toggleRow).getByRole('button', { name: 'Seen' });
+    seenBtn.focus();
+    await user.keyboard('{Enter}');
+    expect(toggleRow).toHaveAttribute('aria-expanded', 'false');
+
+    // Pressing Enter/Space on the row itself toggles expansion
+    toggleRow.focus();
+    await user.keyboard('{Enter}');
+    expect(toggleRow).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard(' ');
+    expect(toggleRow).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('syncs active_stage_label and lead_names in ProjectsManager and disables sibling stage buttons during edit', async () => {
+    const project = {
+      ...ACTIVE_PROJ_1,
+      created_by: 'admin-1',
+      lead_names: 'Zhao Lei',
+      active_stage_label: 'Data Collection',
+      stages: [
+        { id: 'st-1', project_id: 'proj-1', position: 0, name: 'Literature', timeframe_label: 'Sep', status: 'DONE' },
+        { id: 'st-2', project_id: 'proj-1', position: 1, name: 'Data Collection', timeframe_label: 'Oct', status: 'ACTIVE' },
+      ],
+      members: [
+        { user_id: 'stu-zhao', name: 'Zhao Lei', avatar_url: null, member_role: 'LEAD', is_active: true, invited_by: 'admin-1', joined_at: '2026-09-01T00:00:00Z' },
+        { user_id: 'stu-wu', name: 'Wu Jing', avatar_url: null, member_role: 'COLLABORATOR', is_active: true, invited_by: 'admin-1', joined_at: '2026-09-02T00:00:00Z' },
+      ],
+    };
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init.method || 'GET').toUpperCase();
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/projects' && method === 'GET') return jsonResponse([project]);
+      if (url.pathname === '/api/v1/directions' && method === 'GET') return jsonResponse([]);
+      if (url.pathname === '/api/v1/users' && method === 'GET') {
+        return jsonResponse([
+          { id: 'stu-zhao', name: 'Zhao Lei', email: 'zhao@zjnu.edu.cn' },
+          { id: 'stu-wu', name: 'Wu Jing', email: 'wu@zjnu.edu.cn' },
+          { id: 'stu-li', name: 'Li Tao', email: 'li@zjnu.edu.cn' },
+        ]);
+      }
+      if (url.pathname === '/api/v1/projects/proj-1' && method === 'GET') return jsonResponse(project);
+      if (url.pathname === '/api/v1/projects/proj-1/stages' && method === 'PUT') {
+        const body = JSON.parse(init.body);
+        return jsonResponse(body.stages.map((s, idx) => ({ ...s, id: s.id || `st-new-${idx}`, project_id: 'proj-1', position: idx })));
+      }
+      if (url.pathname === '/api/v1/projects/proj-1/members' && method === 'POST') {
+        const body = JSON.parse(init.body);
+        return jsonResponse({
+          user_id: body.user_id,
+          name: 'Li Tao',
+          avatar_url: null,
+          member_role: body.member_role,
+          is_active: true,
+          invited_by: 'admin-1',
+          joined_at: '2026-12-01T00:00:00Z',
+        });
+      }
+      if (url.pathname === '/api/v1/projects/proj-1/members/stu-zhao' && method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/projects/proj-1']);
+    const main = await screen.findByRole('main');
+    expect(await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+
+    // Editing first stage disables sibling stage buttons
+    const editButtons = within(main).getAllByRole('button', { name: 'Edit' });
+    // index 0 is Research Question Edit; index 1 is Literature Edit; index 2 is Data Collection Edit
+    await user.click(editButtons[1]);
+    expect(within(main).getByRole('button', { name: 'Move Data Collection up' })).toBeDisabled();
+    expect(within(main).getByRole('button', { name: 'Move Data Collection down' })).toBeDisabled();
+
+    // Change Literature to ACTIVE (and save), verifying active_stage_label updates immediately
+    await user.selectOptions(within(main).getByLabelText('Stage status'), 'ACTIVE');
+    await user.click(within(main).getByRole('button', { name: 'Save Stage' }));
+    await waitFor(() =>
+      expect(within(main).getByText(/active stage: Literature/i)).toBeInTheDocument(),
+    );
+
+    // Invite Li Tao as LEAD -> lead_names updates immediately
+    await user.click(within(main).getByRole('button', { name: '+ Invite Collaborator' }));
+    await user.selectOptions(within(main).getByLabelText('Select collaborator'), 'stu-li');
+    await user.selectOptions(within(main).getByLabelText('Member role'), 'LEAD');
+    await user.click(within(main).getByRole('button', { name: 'Invite' }));
+    await waitFor(() =>
+      expect(within(main).getByText(/Lead: Zhao Lei, Li Tao/i)).toBeInTheDocument(),
+    );
+
+    // Remove Zhao Lei -> lead_names updates to Li Tao
+    await user.click(within(main).getByRole('button', { name: 'Remove Zhao Lei' }));
+    await waitFor(() =>
+      expect(within(main).getByText(/Lead: Li Tao/i)).toBeInTheDocument(),
+    );
   });
 });

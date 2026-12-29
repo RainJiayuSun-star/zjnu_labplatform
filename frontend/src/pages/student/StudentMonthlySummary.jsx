@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { meApi } from '../../api/me.js';
-import { weekShortLabel } from './StudentLayout.jsx';
+import { StatusCountsGrid } from '../../components/StatusPill.jsx';
+import { weekShortLabel } from '../../utils/dates.js';
 
 export default function StudentMonthlySummary() {
   const { yearMonth } = useParams();
@@ -79,32 +80,7 @@ export default function StudentMonthlySummary() {
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-          <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
-            <div className="text-[#515f74]">On Track</div>
-            <div className="text-base font-semibold text-[#1f6b3b] tabular-nums mt-0.5">
-              {counts.on_track ?? 0}
-            </div>
-          </div>
-          <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
-            <div className="text-[#515f74]">Slow</div>
-            <div className="text-base font-semibold text-[#9a5b08] tabular-nums mt-0.5">
-              {counts.slow ?? 0}
-            </div>
-          </div>
-          <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
-            <div className="text-[#515f74]">Need PI</div>
-            <div className="text-base font-semibold text-[#b42318] tabular-nums mt-0.5">
-              {counts.need_pi ?? 0}
-            </div>
-          </div>
-          <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
-            <div className="text-[#515f74]">Missing</div>
-            <div className="text-base font-semibold text-[#515f74] tabular-nums mt-0.5">
-              {counts.missing ?? 0}
-            </div>
-          </div>
-        </div>
+        <StatusCountsGrid counts={counts} />
       </section>
 
       {/* Project Updates & Milestones */}

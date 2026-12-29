@@ -104,7 +104,9 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
     expect(dialog).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Account Settings' })).not.toBeInTheDocument();
     const header = screen.getByRole('banner', { hidden: true });
-    expect(header.closest('[inert]')).not.toBeNull();
+    const inertEl = header.closest('[inert]');
+    expect(inertEl).not.toBeNull();
+    expect(inertEl.className).toContain('sticky');
     const currentPasswordInput = within(dialog).getByLabelText(/current.*password/i);
     expect(currentPasswordInput).toHaveFocus();
 

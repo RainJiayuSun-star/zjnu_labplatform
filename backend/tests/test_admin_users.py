@@ -618,3 +618,77 @@ async def test_self_targeted_endpoints_refresh_stale_identity_map_admin(
                 )
             ).scalars().all()
             assert periods == []
+
+
+@pytest.mark.asyncio
+async def test_alumni_password_reset_allows_forced_rotation_then_stays_read_only(
+    test_engine: AsyncEngine,
+    db_session: AsyncSession,
+):
+    admin = await _seed_user(db_session, email="pi@zjnu.edu.cn", name="Dr. Sun", role=UserRole.ADMIN)
+    alumni = await _seed_user(
+        db_session,
+        email="alumni@zjnu.edu.cn",
+        name="Wu Jing",
+        role=UserRole.STUDENT,
+        is_active=False,
+        participates_in_reports=False,
+    )
+
+    admin_c = await _open_client_for_user(test_engine, admin.email)
+    old_alumni_c = await _open_client_for_user(test_engine, alumni.email)
+    try:
+        reset_resp = await admin_c.post(f"/api/v1/admin/users/{alumni.id}/reset-password")
+        assert reset_resp.status_code == 200, reset_resp.text
+        temp_pw = reset_resp.json()["temp_password"]
+
+        # Existing session was revoked by reset; login with temp password succeeds.
+        assert (await old_alumni_c.get("/api/v1/auth/me")).status_code == 401
+
+        alumni_c1 = await _open_client_for_user(test_engine, alumni.email, password=temp_pw)
+        alumni_c2 = await _open_client_for_user(test_engine, alumni.email, password=temp_pw)
+        try:
+            me_before = await alumni_c1.get("/api/v1/auth/me")
+            assert me_before.status_code == 200
+            assert me_before.json()["must_change_password"] is True
+            assert me_before.json()["is_active"] is False
+
+            # Blocked from export while must_change_password=True.
+            assert (await alumni_c1.get("/api/v1/me/export?format=json")).status_code == 403
+
+            # Forced password rotation succeeds for inactive alumni and revokes sibling sessions.
+            rotate_resp = await alumni_c1.post(
+                "/api/v1/account/password",
+                json={"current_password": temp_pw, "new_password": "NewAlumniPassword!9"},
+            )
+            assert rotate_resp.status_code == 200, rotate_resp.text
+            assert rotate_resp.json()["must_change_password"] is False
+
+            assert (await alumni_c2.get("/api/v1/auth/me")).status_code == 401
+
+            # Alumni can now read /auth/me and /me/export.
+            me_after = await alumni_c1.get("/api/v1/auth/me")
+            assert me_after.status_code == 200
+            assert me_after.json()["must_change_password"] is False
+            assert (await alumni_c1.get("/api/v1/me/export?format=json")).status_code == 200
+
+            # Read-only enforcement remains active for mutations and subsequent password changes.
+            assert (
+                await alumni_c1.patch("/api/v1/account/profile", json={"name": "Edited Name"})
+            ).status_code == 403
+            assert (
+                await alumni_c1.post(
+                    "/api/v1/account/password",
+                    json={
+                        "current_password": "NewAlumniPassword!9",
+                        "new_password": "AnotherPassword!10",
+                    },
+                )
+            ).status_code == 403
+        finally:
+            await alumni_c1.aclose()
+            await alumni_c2.aclose()
+    finally:
+        await admin_c.aclose()
+        await old_alumni_c.aclose()
+        app.dependency_overrides.clear()
