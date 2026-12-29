@@ -4,6 +4,12 @@ import Header from './components/Header.jsx';
 import ForcePasswordChangeModal from './components/ForcePasswordChangeModal.jsx';
 import SignInPage from './pages/shared/SignInPage.jsx';
 import AccountSettingsPage from './pages/shared/AccountSettingsPage.jsx';
+import StudentLayout from './pages/student/StudentLayout.jsx';
+import WeekWorkspace from './pages/student/WeekWorkspace.jsx';
+import StudentMonthlySummary from './pages/student/StudentMonthlySummary.jsx';
+import ProjectBlueprint from './pages/student/ProjectBlueprint.jsx';
+import NewProjectForm from './pages/student/NewProjectForm.jsx';
+import OpenDirectionDetail from './pages/student/OpenDirectionDetail.jsx';
 
 function LoadingScreen() {
   return (
@@ -112,52 +118,15 @@ export default function App() {
         <Route path="/" element={<RoleHomeRedirect />} />
         <Route path="/account" element={<AccountSettingsPage />} />
 
-        {/* Student workspace routes (implemented in Task 7) */}
-        <Route
-          path="/student/weeks/:weekKey?"
-          element={
-            <WorkspacePlaceholder
-              title="Weekly Reports"
-              description="Student weekly reporting workspace will be mounted here."
-            />
-          }
-        />
-        <Route
-          path="/student/months/:yearMonth"
-          element={
-            <WorkspacePlaceholder
-              title="Monthly Summary"
-              description="Student monthly summary view will be mounted here."
-            />
-          }
-        />
-        <Route
-          path="/student/projects/new"
-          element={
-            <WorkspacePlaceholder
-              title="New Project"
-              description="Project creation form will be mounted here."
-            />
-          }
-        />
-        <Route
-          path="/student/projects/:id"
-          element={
-            <WorkspacePlaceholder
-              title="Project Blueprint"
-              description="Project detail view will be mounted here."
-            />
-          }
-        />
-        <Route
-          path="/student/directions/:id"
-          element={
-            <WorkspacePlaceholder
-              title="Open Research Direction"
-              description="Research direction detail view will be mounted here."
-            />
-          }
-        />
+        {/* Student workspace routes */}
+        <Route path="/student" element={<StudentLayout />}>
+          <Route index element={<Navigate to="/student/weeks" replace />} />
+          <Route path="weeks/:weekKey?" element={<WeekWorkspace />} />
+          <Route path="months/:yearMonth" element={<StudentMonthlySummary />} />
+          <Route path="projects/new" element={<NewProjectForm />} />
+          <Route path="projects/:id" element={<ProjectBlueprint />} />
+          <Route path="directions/:id" element={<OpenDirectionDetail />} />
+        </Route>
 
         {/* Administrator workspace routes (implemented in Task 8) */}
         <Route element={<RequireAdmin />}>
