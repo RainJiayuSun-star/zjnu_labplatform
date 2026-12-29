@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { projectsApi } from '../../api/projects.js';
 import { UserAvatar } from '../../components/AccountMenu.jsx';
@@ -324,7 +324,21 @@ export function ProjectReferencesSection({
   const [adding, setAdding] = useState(false);
   const [citation, setCitation] = useState('');
   const [url, setUrl] = useState('');
+  const [removingId, setRemovingId] = useState(null);
   const [error, setError] = useState('');
+
+  async function handleDelete(refId) {
+    if (removingId || !onDeleteReference) return;
+    setRemovingId(refId);
+    setError('');
+    try {
+      await onDeleteReference(refId);
+    } catch (err) {
+      setError(err?.message || 'Unable to remove reference.');
+    } finally {
+      setRemovingId(null);
+    }
+  }
 
   async function handleAdd(e) {
     e.preventDefault();
@@ -394,11 +408,11 @@ export function ProjectReferencesSection({
                 {canEdit && onDeleteReference && (
                   <button
                     type="button"
-                    disabled={saving}
-                    onClick={() => onDeleteReference(ref.id)}
-                    className="shrink-0 text-[#8a96a8] hover:text-[#b42318] cursor-pointer"
+                    disabled={saving || removingId === ref.id}
+                    onClick={() => handleDelete(ref.id)}
+                    className="shrink-0 text-[#8a96a8] hover:text-[#b42318] disabled:opacity-50 cursor-pointer"
                   >
-                    Remove
+                    {removingId === ref.id ? 'Removing...' : 'Remove'}
                   </button>
                 )}
               </li>
@@ -464,7 +478,21 @@ export function ProjectCollaborationSection({
   const [selectedUserId, setSelectedUserId] = useState('');
   const [memberRole, setMemberRole] = useState('COLLABORATOR');
   const [saving, setSaving] = useState(false);
+  const [removingUserId, setRemovingUserId] = useState(null);
   const [error, setError] = useState('');
+
+  async function handleRemove(userId) {
+    if (removingUserId || !onRemoveMember) return;
+    setRemovingUserId(userId);
+    setError('');
+    try {
+      await onRemoveMember(userId);
+    } catch (err) {
+      setError(err?.message || 'Unable to remove collaborator.');
+    } finally {
+      setRemovingUserId(null);
+    }
+  }
 
   const existingIds = new Set(members.map((m) => m.user_id));
   const candidates = directoryUsers.filter((u) => !existingIds.has(u.id));
@@ -571,6 +599,12 @@ export function ProjectCollaborationSection({
         </form>
       )}
 
+      {error && !inviting && (
+        <div className="px-5 py-2.5 border-b border-[#eef0f5] bg-[#fffaf8] text-xs text-[#b42318]">
+          {error}
+        </div>
+      )}
+
       {/* Team Members Roster */}
       <div className="px-5 py-3.5 border-b border-[#eef0f5] flex flex-wrap gap-2.5">
         {members.map((m) => (
@@ -596,9 +630,10 @@ export function ProjectCollaborationSection({
             {canManageMembers && members.length > 1 && onRemoveMember && (
               <button
                 type="button"
+                disabled={removingUserId === m.user_id}
                 aria-label={`Remove ${m.name}`}
-                onClick={() => onRemoveMember(m.user_id)}
-                className="text-[#8a96a8] hover:text-[#b42318] cursor-pointer ml-0.5"
+                onClick={() => handleRemove(m.user_id)}
+                className="text-[#8a96a8] hover:text-[#b42318] disabled:opacity-40 cursor-pointer ml-0.5"
               >
                 ×
               </button>
@@ -670,7 +705,26 @@ export default function ProjectBlueprint() {
   const [savingMeta, setSavingMeta] = useState(false);
   const [metaError, setMetaError] = useState('');
 
-  const [savingSection, setSavingSection] = useState(false);
+  const [savingStages, setSavingStages] = useState(false);
+  const [savingRefs, setSavingRefs] = useState(false);
+  const projectRef = useRef(null);
+
+  useEffect(() => {
+    projectRef.current = project;
+    if (project) {
+      cacheProjectDetail(project);
+    }
+  }, [project, cacheProjectDetail]);
+
+  function commitProjectUpdate(updater) {
+    setProject((prev) => {
+      const base = prev || projectRef.current;
+      if (!base) return prev;
+      const next = updater(base);
+      projectRef.current = next;
+      return next;
+    });
+  }
 
   useEffect(() => {
     if (!id) return undefined;
@@ -774,70 +828,70 @@ export default function ProjectBlueprint() {
   }
 
   async function handleSaveStages(nextStages) {
-    setSavingSection(true);
+    const projectId = projectRef.current?.id || project.id;
+    setSavingStages(true);
     try {
-      const savedStages = await projectsApi.replaceStages(project.id, nextStages);
-      const updated = { ...project, stages: savedStages };
-      setProject(updated);
-      cacheProjectDetail(updated);
+      const savedStages = await projectsApi.replaceStages(projectId, nextStages);
+      commitProjectUpdate((prev) => ({ ...prev, stages: savedStages }));
       await refreshProjects();
     } finally {
-      setSavingSection(false);
+      setSavingStages(false);
     }
   }
 
   async function handleAddReference(payload) {
-    setSavingSection(true);
+    const projectId = projectRef.current?.id || project.id;
+    setSavingRefs(true);
     try {
-      const created = await projectsApi.addReference(project.id, payload);
-      const updated = {
-        ...project,
-        references: [...(project.references || []), created],
-      };
-      setProject(updated);
-      cacheProjectDetail(updated);
+      const created = await projectsApi.addReference(projectId, payload);
+      commitProjectUpdate((prev) => ({
+        ...prev,
+        references: [...(prev.references || []), created],
+      }));
     } finally {
-      setSavingSection(false);
+      setSavingRefs(false);
     }
   }
 
   async function handleDeleteReference(refId) {
-    setSavingSection(true);
+    const projectId = projectRef.current?.id || project.id;
+    setSavingRefs(true);
     try {
-      await projectsApi.deleteReference(project.id, refId);
-      const updated = {
-        ...project,
-        references: (project.references || []).filter((r) => r.id !== refId),
-      };
-      setProject(updated);
-      cacheProjectDetail(updated);
+      await projectsApi.deleteReference(projectId, refId);
+      commitProjectUpdate((prev) => ({
+        ...prev,
+        references: (prev.references || []).filter((r) => r.id !== refId),
+      }));
     } finally {
-      setSavingSection(false);
+      setSavingRefs(false);
     }
   }
 
   async function handleInviteMember(payload) {
-    const added = await projectsApi.addMember(project.id, payload);
-    const updated = {
-      ...project,
-      member_count: (project.members?.length || 0) + 1,
-      members: [...(project.members || []), added],
-    };
-    setProject(updated);
-    cacheProjectDetail(updated);
+    const projectId = projectRef.current?.id || project.id;
+    const added = await projectsApi.addMember(projectId, payload);
+    commitProjectUpdate((prev) => {
+      const members = [...(prev.members || []), added];
+      return {
+        ...prev,
+        member_count: members.length,
+        members,
+      };
+    });
     await refreshProjects();
   }
 
   async function handleRemoveMember(userId) {
-    await projectsApi.removeMember(project.id, userId);
-    const remaining = (project.members || []).filter((m) => m.user_id !== userId);
-    const updated = {
-      ...project,
-      member_count: remaining.length,
-      members: remaining,
-    };
-    setProject(updated);
-    cacheProjectDetail(updated);
+    const projectId = projectRef.current?.id || project.id;
+    await projectsApi.removeMember(projectId, userId);
+    commitProjectUpdate((prev) => {
+      const remaining = (prev.members || []).filter((m) => m.user_id !== userId);
+      return {
+        ...prev,
+        member_count: remaining.length,
+        members: remaining,
+      };
+    });
     await refreshProjects();
   }
 
@@ -1016,14 +1070,14 @@ export default function ProjectBlueprint() {
       <ProjectStagesSection
         stages={project.stages || []}
         canEdit={canEdit}
-        saving={savingSection}
+        saving={savingStages}
         onSaveStages={handleSaveStages}
       />
 
       <ProjectReferencesSection
         references={project.references || []}
         canEdit={canEdit}
-        saving={savingSection}
+        saving={savingRefs}
         onAddReference={handleAddReference}
         onDeleteReference={handleDeleteReference}
       />

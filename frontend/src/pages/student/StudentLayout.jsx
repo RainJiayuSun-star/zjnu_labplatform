@@ -97,13 +97,27 @@ function renderStudentWeekMeta(week) {
   return <span className="text-xs text-[#8a96a8]">Draft</span>;
 }
 
+function parseYearFromRoute(pathname, weekKey, yearMonth) {
+  const fromParam = weekKey || yearMonth || '';
+  let match = fromParam.match(/^(\d{4})-/);
+  if (!match && typeof pathname === 'string') {
+    match = pathname.match(/^\/student\/(?:weeks|months)\/(\d{4})-/);
+  }
+  if (!match) return null;
+  const yr = Number(match[1]);
+  return Number.isFinite(yr) && yr >= 1990 && yr <= 2100 ? yr : null;
+}
+
 export default function StudentLayout() {
   const { isAlumni } = useAuth();
   const params = useParams();
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [selectedYear, setSelectedYear] = useState(null);
+  const [selectedYear, setSelectedYear] = useState(() =>
+    parseYearFromRoute(location.pathname, params.weekKey, params.yearMonth),
+  );
+  const fetchedYearRef = useRef(undefined);
   const [timeline, setTimeline] = useState(null);
   const [timelineLoading, setTimelineLoading] = useState(true);
   const [timelineError, setTimelineError] = useState('');
@@ -184,6 +198,7 @@ export default function StudentLayout() {
       setTimelineError('');
       try {
         const data = await meApi.getTimeline(yearArg ?? undefined);
+        fetchedYearRef.current = data.year;
         setTimeline(data);
         setSelectedYear((prev) => (prev === null ? data.year : prev));
         if (pendingNavYearRef.current === data.year) {
@@ -210,6 +225,9 @@ export default function StudentLayout() {
   const refreshTimeline = useCallback(() => loadTimeline(selectedYear), [loadTimeline, selectedYear]);
 
   useEffect(() => {
+    if (selectedYear !== null && fetchedYearRef.current === selectedYear) {
+      return;
+    }
     loadTimeline(selectedYear);
   }, [selectedYear, loadTimeline]);
 
@@ -295,6 +313,7 @@ export default function StudentLayout() {
 
   const cacheProjectDetail = useCallback((detail) => {
     if (!detail?.id) return;
+    if (projectDetailsCacheRef.current[detail.id] === detail) return;
     projectDetailsCacheRef.current = {
       ...projectDetailsCacheRef.current,
       [detail.id]: detail,

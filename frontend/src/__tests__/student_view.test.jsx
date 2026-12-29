@@ -817,4 +817,257 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     });
     expect(await screen.findByRole('button', { name: /express interest/i })).toBeInTheDocument();
   });
+
+  it('keeps + Log in W52 project block mounted when triggered from ProjectBlueprint before getReport settles', async () => {
+    const user = userEvent.setup();
+    let resolveReport;
+    const reportPromise = new Promise((resolve) => {
+      resolveReport = resolve;
+    });
+
+    setupDefaultMocks();
+    const baseFetch = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      if (parsed.pathname === '/api/v1/me/reports/2026-W52' && (options.method || 'GET') === 'GET') {
+        await reportPromise;
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/projects/proj-own-1']);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
+    ).toBeInTheDocument();
+
+    // Navigate from ProjectBlueprint via "+ Log in W52" while getReport is still pending
+    await user.click(await screen.findByRole('button', { name: /\+ Log in W52/i }));
+    expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
+
+    // Now settle getReport — the mounted project update block must survive
+    resolveReport();
+    expect(
+      await screen.findByLabelText(/Stage for Teacher Empathy Hyperscanning/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(/Notes for Teacher Empathy Hyperscanning/i),
+    ).toBeInTheDocument();
+  });
+
+  it('preserves historical stage_label and stage_id: null on saved editable reports without auto-defaulting', async () => {
+    const user = userEvent.setup();
+    const savedPayloads = [];
+    setupDefaultMocks({
+      savedPayloads,
+      reports: {
+        '2026-W50': {
+          week_key: '2026-W50',
+          week_start: '2026-12-07',
+          week_end: '2026-12-13',
+          bucket_year_month: '2026-12',
+          due_tag: null,
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: true,
+          is_within_window: true,
+          report: {
+            id: 'rep-50',
+            user_id: '11111111-1111-1111-1111-111111111111',
+            week_key: '2026-W50',
+            week_start: '2026-12-07',
+            week_end: '2026-12-13',
+            bucket_year_month: '2026-12',
+            overall_text: 'Saved report with legacy stage.',
+            share_with_teammates: false,
+            next_goal_text: null,
+            status: 'ON_TRACK',
+            blocker_text: null,
+            request_resolved: false,
+            request_resolved_at: null,
+            resolved_by_id: null,
+            resolved_by_name: null,
+            seen_by_admin: false,
+            seen_at: null,
+            seen_by_id: null,
+            seen_by_name: null,
+            edited_after_seen: false,
+            submitted_at: '2026-12-12T10:00:00Z',
+            updated_at: '2026-12-12T10:00:00Z',
+            project_updates: [
+              {
+                id: 'pu-legacy',
+                report_id: 'rep-50',
+                project_id: 'proj-own-1',
+                project_title: 'Teacher Empathy Hyperscanning',
+                stage_id: null,
+                stage_label: 'Legacy Pilot Stage',
+                body_text: 'Historical pilot run before stage reorganization.',
+                created_at: '2026-12-12T10:00:00Z',
+                updated_at: '2026-12-12T10:00:00Z',
+              },
+            ],
+            feedback: [],
+          },
+        },
+      },
+    });
+
+    renderApp(['/student/weeks/2026-W50']);
+
+    const stageSelect = await screen.findByLabelText(/Stage for Teacher Empathy Hyperscanning/i);
+    // Wait for project detail (with current stages) to finish loading
+    await waitFor(() => {
+      expect(
+        within(stageSelect).getByRole('option', { name: '1. Literature Review' }),
+      ).toBeInTheDocument();
+    });
+    expect(stageSelect).toHaveValue('');
+    expect(
+      within(stageSelect).getByRole('option', { name: 'Legacy Pilot Stage' }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /save w50 update/i }));
+    await waitFor(() => {
+      expect(savedPayloads).toHaveLength(1);
+    });
+    expect(savedPayloads[0].body.project_updates).toEqual([
+      {
+        project_id: 'proj-own-1',
+        stage_id: null,
+        body_text: 'Historical pilot run before stage reorganization.',
+      },
+    ]);
+  });
+
+  it('fetches timeline once for the URL year when deep-linking to a prior-year week without duplicate refetch', async () => {
+    const timeline2025 = makeTimeline({
+      year: 2025,
+      available_years: [2026, 2025],
+      current_week_key: '2026-W52',
+      months: [
+        {
+          year_month: '2025-03',
+          label: 'March 2025',
+          weeks: [
+            {
+              week_key: '2025-W10',
+              week_start: '2025-03-03',
+              week_end: '2025-03-09',
+              bucket_year_month: '2025-03',
+              submitted: false,
+              status: null,
+              due_tag: 'Missing',
+              has_reminder: false,
+              seen_by_admin: false,
+              request_resolved: false,
+              edited_after_seen: false,
+            },
+          ],
+        },
+      ],
+    });
+    setupDefaultMocks({ timeline: timeline2025 });
+
+    renderApp(['/student/weeks/2025-W10']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 10' })).toBeInTheDocument();
+    expect(await screen.findByText('March 2025')).toBeInTheDocument();
+
+    const timelineCalls = fetch.mock.calls
+      .map(([url]) => String(url))
+      .filter((u) => u.startsWith('/api/v1/me/timeline'));
+    expect(timelineCalls).toEqual(['/api/v1/me/timeline?year=2025']);
+  });
+
+  it('handles reference/member delete failures inline and preserves overlapping stage and reference updates', async () => {
+    const user = userEvent.setup();
+    const admin = makeUser({
+      role: 'ADMIN',
+      participates_in_reports: true,
+    });
+
+    let resolveStages;
+    let resolveRef;
+    const stagesPromise = new Promise((resolve) => {
+      resolveStages = resolve;
+    });
+    const refPromise = new Promise((resolve) => {
+      resolveRef = resolve;
+    });
+
+    setupDefaultMocks({ user: admin });
+    const baseFetch = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      const method = options.method || 'GET';
+
+      if (parsed.pathname === '/api/v1/projects/proj-own-1/references/ref-1' && method === 'DELETE') {
+        return jsonResponse({ detail: 'Cannot delete reference right now' }, { status: 500 });
+      }
+      if (parsed.pathname.startsWith('/api/v1/projects/proj-own-1/members/') && method === 'DELETE') {
+        return jsonResponse({ detail: 'Cannot remove member right now' }, { status: 500 });
+      }
+      if (parsed.pathname === '/api/v1/projects/proj-own-1/stages' && method === 'PUT') {
+        await stagesPromise;
+        const body = JSON.parse(options.body);
+        return jsonResponse(
+          body.stages.map((s, idx) => ({
+            id: s.id || `stage-new-${idx}`,
+            project_id: 'proj-own-1',
+            position: idx,
+            name: s.name,
+            timeframe_label: s.timeframe_label,
+            status: s.status,
+          })),
+        );
+      }
+      if (parsed.pathname === '/api/v1/projects/proj-own-1/references' && method === 'POST') {
+        await refPromise;
+        const body = JSON.parse(options.body);
+        return jsonResponse(
+          {
+            id: 'ref-new',
+            project_id: 'proj-own-1',
+            citation_text: body.citation_text,
+            url: body.url,
+            added_by: admin.id,
+            created_at: '2026-12-22T10:00:00Z',
+          },
+          { status: 201 },
+        );
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/projects/proj-own-1']);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
+    ).toBeInTheDocument();
+
+    // Delete reference error shows inline without unhandled rejection
+    const litSection = screen.getByRole('heading', { name: 'Literature Reviewed' }).closest('section');
+    await user.click(within(litSection).getByRole('button', { name: 'Remove' }));
+    expect(await within(litSection).findByText('Cannot delete reference right now')).toBeInTheDocument();
+
+    // Remove member error shows inline without unhandled rejection
+    await user.click(screen.getByRole('button', { name: 'Remove Chen Yu' }));
+    expect(await screen.findByText('Cannot remove member right now')).toBeInTheDocument();
+
+    // Start overlapping stage add + reference add
+    await user.click(screen.getByRole('button', { name: /\+ Add Stage \/ Loop/i }));
+    await user.type(screen.getByLabelText('New stage name'), '4. Manuscript Draft');
+    await user.click(screen.getByRole('button', { name: /^Add Stage$/i }));
+
+    await user.click(screen.getByRole('button', { name: /\+ Add Reference/i }));
+    await user.type(screen.getByLabelText('Citation text'), 'Zheng et al. (2024) — Wavelet fNIRS');
+    await user.click(screen.getByRole('button', { name: /^Add Reference$/i }));
+
+    resolveStages();
+    resolveRef();
+
+    expect(await screen.findByText('4. Manuscript Draft')).toBeInTheDocument();
+    expect(await screen.findByText('Zheng et al. (2024) — Wavelet fNIRS')).toBeInTheDocument();
+  });
 });

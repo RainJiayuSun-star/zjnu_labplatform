@@ -73,6 +73,10 @@ export default function WeekWorkspace() {
     }
   }, [paramWeekKey, timeline?.current_week_key, navigate]);
 
+  const readOnly = Boolean(
+    isAlumni || timeline?.is_read_only || (weekDetail && !weekDetail.can_edit),
+  );
+
   // Fetch week detail
   useEffect(() => {
     if (!resolvedWeekKey) return undefined;
@@ -100,6 +104,7 @@ export default function WeekWorkspace() {
             stage_id: pu.stage_id || '',
             stage_label: pu.stage_label || '',
             body_text: pu.body_text || '',
+            autoDefaultStage: false,
           }));
           setProjectBlocks(blocks);
           blocks.forEach((b) => ensureProjectDetail(b.project_id));
@@ -134,8 +139,24 @@ export default function WeekWorkspace() {
 
   // Mount project update block requested from StudentRightRail "+ Log in Wxx"
   useEffect(() => {
-    if (!pendingProjectBlock || !resolvedWeekKey || loading) return;
+    if (
+      !pendingProjectBlock ||
+      !resolvedWeekKey ||
+      loading ||
+      !weekDetail ||
+      weekDetail.week_key !== resolvedWeekKey
+    ) {
+      return;
+    }
     if (pendingProjectBlock.weekKey !== resolvedWeekKey) return;
+
+    const targetReadOnly = Boolean(
+      isAlumni || timeline?.is_read_only || !weekDetail.can_edit,
+    );
+    if (targetReadOnly) {
+      clearPendingProjectBlock();
+      return;
+    }
 
     const { projectId } = pendingProjectBlock;
     const summary = myProjects.find((p) => p.id === projectId);
@@ -153,6 +174,7 @@ export default function WeekWorkspace() {
           stage_id: defaultStage?.id || '',
           stage_label: defaultStage?.name || summary?.active_stage_label || '',
           body_text: '',
+          autoDefaultStage: !defaultStage,
         },
       ];
     });
@@ -163,38 +185,46 @@ export default function WeekWorkspace() {
     pendingProjectBlock,
     resolvedWeekKey,
     loading,
+    weekDetail,
+    isAlumni,
+    timeline?.is_read_only,
     myProjects,
     projectDetailsCache,
     ensureProjectDetail,
     clearPendingProjectBlock,
   ]);
 
-  // Once a project detail finishes loading, default stage_id if empty
+  // Once a newly added block's project detail finishes loading, default stage_id if eligible
   useEffect(() => {
+    if (readOnly) return;
     setProjectBlocks((prev) => {
       let changed = false;
       const next = prev.map((blk) => {
+        if (!blk.autoDefaultStage || blk.stage_id) return blk;
         const detail = projectDetailsCache[blk.project_id];
-        if (!detail || !detail.stages?.length) return blk;
-        if (blk.stage_id) return blk;
+        if (!detail) return blk;
+        if (!detail.stages?.length) {
+          changed = true;
+          return { ...blk, autoDefaultStage: false };
+        }
         const activeStage =
           detail.stages.find((s) => s.status === 'ACTIVE') || detail.stages[0];
-        if (!activeStage) return blk;
+        if (!activeStage) {
+          changed = true;
+          return { ...blk, autoDefaultStage: false };
+        }
         changed = true;
         return {
           ...blk,
           project_title: detail.title || blk.project_title,
           stage_id: activeStage.id,
           stage_label: activeStage.name,
+          autoDefaultStage: false,
         };
       });
       return changed ? next : prev;
     });
-  }, [projectDetailsCache]);
-
-  const readOnly = Boolean(
-    isAlumni || timeline?.is_read_only || (weekDetail && !weekDetail.can_edit),
-  );
+  }, [projectDetailsCache, readOnly]);
 
   function updateProjectBlock(projectId, patch) {
     setSavedNotice(false);
@@ -506,22 +536,23 @@ export default function WeekWorkspace() {
                             const chosen = stageOptions.find((s) => s.id === nextId);
                             updateProjectBlock(blk.project_id, {
                               stage_id: nextId,
-                              stage_label: chosen?.name || blk.stage_label,
+                              stage_label: chosen ? chosen.name : blk.stage_label,
+                              autoDefaultStage: false,
                             });
                           }}
                           className="px-2 py-0.5 rounded bg-[#eef4f9] text-[#376593] border border-[#dce6f2] text-xs focus:outline-none focus:border-[#194d79]"
                         >
-                          {stageOptions.length === 0 ? (
+                          {(!blk.stage_id ||
+                            !stageOptions.some((s) => s.id === blk.stage_id)) && (
                             <option value={blk.stage_id || ''}>
-                              {blk.stage_label || 'General'}
+                              {blk.stage_label || 'No stage'}
                             </option>
-                          ) : (
-                            stageOptions.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {s.name}
-                              </option>
-                            ))
                           )}
+                          {stageOptions.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
                         </select>
                       )}
                     </div>
