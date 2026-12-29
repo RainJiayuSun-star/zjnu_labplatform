@@ -7,10 +7,12 @@ from fastapi.responses import JSONResponse, Response
 
 from app.config import get_settings
 from app.database import dispose_engine
+from app.routers.admin_reports import router as admin_reports_router
 from app.routers.admin_users import router as admin_users_router
 from app.routers.auth import router as auth_router
 from app.routers.directions import router as directions_router
 from app.routers.health import router as health_router
+from app.routers.me import router as me_router
 from app.routers.projects import router as projects_router
 from app.services.auth import SESSION_COOKIE_NAME
 
@@ -73,6 +75,8 @@ def create_app() -> FastAPI:
     application.include_router(admin_users_router)
     application.include_router(projects_router)
     application.include_router(directions_router)
+    application.include_router(me_router)
+    application.include_router(admin_reports_router)
 
     @application.api_route(
         "/api/{full_path:path}",
