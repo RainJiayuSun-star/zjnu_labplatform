@@ -4,10 +4,13 @@ import { getUserInitials, useAuth } from '../context/AuthContext.jsx';
 
 export function UserAvatar({ user, size = 'sm', className = '' }) {
   const sizeClass = size === 'lg' ? 'w-12 h-12 text-sm' : 'w-8 h-8 text-xs';
-  const isAdmin = user?.role === 'ADMIN';
-  const fallbackColors = isAdmin
-    ? 'bg-[#194d79] text-white'
-    : 'bg-[#eef4f9] border border-[#c7d9ea] text-[#194d79]';
+  const isActiveAdmin = Boolean(user?.role === 'ADMIN' && user?.is_active);
+  const isInactive = Boolean(user && user.is_active === false);
+  const fallbackColors = isInactive
+    ? 'bg-[#f1f3f7] border border-[#d6dce6] text-[#515f74]'
+    : isActiveAdmin
+      ? 'bg-[#194d79] text-white'
+      : 'bg-[#eef4f9] border border-[#c7d9ea] text-[#194d79]';
 
   if (user?.avatar_url) {
     return (

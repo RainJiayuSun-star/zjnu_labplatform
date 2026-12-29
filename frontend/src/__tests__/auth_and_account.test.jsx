@@ -103,8 +103,12 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Account Settings' })).not.toBeInTheDocument();
+    const header = screen.getByRole('banner', { hidden: true });
+    expect(header.closest('[inert]')).not.toBeNull();
+    const currentPasswordInput = within(dialog).getByLabelText(/current.*password/i);
+    expect(currentPasswordInput).toHaveFocus();
 
-    await user.type(within(dialog).getByLabelText(/current.*password/i), 'TempPassword123');
+    await user.type(currentPasswordInput, 'TempPassword123');
     await user.type(within(dialog).getByLabelText(/^new password$/i), 'NewStrongPassword456');
     await user.type(within(dialog).getByLabelText(/confirm new password/i), 'NewStrongPassword456');
     await user.click(within(dialog).getByRole('button', { name: /update password/i }));
@@ -112,6 +116,7 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
+    expect(screen.getByRole('banner').closest('[inert]')).toBeNull();
     expect(await screen.findByRole('heading', { name: 'Account Settings' })).toBeInTheDocument();
   });
 
@@ -224,6 +229,8 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
 
     expect(await screen.findByText('Alumni · Read-Only')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Account Settings' })).toBeInTheDocument();
+    expect(screen.getByText('Alumni Account')).toBeInTheDocument();
+    expect(screen.getByText('Alumni')).toBeInTheDocument();
 
     expect(screen.getByLabelText(/display name/i)).toBeDisabled();
     expect(screen.getByRole('button', { name: /save changes/i })).toBeDisabled();
@@ -269,6 +276,34 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
     );
   });
 
+  it('labels inactive former-admin as Alumni with neutral avatar styling instead of Student or active Administrator', async () => {
+    const formerAdmin = makeUser({
+      name: 'Prof. Retired',
+      email: 'retired@zjnu.edu.cn',
+      role: 'ADMIN',
+      is_active: false,
+      participates_in_reports: false,
+      deactivated_at: '2026-08-01T10:00:00Z',
+    });
+
+    fetch.mockResolvedValueOnce(jsonResponse(formerAdmin));
+
+    renderApp(['/account']);
+
+    expect(await screen.findByText('Alumni · Read-Only')).toBeInTheDocument();
+    expect(screen.getByText('Alumni Account')).toBeInTheDocument();
+    expect(screen.getByText('Alumni')).toBeInTheDocument();
+    expect(screen.queryByText('Student Account')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Student$/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Administrator Account')).not.toBeInTheDocument();
+
+    const avatars = screen.getAllByText('PR');
+    avatars.forEach((avatar) => {
+      expect(avatar.className).toContain('bg-[#f1f3f7]');
+      expect(avatar.className).not.toContain('bg-[#194d79]');
+    });
+  });
+
   it('renders ProjectCard without any percentage numbers, StatusPill variants, and Timeline navigation', async () => {
     const onSelectWeek = vi.fn();
     const { container } = render(
@@ -284,6 +319,11 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
         />
         <StatusPill status="NEED_PI" />
         <StatusPill status="NEED_PI" resolved />
+        <StatusPill status="COMPLETED" variant="badge" />
+        <StatusPill status="DEMOTED" variant="badge" />
+        <StatusPill status="ARCHIVED" variant="badge" />
+        <StatusPill status="OPEN" variant="badge" />
+        <StatusPill status="PROMOTED" variant="badge" />
         <Timeline
           year={2026}
           availableYears={[2026, 2025]}
@@ -312,6 +352,11 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
     expect(container.textContent).not.toMatch(/\d+\s*%/);
     expect(screen.getByText('Need PI')).toBeInTheDocument();
     expect(screen.getByText('Resolved')).toBeInTheDocument();
+    expect(screen.getByText('Completed')).toBeInTheDocument();
+    expect(screen.getByText('Demoted')).toBeInTheDocument();
+    expect(screen.getByText('Archived')).toBeInTheDocument();
+    expect(screen.getByText('Open')).toBeInTheDocument();
+    expect(screen.getByText('Promoted')).toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /W51/i }));

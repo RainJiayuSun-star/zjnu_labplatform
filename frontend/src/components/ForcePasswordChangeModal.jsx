@@ -73,6 +73,7 @@ export default function ForcePasswordChangeModal({ user, onComplete, onSignOut }
               id="force-current-password"
               type="password"
               autoComplete="current-password"
+              autoFocus
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               disabled={submitting}

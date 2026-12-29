@@ -77,6 +77,36 @@ const STATUS_META = {
     textClass: 'text-[#515f74]',
     badgeClass: 'bg-[#f4f6fa] text-[#515f74] border border-[#dce2ec]',
   },
+  COMPLETED: {
+    label: 'Completed',
+    dotClass: 'bg-[#2f855a]',
+    textClass: 'text-[#1f6b3b]',
+    badgeClass: 'bg-[#eaf6ee] text-[#1f6b3b] border border-[#cfe3d5]',
+  },
+  DEMOTED: {
+    label: 'Demoted',
+    dotClass: 'bg-[#8a96a8]',
+    textClass: 'text-[#515f74]',
+    badgeClass: 'bg-[#f1f3f7] text-[#515f74] border border-[#d6dce6]',
+  },
+  ARCHIVED: {
+    label: 'Archived',
+    dotClass: 'border border-[#8a96a8] bg-transparent',
+    textClass: 'text-[#515f74]',
+    badgeClass: 'bg-[#f1f3f7] text-[#515f74] border border-[#d6dce6]',
+  },
+  OPEN: {
+    label: 'Open',
+    dotClass: 'bg-[#376593]',
+    textClass: 'text-[#194d79] font-medium',
+    badgeClass: 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea]',
+  },
+  PROMOTED: {
+    label: 'Promoted',
+    dotClass: 'bg-[#194d79]',
+    textClass: 'text-[#194d79] font-medium',
+    badgeClass: 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea]',
+  },
 };
 
 function resolveStatusKey(status, resolved) {

@@ -202,12 +202,14 @@ export default function AccountSettingsPage() {
         </h1>
         <span
           className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-            isAdmin
-              ? 'bg-[#194d79] text-white'
-              : 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea]'
+            isAlumni
+              ? 'bg-[#f1f3f7] text-[#515f74] border border-[#d6dce6]'
+              : isAdmin
+                ? 'bg-[#194d79] text-white'
+                : 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea]'
           }`}
         >
-          {isAdmin ? 'Administrator Account' : 'Student Account'}
+          {isAlumni ? 'Alumni Account' : isAdmin ? 'Administrator Account' : 'Student Account'}
         </span>
       </div>
 
@@ -264,9 +266,12 @@ export default function AccountSettingsPage() {
           <div className="space-y-1">
             <span className="block font-medium text-[#515f74]">Account Type</span>
             <div className="w-full rounded-lg border border-[#e2e6ee] bg-[#f4f7fb] px-3 py-2 text-xs text-[#194d79] font-medium flex items-center justify-between gap-2">
-              <span>{isAdmin ? 'Administrator' : 'Student'}</span>
-              {isAdmin && user.participates_in_reports && (
+              <span>{isAlumni ? 'Alumni' : isAdmin ? 'Administrator' : 'Student'}</span>
+              {!isAlumni && isAdmin && user.participates_in_reports && (
                 <span className="text-[#515f74] font-normal">Also reports weekly</span>
+              )}
+              {isAlumni && (
+                <span className="text-[#515f74] font-normal">Read-only archive</span>
               )}
             </div>
           </div>
