@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     forwarded_allow_ips: str = "172.28.0.0/24"
     avatar_dir: str = "./data/avatars"
+    static_dir: str | None = None
 
 
 @lru_cache(maxsize=1)
