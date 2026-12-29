@@ -650,6 +650,7 @@ async def test_reminder_flow_and_fixed_lab_summary_and_4w_dots(
     assert ls["counts"]["slow"] == 1
     assert ls["counts"]["need_pi"] == 1
     assert ls["counts"]["missing"] == 1
+    assert ls["coverage_text"] == "Based on 3 of 4 submitted reports (+1 additional report)"
     attention_ids = [a["user_id"] for a in ls["attention_items"]]
     assert str(lin.id) in attention_ids
     assert str(zhao.id) in attention_ids
@@ -930,3 +931,378 @@ async def test_cli_seed_demo_and_audit_inspection(db_session: AsyncSession) -> N
         project_updates_with_context=[],
     )
     assert empty_lab_month["average_submission_rate"] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_out_of_period_submitter_does_not_corrupt_coverage_due_tag_or_rates(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    current_info = week_info_for_date(now_shanghai().date())
+    current_wk = current_info.week_key
+    prev_wk = _shift_week(current_wk, -1)
+    ym = current_info.bucket_year_month
+
+    await _create_user(
+        db_session,
+        email="pi@zjnu.edu.cn",
+        name="Dr. Sun",
+        role=UserRole.ADMIN,
+        participates_in_reports=False,
+    )
+    tracked = await _create_user(
+        db_session,
+        email="tracked@zjnu.edu.cn",
+        name="Lin Wei",
+        started_week_key=prev_wk,
+    )
+    out_of_period = await _create_user(
+        db_session,
+        email="alumni@zjnu.edu.cn",
+        name="Wu Jing",
+        is_active=True,
+        participates_in_reports=True,
+        started_week_key=prev_wk,
+    )
+    await db_session.commit()
+
+    # Wu Jing submits prev_wk and current_wk, then transitions to Alumni (period closes before current_wk).
+    await _login(client, "alumni@zjnu.edu.cn")
+    assert (
+        await client.put(
+            f"/api/v1/me/reports/{prev_wk}",
+            json={"overall_text": "Last tracked week.", "status": "ON_TRACK"},
+        )
+    ).status_code == 200
+    assert (
+        await client.put(
+            f"/api/v1/me/reports/{current_wk}",
+            json={"overall_text": "Extra farewell note.", "status": "ON_TRACK"},
+        )
+    ).status_code == 200
+
+    await _login(client, "pi@zjnu.edu.cn")
+    assert (
+        await client.patch(
+            f"/api/v1/admin/users/{out_of_period.id}",
+            json={"is_active": False, "participates_in_reports": False},
+        )
+    ).status_code == 200
+
+    # Case A: tracked member has NOT submitted current_wk; out-of-period Alumni DID.
+    # due_tag must stay non-None, coverage_text must report 0 of 1 (+1 additional report).
+    overview_a = (await client.get(f"/api/v1/admin/weeks/{current_wk}")).json()
+    assert overview_a["lab_summary"]["counts"]["expected"] == 1
+    assert overview_a["lab_summary"]["counts"]["missing"] == 1
+    assert (
+        overview_a["lab_summary"]["coverage_text"]
+        == "Based on 0 of 1 submitted reports (+1 additional report)"
+    )
+    assert {r["user_id"] for r in overview_a["member_updates"]} == {
+        str(tracked.id),
+        str(out_of_period.id),
+    }
+
+    tl_a = (await client.get(f"/api/v1/admin/timeline?year={current_info.bucket_year}")).json()
+    cur_item_a = next(
+        w for m in tl_a["months"] for w in m["weeks"] if w["week_key"] == current_wk
+    )
+    assert cur_item_a["expected_count"] == 1
+    assert cur_item_a["submitted_count"] == 0
+    assert cur_item_a["due_tag"] is not None
+
+    # Case B: tracked member submits current_wk -> rate stays bounded at 1.0, never 2.0.
+    await _login(client, "tracked@zjnu.edu.cn")
+    assert (
+        await client.put(
+            f"/api/v1/me/reports/{current_wk}",
+            json={"overall_text": "On time update.", "status": "ON_TRACK"},
+        )
+    ).status_code == 200
+
+    await _login(client, "pi@zjnu.edu.cn")
+    overview_b = (await client.get(f"/api/v1/admin/weeks/{current_wk}")).json()
+    assert (
+        overview_b["lab_summary"]["coverage_text"]
+        == "Based on 1 of 1 submitted reports (+1 additional report)"
+    )
+
+    tl_b = (await client.get(f"/api/v1/admin/timeline?year={current_info.bucket_year}")).json()
+    cur_item_b = next(
+        w for m in tl_b["months"] for w in m["weeks"] if w["week_key"] == current_wk
+    )
+    assert cur_item_b["expected_count"] == 1
+    assert cur_item_b["submitted_count"] == 1
+    assert cur_item_b["due_tag"] is None
+
+    an4 = (await client.get("/api/v1/admin/analytics?weeks=4")).json()
+    assert an4["avg_submission_rate"] <= 1.0
+    cur_header = next(w for w in an4["weeks"] if w["week_key"] == current_wk)
+    assert cur_header["expected_count"] == 1
+    assert cur_header["submitted_count"] == 1
+    assert any(row["user_id"] == str(out_of_period.id) for row in an4["matrix"])
+
+    month_summary = (await client.get(f"/api/v1/admin/months/{ym}")).json()
+    assert month_summary["average_submission_rate"] <= 1.0
+    for wk_stat in month_summary["weeks"]:
+        assert wk_stat["submitted_count"] <= wk_stat["expected_count"]
+
+
+@pytest.mark.asyncio
+async def test_cross_year_draft_week_reachable_on_timelines_2026_12_29(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import datetime
+
+    from app.services.calendar import TZ_SHANGHAI
+
+    frozen_now = datetime(2026, 12, 29, 10, 0, tzinfo=TZ_SHANGHAI)
+    monkeypatch.setattr("app.services.reports.now_shanghai", lambda: frozen_now)
+
+    await _create_user(
+        db_session,
+        email="pi@zjnu.edu.cn",
+        name="Dr. Sun",
+        role=UserRole.ADMIN,
+        participates_in_reports=False,
+    )
+    student = await _create_user(
+        db_session,
+        email="lin@zjnu.edu.cn",
+        name="Lin Wei",
+        started_week_key="2026-W52",
+    )
+    student.joined_at = frozen_now
+    await db_session.commit()
+
+    # Student timeline
+    await _login(client, "lin@zjnu.edu.cn")
+    stu_2026 = (await client.get("/api/v1/me/timeline")).json()
+    assert stu_2026["year"] == 2026
+    assert stu_2026["current_week_key"] == "2026-W53"
+    assert 2027 in stu_2026["available_years"]
+    assert any(
+        w["week_key"] == "2026-W53" for m in stu_2026["months"] for w in m["weeks"]
+    )
+
+    stu_2027 = (await client.get("/api/v1/me/timeline?year=2027")).json()
+    assert stu_2027["year"] == 2027
+    stu_2027_weeks = [w for m in stu_2027["months"] for w in m["weeks"]]
+    assert len(stu_2027_weeks) == 1
+    assert stu_2027_weeks[0]["week_key"] == "2027-W01"
+    assert stu_2027_weeks[0]["due_tag"] == "Draft"
+
+    # Admin timeline
+    await _login(client, "pi@zjnu.edu.cn")
+    adm_2026 = (await client.get("/api/v1/admin/timeline")).json()
+    assert adm_2026["year"] == 2026
+    assert adm_2026["current_week_key"] == "2026-W53"
+    assert 2027 in adm_2026["available_years"]
+
+    adm_2027 = (await client.get("/api/v1/admin/timeline?year=2027")).json()
+    assert adm_2027["year"] == 2027
+    adm_2027_weeks = [w for m in adm_2027["months"] for w in m["weeks"]]
+    assert len(adm_2027_weeks) == 1
+    assert adm_2027_weeks[0]["week_key"] == "2027-W01"
+    assert adm_2027_weeks[0]["due_tag"] == "Draft"
+
+
+@pytest.mark.asyncio
+async def test_analytics_latest_contributor_uses_distinct_on(
+    db_session: AsyncSession, test_engine
+) -> None:
+    from sqlalchemy import event
+
+    from app.services.reports import build_admin_analytics
+
+    current_wk = week_info_for_date(now_shanghai().date()).week_key
+    prev_wk = _shift_week(current_wk, -1)
+
+    alice = await _create_user(
+        db_session, email="alice@zjnu.edu.cn", name="Alice", started_week_key=prev_wk
+    )
+    bob = await _create_user(
+        db_session, email="bob@zjnu.edu.cn", name="Bob", started_week_key=prev_wk
+    )
+    proj, stage = await _create_project(
+        db_session,
+        creator=alice,
+        title="Distinct On Project",
+        members=[(alice, MemberRole.LEAD), (bob, MemberRole.COLLABORATOR)],
+    )
+    from app.models import ProjectUpdate
+
+    prev_info = week_info_from_key(prev_wk)
+    cur_info = week_info_from_key(current_wk)
+    r_old = WeeklyReport(
+        user_id=alice.id,
+        week_key=prev_wk,
+        week_start=prev_info.week_start,
+        week_end=prev_info.week_end,
+        bucket_year_month=prev_info.bucket_year_month,
+        overall_text="Old report",
+        status="ON_TRACK",
+    )
+    r_new = WeeklyReport(
+        user_id=bob.id,
+        week_key=current_wk,
+        week_start=cur_info.week_start,
+        week_end=cur_info.week_end,
+        bucket_year_month=cur_info.bucket_year_month,
+        overall_text="New report",
+        status="ON_TRACK",
+    )
+    db_session.add_all([r_old, r_new])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            ProjectUpdate(
+                report_id=r_old.id,
+                project_id=proj.id,
+                stage_id=stage.id,
+                stage_label=stage.name,
+                body_text="Older update",
+            ),
+            ProjectUpdate(
+                report_id=r_new.id,
+                project_id=proj.id,
+                stage_id=stage.id,
+                stage_label=stage.name,
+                body_text="Newer update",
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    captured_sql: list[str] = []
+
+    def _capture_sql(conn, cursor, statement, parameters, context, executemany):
+        captured_sql.append(statement)
+
+    event.listen(test_engine.sync_engine, "before_cursor_execute", _capture_sql)
+    try:
+        analytics = await build_admin_analytics(db_session, weeks_window=4)
+    finally:
+        event.remove(test_engine.sync_engine, "before_cursor_execute", _capture_sql)
+
+    assert any("DISTINCT ON" in sql.upper() for sql in captured_sql), captured_sql
+    proj_row = next(p for p in analytics.active_projects if p.project_id == proj.id)
+    assert proj_row.latest_contributor == "Bob"
+    assert proj_row.latest_week_key == current_wk
+    assert proj_row.direct_update_count_4w == 2
+
+
+@pytest.mark.asyncio
+async def test_concurrent_first_save_and_concurrent_reminders(
+    db_session: AsyncSession, test_engine
+) -> None:
+    import asyncio
+
+    import httpx
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.config import get_settings
+    from app.database import get_db
+    from app.main import app
+    from app.models import ReportReminder
+    from app.schemas.reports import ReportSaveRequest
+    from app.services.reports import save_weekly_report
+
+    current_info = week_info_for_date(now_shanghai().date())
+    current_wk = current_info.week_key
+
+    await _create_user(
+        db_session,
+        email="pi@zjnu.edu.cn",
+        name="Dr. Sun",
+        role=UserRole.ADMIN,
+        participates_in_reports=False,
+    )
+    student = await _create_user(
+        db_session,
+        email="race@zjnu.edu.cn",
+        name="Lin Wei",
+        started_week_key=current_wk,
+    )
+    await db_session.commit()
+
+    session_factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+
+    # 1. Two concurrent first-time saves for the same (user, week_key)
+    async def _do_save(text_value: str) -> UUID:
+        async with session_factory() as s:
+            user_row = await s.get(User, student.id)
+            assert user_row is not None
+            report = await save_weekly_report(
+                s,
+                user=user_row,
+                week_info=current_info,
+                payload=ReportSaveRequest(overall_text=text_value, status="ON_TRACK"),
+            )
+            await s.commit()
+            return report.id
+
+    id1, id2 = await asyncio.gather(_do_save("First save A"), _do_save("First save B"))
+    assert id1 == id2
+
+    async with session_factory() as verify_s:
+        rows = (
+            await verify_s.execute(
+                select(WeeklyReport).where(
+                    WeeklyReport.user_id == student.id,
+                    WeeklyReport.week_key == current_wk,
+                )
+            )
+        ).scalars().all()
+        assert len(rows) == 1
+
+    # 2. Two concurrent POST /admin/weeks/{week_key}/remind requests for a missing student
+    missing = await _create_user(
+        db_session,
+        email="missing@zjnu.edu.cn",
+        name="He Yang",
+        started_week_key=current_wk,
+    )
+    await db_session.commit()
+
+    async def _override_get_db():
+        async with session_factory() as s:
+            yield s
+
+    app.dependency_overrides[get_db] = _override_get_db
+    app_origin = get_settings().app_origin
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url=app_origin,
+            headers={"Origin": app_origin},
+        ) as c1, httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url=app_origin,
+            headers={"Origin": app_origin},
+        ) as c2:
+            await _login(c1, "pi@zjnu.edu.cn")
+            await _login(c2, "pi@zjnu.edu.cn")
+            r1, r2 = await asyncio.gather(
+                c1.post(f"/api/v1/admin/weeks/{current_wk}/remind", json={"user_id": str(missing.id)}),
+                c2.post(f"/api/v1/admin/weeks/{current_wk}/remind", json={"user_id": str(missing.id)}),
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert r1.status_code == 200, r1.text
+    assert r2.status_code == 200, r2.text
+    total_created = r1.json()["count_created"] + r2.json()["count_created"]
+    assert total_created == 1
+    all_already = r1.json()["already_reminded_user_ids"] + r2.json()["already_reminded_user_ids"]
+    assert all_already == [str(missing.id)]
+
+    async with session_factory() as verify_s:
+        reminders = (
+            await verify_s.execute(
+                select(ReportReminder).where(
+                    ReportReminder.user_id == missing.id,
+                    ReportReminder.week_key == current_wk,
+                )
+            )
+        ).scalars().all()
+        assert len(reminders) == 1

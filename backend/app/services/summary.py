@@ -70,13 +70,19 @@ def build_lab_week_summary(
     project_updates_by_report: dict[UUID, list[tuple[ProjectUpdate, str]]],
 ) -> dict[str, Any]:
     submitted_ids = {r.user_id for r in reports}
+    expected_submitted_ids = expected_ids & submitted_ids
+    extra_submitted_count = len(submitted_ids - expected_ids)
     status_counts = _count_statuses(reports)
     expected_count = len(expected_ids)
     submitted_count = len(reports)
+    expected_submitted_count = len(expected_submitted_ids)
     missing_count = len(expected_ids - submitted_ids)
 
     if expected_count > 0:
-        coverage_text = f"Based on {submitted_count} of {expected_count} submitted reports"
+        coverage_text = f"Based on {expected_submitted_count} of {expected_count} submitted reports"
+        if extra_submitted_count > 0:
+            extra_noun = "report" if extra_submitted_count == 1 else "reports"
+            coverage_text = f"{coverage_text} (+{extra_submitted_count} additional {extra_noun})"
     else:
         noun = "report" if submitted_count == 1 else "reports"
         coverage_text = f"Based on {submitted_count} submitted {noun}"
@@ -365,6 +371,7 @@ def build_lab_month_summary(
     week_stats: list[dict[str, Any]] = []
     all_reports: list[WeeklyReport] = []
     total_expected = 0
+    total_expected_submitted = 0
     total_submitted = 0
     total_missing = 0
 
@@ -372,11 +379,13 @@ def build_lab_month_summary(
         wk_expected = expected_by_week.get(wk, set())
         wk_reports = reports_by_week.get(wk, [])
         wk_submitted_ids = {r.user_id for r in wk_reports}
+        wk_expected_submitted_count = len(wk_expected & wk_submitted_ids)
         wk_missing = len(wk_expected - wk_submitted_ids)
         wk_counts = _count_statuses(wk_reports)
 
         all_reports.extend(wk_reports)
         total_expected += len(wk_expected)
+        total_expected_submitted += wk_expected_submitted_count
         total_submitted += len(wk_reports)
         total_missing += wk_missing
 
@@ -384,7 +393,7 @@ def build_lab_month_summary(
             {
                 "week_key": wk,
                 "expected_count": len(wk_expected),
-                "submitted_count": len(wk_reports),
+                "submitted_count": wk_expected_submitted_count,
                 "on_track": wk_counts["on_track"],
                 "slow": wk_counts["slow"],
                 "need_pi": wk_counts["need_pi"],
@@ -395,8 +404,10 @@ def build_lab_month_summary(
     num_weeks = len(ordered_week_keys)
     agg_counts = _count_statuses(all_reports)
     avg_expected = round(total_expected / num_weeks, 2) if num_weeks else 0.0
-    avg_submitted = round(total_submitted / num_weeks, 2) if num_weeks else 0.0
-    avg_rate = round(total_submitted / total_expected, 4) if total_expected > 0 else 0.0
+    avg_submitted = round(total_expected_submitted / num_weeks, 2) if num_weeks else 0.0
+    avg_rate = (
+        round(total_expected_submitted / total_expected, 4) if total_expected > 0 else 0.0
+    )
 
     # Keep chronological order for project updates across the lab.
     grouped_updates = sorted(

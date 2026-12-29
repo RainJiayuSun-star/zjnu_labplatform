@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -222,45 +223,38 @@ async def post_week_reminders(
     reminded: list[UUID] = []
     already_reminded: list[UUID] = []
     if target_ids:
-        existing_ids = set(
-            (
-                await db.execute(
-                    select(ReportReminder.user_id).where(
-                        ReportReminder.week_key == wk,
-                        ReportReminder.user_id.in_(target_ids),
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
         now_utc = datetime.now(timezone.utc)
         for uid in sorted(target_ids, key=str):
-            if uid in existing_ids:
+            stmt = (
+                pg_insert(ReportReminder)
+                .values(
+                    user_id=uid,
+                    week_key=wk,
+                    reminded_by=admin.id,
+                    created_at=now_utc,
+                )
+                .on_conflict_do_nothing(index_elements=["user_id", "week_key"])
+                .returning(ReportReminder.id, ReportReminder.user_id)
+            )
+            inserted = (await db.execute(stmt)).first()
+            if inserted is None:
                 already_reminded.append(uid)
                 continue
-            rem = ReportReminder(
-                user_id=uid,
-                week_key=wk,
-                reminded_by=admin.id,
-                created_at=now_utc,
-            )
-            db.add(rem)
-            await db.flush()
+            rem_id, inserted_uid = inserted
             record_audit(
                 db,
                 actor_id=admin.id,
                 action="report.remind",
                 entity_type="report_reminder",
-                entity_id=rem.id,
+                entity_id=rem_id,
                 before=None,
                 after={
-                    "user_id": str(uid),
+                    "user_id": str(inserted_uid),
                     "week_key": wk,
                     "reminded_by": str(admin.id),
                 },
             )
-            reminded.append(uid)
+            reminded.append(inserted_uid)
 
     if reminded:
         await db.commit()

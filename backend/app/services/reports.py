@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -468,6 +469,50 @@ async def save_weekly_report(
 
     new_blocker = payload.blocker_text if payload.status == ReportStatus.NEED_PI else None
 
+    if existing is None:
+        now_utc = datetime.now(timezone.utc)
+        candidate = WeeklyReport(
+            user_id=user.id,
+            week_key=week_info.week_key,
+            week_start=week_info.week_start,
+            week_end=week_info.week_end,
+            bucket_year_month=week_info.bucket_year_month,
+            overall_text=payload.overall_text,
+            share_with_teammates=payload.share_with_teammates,
+            next_goal_text=payload.next_goal_text,
+            status=payload.status,
+            blocker_text=new_blocker,
+            request_resolved=False,
+            request_resolved_at=None,
+            resolved_by_id=None,
+            seen_by_admin=False,
+            seen_at=None,
+            seen_by_id=None,
+            submitted_at=now_utc,
+            updated_at=now_utc,
+        )
+        try:
+            async with db.begin_nested():
+                db.add(candidate)
+                await db.flush()
+            report = candidate
+            before_snapshot = None
+            existing_by_project: dict[UUID, ProjectUpdate] = {}
+        except IntegrityError:
+            if candidate in db:
+                db.expunge(candidate)
+            existing = (
+                await db.execute(
+                    select(WeeklyReport)
+                    .where(
+                        WeeklyReport.user_id == user.id,
+                        WeeklyReport.week_key == week_info.week_key,
+                    )
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            ).scalar_one()
+
     if existing is not None:
         existing_updates = list(
             (
@@ -513,32 +558,6 @@ async def save_weekly_report(
 
         report = existing
         existing_by_project = {pu.project_id: pu for pu in existing_updates}
-    else:
-        before_snapshot = None
-        now_utc = datetime.now(timezone.utc)
-        report = WeeklyReport(
-            user_id=user.id,
-            week_key=week_info.week_key,
-            week_start=week_info.week_start,
-            week_end=week_info.week_end,
-            bucket_year_month=week_info.bucket_year_month,
-            overall_text=payload.overall_text,
-            share_with_teammates=payload.share_with_teammates,
-            next_goal_text=payload.next_goal_text,
-            status=payload.status,
-            blocker_text=new_blocker,
-            request_resolved=False,
-            request_resolved_at=None,
-            resolved_by_id=None,
-            seen_by_admin=False,
-            seen_at=None,
-            seen_by_id=None,
-            submitted_at=now_utc,
-            updated_at=now_utc,
-        )
-        db.add(report)
-        await db.flush()
-        existing_by_project = {}
 
     keep_project_ids: set[UUID] = set()
     final_updates: list[ProjectUpdate] = []
@@ -598,10 +617,12 @@ async def build_student_timeline(
     now_cst = now_shanghai()
     current_week = week_info_for_date(now_cst.date())
     max_start = current_week.week_start + timedelta(days=7)
+    max_week = week_info_for_date(max_start)
+    max_year = max(current_week.bucket_year, max_week.bucket_year)
     target_year = year if year is not None else current_week.bucket_year
 
     available_years = await compute_available_years(
-        db, user=user, current_year=current_week.bucket_year
+        db, user=user, current_year=max_year
     )
 
     year_weeks = [wi for wi in weeks_for_year(target_year) if wi.week_start <= max_start]
@@ -900,10 +921,12 @@ async def build_admin_timeline(
     now_cst = now_shanghai()
     current_week = week_info_for_date(now_cst.date())
     max_start = current_week.week_start + timedelta(days=7)
+    max_week = week_info_for_date(max_start)
+    max_year = max(current_week.bucket_year, max_week.bucket_year)
     target_year = year if year is not None else current_week.bucket_year
 
     available_years = await compute_available_years(
-        db, user=None, current_year=current_week.bucket_year
+        db, user=None, current_year=max_year
     )
     active_tracked_members = int(
         (
@@ -920,30 +943,34 @@ async def build_admin_timeline(
     week_keys = [wi.week_key for wi in year_weeks]
     expected_by_week = await expected_reporter_ids_by_week(db, week_keys)
 
-    submitted_counts: dict[str, int] = defaultdict(int)
+    submitted_ids_by_week: dict[str, set[UUID]] = defaultdict(set)
     open_need_pi_counts: dict[str, int] = defaultdict(int)
     if week_keys:
         report_rows = (
             await db.execute(
                 select(
                     WeeklyReport.week_key,
+                    WeeklyReport.user_id,
                     WeeklyReport.status,
                     WeeklyReport.request_resolved,
                 ).where(WeeklyReport.week_key.in_(week_keys))
             )
         ).all()
-        for wk, rep_status, resolved in report_rows:
-            submitted_counts[wk] += 1
+        for wk, uid, rep_status, resolved in report_rows:
+            submitted_ids_by_week[wk].add(uid)
             if rep_status == ReportStatus.NEED_PI and not resolved:
                 open_need_pi_counts[wk] += 1
 
     months_map: dict[str, list[AdminTimelineWeekItem]] = defaultdict(list)
     for wi in sorted(year_weeks, key=lambda w: w.week_start, reverse=True):
-        exp = len(expected_by_week.get(wi.week_key, set()))
-        sub = submitted_counts.get(wi.week_key, 0)
+        exp_set = expected_by_week.get(wi.week_key, set())
+        sub_ids = submitted_ids_by_week.get(wi.week_key, set())
+        exp = len(exp_set)
+        sub = len(exp_set & sub_ids)
+        missing = len(exp_set - sub_ids)
         if wi.week_start > current_week.week_start:
             due_tag: str | None = "Draft"
-        elif sub < exp:
+        elif missing > 0:
             due_tag = due_tag_for_week(wi.week_key, now_cst)
         else:
             due_tag = None
@@ -1221,13 +1248,13 @@ async def build_admin_analytics(
     reports_by_user_week: dict[tuple[UUID, str], WeeklyReport] = {
         (r.user_id, r.week_key): r for r in reports
     }
-    submitted_count_by_week: dict[str, int] = defaultdict(int)
+    submitted_ids_by_week: dict[str, set[UUID]] = defaultdict(set)
     displayed_ids: set[UUID] = set()
     for uid_set in expected_by_week.values():
         displayed_ids |= uid_set
     for report in reports:
         displayed_ids.add(report.user_id)
-        submitted_count_by_week[report.week_key] += 1
+        submitted_ids_by_week[report.week_key].add(report.user_id)
 
     users_map: dict[UUID, User] = {}
     if displayed_ids:
@@ -1244,8 +1271,10 @@ async def build_admin_analytics(
     total_expected = 0
     total_submitted = 0
     for wi in window_infos:
-        exp_c = len(expected_by_week.get(wi.week_key, set()))
-        sub_c = submitted_count_by_week.get(wi.week_key, 0)
+        exp_set = expected_by_week.get(wi.week_key, set())
+        sub_ids = submitted_ids_by_week.get(wi.week_key, set())
+        exp_c = len(exp_set)
+        sub_c = len(exp_set & sub_ids)
         total_expected += exp_c
         total_submitted += sub_c
         week_headers.append(
@@ -1338,6 +1367,7 @@ async def build_admin_analytics(
                     User.name,
                     WeeklyReport.week_key,
                 )
+                .distinct(ProjectUpdate.project_id)
                 .join(WeeklyReport, WeeklyReport.id == ProjectUpdate.report_id)
                 .join(User, User.id == WeeklyReport.user_id)
                 .where(ProjectUpdate.project_id.in_(pids))
@@ -1349,10 +1379,10 @@ async def build_admin_analytics(
                 )
             )
         ).all()
-        latest_map: dict[UUID, tuple[str, str]] = {}
-        for pid, contributor_name, wk_key in latest_rows:
-            if pid not in latest_map:
-                latest_map[pid] = (contributor_name, wk_key)
+        latest_map: dict[UUID, tuple[str, str]] = {
+            pid: (contributor_name, wk_key)
+            for pid, contributor_name, wk_key in latest_rows
+        }
 
         for project in active_projects:
             members = members_map.get(project.id, [])
