@@ -465,6 +465,8 @@ export function ProjectReferencesSection({
 }
 
 export function ProjectCollaborationSection({
+  title = 'Collaboration & Team Activity',
+  overallLabel = 'Shared overall update',
   members = [],
   teamNotes = [],
   canEdit = false,
@@ -522,7 +524,7 @@ export function ProjectCollaborationSection({
       <div className="px-6 py-4 border-b border-[#eef0f5] bg-[#fcfcfd] flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-            Collaboration &amp; Team Activity
+            {title}
           </h3>
           <p className="text-xs text-[#515f74] mt-0.5">
             {members.length} {members.length === 1 ? 'lab member' : 'lab members'} on this project
@@ -667,7 +669,7 @@ export function ProjectCollaborationSection({
                   </div>
                   <span className="px-2 py-0.5 rounded bg-[#f2f4f8] text-[#376593]">
                     {item.kind === 'overall_progress'
-                      ? 'Shared overall update'
+                      ? overallLabel
                       : item.stage_label || item.label}
                   </span>
                 </div>

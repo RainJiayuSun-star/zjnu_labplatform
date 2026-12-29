@@ -1,0 +1,1167 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+
+import App from '../App.jsx';
+import { AuthProvider } from '../context/AuthContext.jsx';
+
+function jsonResponse(body, { status = 200, headers = {} } = {}) {
+  return new Response(body === null ? null : JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      ...headers,
+    },
+  });
+}
+
+function makeAdmin(overrides = {}) {
+  return {
+    id: 'admin-1',
+    email: 'sun@zjnu.edu.cn',
+    name: 'Dr. Sun',
+    avatar_url: null,
+    role: 'ADMIN',
+    is_active: true,
+    participates_in_reports: false,
+    enrolled_year: null,
+    cohort_year: null,
+    degree_track: null,
+    must_change_password: false,
+    password_updated_at: '2026-09-01T08:00:00Z',
+    joined_at: '2020-09-01T08:00:00Z',
+    deactivated_at: null,
+    ...overrides,
+  };
+}
+
+function makeTimeline(overrides = {}) {
+  return {
+    year: 2026,
+    available_years: [2026, 2025],
+    current_week_key: '2026-W51',
+    active_tracked_members: 3,
+    months: [
+      {
+        year_month: '2026-12',
+        label: 'December 2026',
+        weeks: [
+          {
+            week_key: '2026-W51',
+            week_start: '2026-12-14',
+            week_end: '2026-12-20',
+            bucket_year_month: '2026-12',
+            expected_count: 3,
+            submitted_count: 2,
+            open_need_pi_count: 1,
+            due_tag: null,
+          },
+          {
+            week_key: '2026-W50',
+            week_start: '2026-12-07',
+            week_end: '2026-12-13',
+            bucket_year_month: '2026-12',
+            expected_count: 3,
+            submitted_count: 3,
+            open_need_pi_count: 0,
+            due_tag: null,
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function makeWeekOverview(overrides = {}) {
+  return {
+    week_key: '2026-W51',
+    week_start: '2026-12-14',
+    week_end: '2026-12-20',
+    bucket_year_month: '2026-12',
+    lab_summary: {
+      week_key: '2026-W51',
+      coverage_text: '2 of 3 tracked members submitted (1 missing)',
+      counts: {
+        expected: 3,
+        submitted: 2,
+        on_track: 1,
+        slow: 0,
+        need_pi: 1,
+        open_need_pi: 1,
+        resolved_need_pi: 0,
+        missing: 1,
+      },
+      attention_items: [
+        {
+          user_id: 'stu-zhao',
+          user_name: 'Zhao Lei',
+          report_id: 'rep-zhao',
+          status: 'NEED_PI',
+          request_resolved: false,
+          summary_text: 'Need approval to extend EEG recruitment into January.',
+        },
+      ],
+      project_activity: [
+        {
+          project_id: 'proj-1',
+          project_title: 'Teacher Empathy Hyperscanning',
+          contributors: ['Lin Wei'],
+          contributor_ids: ['stu-lin'],
+          stage_labels: ['3. Experiments'],
+          update_count: 1,
+          summary_text: '1 update by Lin Wei (3. Experiments).',
+        },
+      ],
+    },
+    needs_your_input: [
+      {
+        report_id: 'rep-zhao',
+        user_id: 'stu-zhao',
+        user_name: 'Zhao Lei',
+        avatar_url: null,
+        blocker_text: '6 teacher participants rescheduled; need approval for January extension.',
+        overall_text: 'Recorded 2 EEG sessions early in the week (n = 34/40).',
+        seen_by_admin: false,
+        seen_by_id: null,
+        seen_by_name: null,
+        request_resolved: false,
+        request_resolved_at: null,
+        resolved_by_id: null,
+        resolved_by_name: null,
+        submitted_at: '2026-12-19T08:00:00Z',
+        updated_at: '2026-12-19T08:00:00Z',
+      },
+    ],
+    member_updates: [
+      {
+        user_id: 'stu-zhao',
+        user_name: 'Zhao Lei',
+        email: 'zhao.lei@zjnu.edu.cn',
+        avatar_url: null,
+        is_active: true,
+        participates_in_reports: true,
+        enrolled_year: 2025,
+        cohort_year: 2029,
+        degree_track: 'PhD',
+        expected_this_week: true,
+        submitted: true,
+        has_reminder: false,
+        reminded_at: null,
+        report: {
+          id: 'rep-zhao',
+          user_id: 'stu-zhao',
+          week_key: '2026-W51',
+          week_start: '2026-12-14',
+          week_end: '2026-12-20',
+          bucket_year_month: '2026-12',
+          overall_text: 'Recorded 2 EEG sessions early in the week (n = 34/40).',
+          share_with_teammates: true,
+          next_goal_text: 'Confirm January slots and check Cap B impedance.',
+          status: 'NEED_PI',
+          blocker_text: '6 teacher participants rescheduled; need approval for January extension.',
+          request_resolved: false,
+          request_resolved_at: null,
+          resolved_by_id: null,
+          resolved_by_name: null,
+          seen_by_admin: false,
+          seen_at: null,
+          seen_by_id: null,
+          seen_by_name: null,
+          edited_after_seen: true,
+          submitted_at: '2026-12-19T08:00:00Z',
+          updated_at: '2026-12-19T09:00:00Z',
+          project_updates: [
+            {
+              id: 'pu-1',
+              report_id: 'rep-zhao',
+              project_id: 'proj-2',
+              project_title: 'Occupational Burnout EEG',
+              stage_id: 'st-2',
+              stage_label: 'Data Collection',
+              body_text: 'Completed Subjects 33 and 34.',
+              created_at: '2026-12-19T08:00:00Z',
+              updated_at: '2026-12-19T08:00:00Z',
+            },
+          ],
+          feedback: [
+            {
+              id: 'fb-1',
+              report_id: 'rep-zhao',
+              author_id: 'admin-1',
+              author_name: 'Dr. Sun',
+              author_avatar_url: null,
+              body_text: 'Thanks for flagging the reschedules early.',
+              created_at: '2026-12-19T10:00:00Z',
+            },
+          ],
+        },
+        four_week_strip: {
+          dots: [
+            { week_key: '2026-W48', submitted: true, status: 'ON_TRACK', request_resolved: false, expected: true },
+            { week_key: '2026-W49', submitted: true, status: 'SLOW', request_resolved: false, expected: true },
+            { week_key: '2026-W50', submitted: true, status: 'ON_TRACK', request_resolved: false, expected: true },
+            { week_key: '2026-W51', submitted: true, status: 'NEED_PI', request_resolved: false, expected: true },
+          ],
+          submitted_count: 4,
+          window_size: 4,
+          on_track_count: 2,
+          slow_count: 1,
+          need_pi_count: 1,
+          summary_text: '4 of 4 submitted · 2 On Track, 1 Slow, 1 Need PI',
+        },
+      },
+      {
+        user_id: 'stu-lin',
+        user_name: 'Lin Wei',
+        email: 'lin.wei@zjnu.edu.cn',
+        avatar_url: null,
+        is_active: true,
+        participates_in_reports: true,
+        enrolled_year: 2025,
+        cohort_year: 2029,
+        degree_track: 'PhD',
+        expected_this_week: true,
+        submitted: true,
+        has_reminder: false,
+        reminded_at: null,
+        report: {
+          id: 'rep-lin',
+          user_id: 'stu-lin',
+          week_key: '2026-W51',
+          week_start: '2026-12-14',
+          week_end: '2026-12-20',
+          bucket_year_month: '2026-12',
+          overall_text: 'Preprocessed fNIRS data for Subjects 14–19.',
+          share_with_teammates: true,
+          next_goal_text: 'Run group-level FDR correction.',
+          status: 'ON_TRACK',
+          blocker_text: null,
+          request_resolved: false,
+          request_resolved_at: null,
+          resolved_by_id: null,
+          resolved_by_name: null,
+          seen_by_admin: true,
+          seen_at: '2026-12-19T12:00:00Z',
+          seen_by_id: 'admin-1',
+          seen_by_name: 'Dr. Sun',
+          edited_after_seen: false,
+          submitted_at: '2026-12-19T07:00:00Z',
+          updated_at: '2026-12-19T07:00:00Z',
+          project_updates: [],
+          feedback: [],
+        },
+        four_week_strip: {
+          dots: [
+            { week_key: '2026-W48', submitted: true, status: 'ON_TRACK', request_resolved: false, expected: true },
+            { week_key: '2026-W49', submitted: true, status: 'ON_TRACK', request_resolved: false, expected: true },
+            { week_key: '2026-W50', submitted: true, status: 'ON_TRACK', request_resolved: false, expected: true },
+            { week_key: '2026-W51', submitted: true, status: 'ON_TRACK', request_resolved: false, expected: true },
+          ],
+          submitted_count: 4,
+          window_size: 4,
+          on_track_count: 4,
+          slow_count: 0,
+          need_pi_count: 0,
+          summary_text: '4 of 4 submitted · 4 On Track',
+        },
+      },
+      {
+        user_id: 'stu-li',
+        user_name: 'Li Tao',
+        email: 'li.tao@zjnu.edu.cn',
+        avatar_url: null,
+        is_active: true,
+        participates_in_reports: true,
+        enrolled_year: 2026,
+        cohort_year: 2029,
+        degree_track: 'Master',
+        expected_this_week: true,
+        submitted: false,
+        has_reminder: false,
+        reminded_at: null,
+        report: null,
+        four_week_strip: {
+          dots: [
+            { week_key: '2026-W48', submitted: true, status: 'ON_TRACK', request_resolved: false, expected: true },
+            { week_key: '2026-W49', submitted: false, status: null, request_resolved: false, expected: true },
+            { week_key: '2026-W50', submitted: true, status: 'ON_TRACK', request_resolved: false, expected: true },
+            { week_key: '2026-W51', submitted: false, status: null, request_resolved: false, expected: true },
+          ],
+          submitted_count: 2,
+          window_size: 4,
+          on_track_count: 2,
+          slow_count: 0,
+          need_pi_count: 0,
+          summary_text: '2 of 4 submitted · 2 On Track',
+        },
+      },
+    ],
+    ...overrides,
+  };
+}
+
+const ACTIVE_PROJ_1 = {
+  id: 'proj-1',
+  title: 'Teacher Empathy Hyperscanning',
+  thesis: 'Does rTPJ synchronization predict empathic accuracy?',
+  proposal_note: 'Ethics #2026-041 approved.',
+  status: 'ACTIVE',
+  progress_value: 65,
+  completed_at: null,
+  origin_direction_id: null,
+  created_by: 'stu-lin',
+  lead_names: 'Lin Wei',
+  active_stage_label: '3. Experiments',
+  member_count: 2,
+  is_member: true,
+  can_edit: true,
+  can_manage_lifecycle: true,
+  created_at: '2026-02-01T08:00:00Z',
+  updated_at: '2026-12-20T08:00:00Z',
+  members: [
+    { user_id: 'stu-lin', name: 'Lin Wei', avatar_url: null, member_role: 'LEAD', is_active: true, invited_by: 'admin-1', joined_at: '2026-02-01T08:00:00Z' },
+    { user_id: 'stu-chen', name: 'Chen Yu', avatar_url: null, member_role: 'COLLABORATOR', is_active: true, invited_by: 'stu-lin', joined_at: '2026-02-05T08:00:00Z' },
+  ],
+  stages: [
+    { id: 'st-1', project_id: 'proj-1', position: 0, name: '3. Experiments', timeframe_label: 'Sep – Dec 2026', status: 'ACTIVE' },
+  ],
+  references: [
+    { id: 'ref-1', project_id: 'proj-1', citation_text: 'Redcay & Schilbach (2019) — Second-person neuroscience', url: 'https://example.com/paper', added_by: 'stu-lin', created_at: '2026-03-01T08:00:00Z' },
+  ],
+  team_notes: [
+    {
+      id: 'note-1',
+      kind: 'project_update',
+      label: '3. Experiments',
+      body_text: 'Cohort B video coding reached kappa = 0.86.',
+      author_id: 'stu-chen',
+      author_name: 'Chen Yu',
+      author_avatar_url: null,
+      report_id: 'rep-chen',
+      week_key: '2026-W51',
+      week_start: '2026-12-14',
+      stage_id: 'st-1',
+      stage_label: '3. Experiments',
+      share_with_teammates: true,
+      created_at: '2026-12-19T08:00:00Z',
+    },
+    {
+      id: 'note-2',
+      kind: 'overall_progress',
+      label: 'Overall Progress',
+      body_text: 'Preprocessed 6 classroom dyads.',
+      author_id: 'stu-lin',
+      author_name: 'Lin Wei',
+      author_avatar_url: null,
+      report_id: 'rep-lin',
+      week_key: '2026-W51',
+      week_start: '2026-12-14',
+      stage_id: null,
+      stage_label: null,
+      share_with_teammates: true,
+      created_at: '2026-12-19T07:00:00Z',
+    },
+  ],
+  recent_summary: {
+    direct_update_count_4w: 2,
+    active_stage_label: '3. Experiments',
+    latest_contributor: 'Chen Yu',
+    latest_week_key: '2026-W51',
+  },
+};
+
+const ACTIVE_PROJ_EMPTY = {
+  ...ACTIVE_PROJ_1,
+  id: 'proj-empty',
+  title: 'Classroom Prosody Pilot',
+  thesis: 'Exploratory voice prosody design.',
+  lead_names: 'Dr. Sun',
+  active_stage_label: '1. Proposal',
+  progress_value: 15,
+  members: [
+    { user_id: 'admin-1', name: 'Dr. Sun', avatar_url: null, member_role: 'ADMIN', is_active: true, invited_by: 'admin-1', joined_at: '2026-12-01T08:00:00Z' },
+  ],
+  team_notes: [],
+  recent_summary: {
+    direct_update_count_4w: 0,
+    active_stage_label: '1. Proposal',
+    latest_contributor: null,
+    latest_week_key: null,
+  },
+};
+
+const DONE_PROJ = {
+  ...ACTIVE_PROJ_1,
+  id: 'proj-done',
+  title: 'Preservice Empathy Meta-Analysis',
+  status: 'COMPLETED',
+  progress_value: 100,
+  completed_at: '2025-11-30',
+  active_stage_label: '4. Published',
+  team_notes: [],
+  recent_summary: {
+    direct_update_count_4w: 0,
+    active_stage_label: '4. Published',
+    latest_contributor: null,
+    latest_week_key: null,
+  },
+};
+
+const OPEN_DIR = {
+  id: 'dir-1',
+  title: 'Novice Teacher Emotional Regulation (fNIRS)',
+  methods: 'fNIRS, Behavioral coding',
+  description: 'Investigate prefrontal-rTPJ dynamics during high-stress vignettes.',
+  visibility: 'ADMINS',
+  status: 'OPEN',
+  source_project_id: null,
+  promoted_project_id: null,
+  proposed_by: 'admin-1',
+  interest_count: 1,
+  my_interest: false,
+  my_interest_note: null,
+  interests: [
+    { user_id: 'stu-zhou', name: 'Zhou Min', avatar_url: null, note: 'Happy to help design vignettes.', created_at: '2026-12-10T08:00:00Z' },
+  ],
+  created_at: '2026-12-01T08:00:00Z',
+  updated_at: '2026-12-10T08:00:00Z',
+};
+
+const ARCHIVED_DIR = {
+  ...OPEN_DIR,
+  id: 'dir-arch',
+  title: 'Archived VR Classroom Idea',
+  visibility: 'PRIVATE',
+  status: 'ARCHIVED',
+  interest_count: 0,
+  interests: [],
+};
+
+const ROSTER_USERS = [
+  makeAdmin(),
+  {
+    id: 'stu-zhao',
+    email: 'zhao.lei@zjnu.edu.cn',
+    name: 'Zhao Lei',
+    avatar_url: null,
+    role: 'STUDENT',
+    is_active: true,
+    participates_in_reports: true,
+    enrolled_year: 2025,
+    cohort_year: 2029,
+    degree_track: 'PhD',
+    must_change_password: false,
+    password_updated_at: '2026-09-01T08:00:00Z',
+    joined_at: '2025-09-01T08:00:00Z',
+    deactivated_at: null,
+  },
+  {
+    id: 'stu-li',
+    email: 'li.tao@zjnu.edu.cn',
+    name: 'Li Tao',
+    avatar_url: null,
+    role: 'STUDENT',
+    is_active: true,
+    participates_in_reports: true,
+    enrolled_year: 2026,
+    cohort_year: 2029,
+    degree_track: 'Master',
+    must_change_password: false,
+    password_updated_at: '2026-09-01T08:00:00Z',
+    joined_at: '2026-09-01T08:00:00Z',
+    deactivated_at: null,
+  },
+  {
+    id: 'stu-alum',
+    email: 'wu.jing@zjnu.edu.cn',
+    name: 'Wu Jing',
+    avatar_url: null,
+    role: 'STUDENT',
+    is_active: false,
+    participates_in_reports: false,
+    enrolled_year: 2023,
+    cohort_year: 2026,
+    degree_track: 'Master',
+    must_change_password: false,
+    password_updated_at: '2026-01-01T08:00:00Z',
+    joined_at: '2023-09-01T08:00:00Z',
+    deactivated_at: '2026-06-30T08:00:00Z',
+  },
+];
+
+function renderApp(initialEntries = ['/admin/reports']) {
+  return render(
+    <MemoryRouter initialEntries={initialEntries}>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </MemoryRouter>,
+  );
+}
+
+describe('Admin View', () => {
+  beforeEach(() => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+  });
+
+  it('renders fixed-format Lab Summary, scrolls/expands attention item, keeps Seen independent of Resolve, and handles Undo', async () => {
+    let overview = makeWeekOverview();
+    const timelineCalls = [];
+    const seenCalls = [];
+    const resolveCalls = [];
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init.method || 'GET').toUpperCase();
+
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') {
+        timelineCalls.push(url.search);
+        return jsonResponse(makeTimeline());
+      }
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') return jsonResponse(overview);
+      if (url.pathname === '/api/v1/admin/reports/rep-zhao/seen' && method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        seenCalls.push(body);
+        const updatedReport = {
+          ...overview.member_updates[0].report,
+          seen_by_admin: body.seen,
+          seen_by_id: body.seen ? 'admin-1' : null,
+          seen_by_name: body.seen ? 'Dr. Sun' : null,
+        };
+        overview = {
+          ...overview,
+          needs_your_input: overview.needs_your_input.map((item) =>
+            item.report_id === 'rep-zhao'
+              ? { ...item, seen_by_admin: body.seen, seen_by_name: body.seen ? 'Dr. Sun' : null }
+              : item,
+          ),
+          member_updates: overview.member_updates.map((row) =>
+            row.user_id === 'stu-zhao' ? { ...row, report: updatedReport } : row,
+          ),
+        };
+        return jsonResponse(updatedReport);
+      }
+      if (url.pathname === '/api/v1/admin/reports/rep-zhao/resolve' && method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        resolveCalls.push(body);
+        const updatedReport = {
+          ...overview.member_updates[0].report,
+          request_resolved: body.resolved,
+          resolved_by_id: body.resolved ? 'admin-1' : null,
+          resolved_by_name: body.resolved ? 'Dr. Sun' : null,
+        };
+        overview = {
+          ...overview,
+          needs_your_input: overview.needs_your_input.map((item) =>
+            item.report_id === 'rep-zhao'
+              ? {
+                  ...item,
+                  request_resolved: body.resolved,
+                  resolved_by_name: body.resolved ? 'Dr. Sun' : null,
+                }
+              : item,
+          ),
+          member_updates: overview.member_updates.map((row) =>
+            row.user_id === 'stu-zhao' ? { ...row, report: updatedReport } : row,
+          ),
+        };
+        return jsonResponse(updatedReport);
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}${url.search}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/reports']);
+
+    const summaryHeading = await screen.findByRole('heading', { name: 'Lab Summary' });
+    const summaryCard = summaryHeading.closest('section');
+    expect(within(summaryCard).getByText('2 of 3 tracked members submitted (1 missing)')).toBeInTheDocument();
+    expect(within(summaryCard).getByText('On Track')).toBeInTheDocument();
+    expect(within(summaryCard).getAllByText('Need PI').length).toBeGreaterThanOrEqual(1);
+    expect(within(summaryCard).getByText('Missing')).toBeInTheDocument();
+    expect(within(summaryCard).getByText(/Teacher Empathy Hyperscanning/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Refresh/i })).not.toBeInTheDocument();
+
+    // Only one initial timeline fetch
+    expect(timelineCalls).toHaveLength(1);
+
+    // Quiet Edited tag rendered on edited_after_seen row
+    const zhaoRow = document.getElementById('member-row-stu-zhao');
+    expect(within(zhaoRow).getByText('Edited')).toBeInTheDocument();
+
+    // Clicking an attention item expands and scrolls to that student's row
+    await user.click(within(summaryCard).getByRole('button', { name: 'Zhao Lei' }));
+    await waitFor(() => expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalled());
+    expect(within(zhaoRow).getByText("Next Week's Goal")).toBeInTheDocument();
+
+    // Clicking Seen updates ✓ Seen WITHOUT removing item from Needs Your Input
+    const needsCard = screen.getByRole('heading', { name: 'Needs Your Input' }).closest('section');
+    expect(within(needsCard).getByText('1 open')).toBeInTheDocument();
+
+    await user.click(within(zhaoRow).getAllByRole('button', { name: /^Seen$/i })[0]);
+    await waitFor(() => expect(seenCalls).toEqual([{ seen: true }]));
+    await waitFor(() => expect(within(zhaoRow).getAllByRole('button', { name: /✓ Seen/i }).length).toBeGreaterThan(0));
+    expect(within(needsCard).getByText('1 open')).toBeInTheDocument();
+    expect(within(needsCard).getByText(/6 teacher participants rescheduled/)).toBeInTheDocument();
+
+    // Clicking Resolve in Needs Your Input calls /resolve independently and shows Resolved by + Undo
+    await user.click(within(needsCard).getByRole('button', { name: 'Resolve' }));
+    await waitFor(() => expect(resolveCalls).toEqual([{ resolved: true }]));
+    expect(await within(needsCard).findByText(/Resolved by Dr\. Sun/i)).toBeInTheDocument();
+    expect(within(needsCard).getByText('0 open')).toBeInTheDocument();
+
+    // Undo reopens it
+    await user.click(within(needsCard).getByRole('button', { name: /Undo/i }));
+    await waitFor(() => expect(resolveCalls).toEqual([{ resolved: true }, { resolved: false }]));
+    expect(within(needsCard).getByText('1 open')).toBeInTheDocument();
+  });
+
+  it('renders 4-week status dots, append-only feedback thread, Send Reply, Reply & Resolve, and Remind controls', async () => {
+    const overviewW51 = makeWeekOverview();
+    const overviewW49 = makeWeekOverview({
+      week_key: '2026-W49',
+      week_start: '2026-11-30',
+      week_end: '2026-12-06',
+      bucket_year_month: '2026-12',
+    });
+    const feedbackCalls = [];
+    const remindCalls = [];
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init.method || 'GET').toUpperCase();
+
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') return jsonResponse(overviewW51);
+      if (url.pathname === '/api/v1/admin/weeks/2026-W49') return jsonResponse(overviewW49);
+      if (url.pathname === '/api/v1/admin/reports/rep-zhao/feedback' && method === 'POST') {
+        const body = JSON.parse(init.body);
+        feedbackCalls.push(body);
+        const rep = overviewW51.member_updates[0].report;
+        const nextFb = [
+          ...rep.feedback,
+          {
+            id: `fb-${feedbackCalls.length + 1}`,
+            report_id: 'rep-zhao',
+            author_id: 'admin-1',
+            author_name: 'Dr. Sun',
+            author_avatar_url: null,
+            body_text: body.body_text,
+            created_at: '2026-12-19T11:00:00Z',
+          },
+        ];
+        const updated = {
+          ...rep,
+          seen_by_admin: true,
+          seen_by_name: 'Dr. Sun',
+          request_resolved: body.also_resolve ? true : rep.request_resolved,
+          resolved_by_name: body.also_resolve ? 'Dr. Sun' : rep.resolved_by_name,
+          feedback: nextFb,
+        };
+        overviewW51.member_updates[0].report = updated;
+        return jsonResponse(updated);
+      }
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51/remind' && method === 'POST') {
+        const body = JSON.parse(init.body || '{}');
+        remindCalls.push(body);
+        return jsonResponse({
+          week_key: '2026-W51',
+          reminded_user_ids: ['stu-li'],
+          already_reminded_user_ids: [],
+          skipped_submitted_user_ids: [],
+          count_created: 1,
+        });
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/reports/2026-W51?expand=stu-zhao']);
+
+    await screen.findByText("Next Week's Goal");
+    const zhaoRow = document.getElementById('member-row-stu-zhao');
+
+    // Factual 4-week count and dots
+    expect(within(zhaoRow).getByText(/4 of 4 submitted/)).toBeInTheDocument();
+    expect(within(zhaoRow).getByRole('button', { name: /W49/i })).toBeInTheDocument();
+
+    // Existing append-only feedback shown
+    expect(within(zhaoRow).getByText('Thanks for flagging the reschedules early.')).toBeInTheDocument();
+
+    // Both Send Reply and Reply & Resolve exist when open Need PI request exists
+    const replyBox = within(zhaoRow).getByPlaceholderText(/Write a short note to Zhao Lei/i);
+    await user.type(replyBox, 'Let us discuss on Monday.');
+    await user.click(within(zhaoRow).getByRole('button', { name: 'Send Reply' }));
+    await waitFor(() =>
+      expect(feedbackCalls[0]).toEqual({ body_text: 'Let us discuss on Monday.', also_resolve: false }),
+    );
+    expect(await within(zhaoRow).findByText('Let us discuss on Monday.')).toBeInTheDocument();
+    expect(within(zhaoRow).getByText('Thanks for flagging the reschedules early.')).toBeInTheDocument();
+
+    // Now Reply & Resolve
+    await user.type(replyBox, 'Approved — extend through Jan 15.');
+    await user.click(within(zhaoRow).getByRole('button', { name: 'Reply & Resolve' }));
+    await waitFor(() =>
+      expect(feedbackCalls[1]).toEqual({ body_text: 'Approved — extend through Jan 15.', also_resolve: true }),
+    );
+    expect(await within(zhaoRow).findByText('Approved — extend through Jan 15.')).toBeInTheDocument();
+    expect(within(zhaoRow).queryByRole('button', { name: 'Reply & Resolve' })).not.toBeInTheDocument();
+
+    // Remind button for missing member
+    const liRow = document.getElementById('member-row-stu-li');
+    await user.click(within(liRow).getByRole('button', { name: 'Remind' }));
+    await waitFor(() => expect(remindCalls).toEqual([{ user_id: 'stu-li' }]));
+
+    // Click W49 4-week dot navigates to W49 with expand=stu-zhao
+    await user.click(within(zhaoRow).getByRole('button', { name: /W49/i }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Week 49' })).toBeInTheDocument());
+  });
+
+  it('renders Monthly Lab Digest at /admin/months/2026-12', async () => {
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/months/2026-12') {
+        return jsonResponse({
+          year_month: '2026-12',
+          label: 'December 2026',
+          week_keys: ['2026-W50', '2026-W51'],
+          average_submission_rate: 83.3,
+          average_submitted: 2.5,
+          average_expected: 3.0,
+          counts: { expected: 6, submitted: 5, on_track: 4, slow: 0, need_pi: 1, open_need_pi: 1, resolved_need_pi: 0, missing: 1 },
+          weeks: [
+            { week_key: '2026-W51', expected_count: 3, submitted_count: 2, on_track: 1, slow: 0, need_pi: 1, missing: 1 },
+            { week_key: '2026-W50', expected_count: 3, submitted_count: 3, on_track: 3, slow: 0, need_pi: 0, missing: 0 },
+          ],
+          project_updates: [
+            {
+              report_id: 'rep-zhao',
+              week_key: '2026-W51',
+              project_id: 'proj-2',
+              project_title: 'Occupational Burnout EEG',
+              stage_label: 'Data Collection',
+              body_text: 'Completed Subjects 33 and 34.',
+              user_id: 'stu-zhao',
+              user_name: 'Zhao Lei',
+              created_at: '2026-12-19T08:00:00Z',
+            },
+          ],
+        });
+      }
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/admin/months/2026-12']);
+    expect(await screen.findByRole('heading', { name: 'December 2026' })).toBeInTheDocument();
+    expect(screen.getByText(/Avg 2\.5 \/ 3\.0 submitted/)).toBeInTheDocument();
+    expect(screen.getByText('Completed Subjects 33 and 34.')).toBeInTheDocument();
+  });
+
+  it('supports ProjectsManager Active/Open/Done tabs, reused sections, lifecycle actions, visibility pills, and promote', async () => {
+    let projects = [ACTIVE_PROJ_1, ACTIVE_PROJ_EMPTY, DONE_PROJ];
+    let directions = [OPEN_DIR, ARCHIVED_DIR];
+    const calls = [];
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init.method || 'GET').toUpperCase();
+      calls.push(`${method} ${url.pathname}`);
+
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/users') return jsonResponse(ROSTER_USERS.filter((u) => u.is_active));
+      if (url.pathname === '/api/v1/projects' && method === 'GET') {
+        return jsonResponse(projects);
+      }
+      if (url.pathname === '/api/v1/directions' && method === 'GET') {
+        return jsonResponse(directions);
+      }
+      if (url.pathname === '/api/v1/projects/proj-1' && method === 'GET') {
+        return jsonResponse(projects.find((p) => p.id === 'proj-1'));
+      }
+      if (url.pathname === '/api/v1/projects/proj-empty' && method === 'GET') {
+        return jsonResponse(projects.find((p) => p.id === 'proj-empty'));
+      }
+      if (url.pathname === '/api/v1/projects/proj-done' && method === 'GET') {
+        return jsonResponse(projects.find((p) => p.id === 'proj-done'));
+      }
+      if (url.pathname === '/api/v1/projects/proj-1' && method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        const updated = { ...ACTIVE_PROJ_1, ...body, completed_at: body.status === 'COMPLETED' ? '2026-12-29' : null };
+        projects = projects.map((p) => (p.id === 'proj-1' ? updated : p));
+        return jsonResponse(updated);
+      }
+      if (url.pathname === '/api/v1/admin/projects/proj-empty' && method === 'DELETE') {
+        projects = projects.filter((p) => p.id !== 'proj-empty');
+        return jsonResponse(null, { status: 204 });
+      }
+      if (url.pathname === '/api/v1/admin/directions/dir-1' && method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        const updated = { ...OPEN_DIR, ...body };
+        directions = directions.map((d) => (d.id === 'dir-1' ? updated : d));
+        return jsonResponse(updated);
+      }
+      if (url.pathname === '/api/v1/admin/directions/dir-1/promote' && method === 'POST') {
+        const promoted = {
+          ...ACTIVE_PROJ_EMPTY,
+          id: 'proj-promoted',
+          title: OPEN_DIR.title,
+          lead_names: 'Zhou Min',
+        };
+        projects = [promoted, ...projects];
+        directions = directions.map((d) => (d.id === 'dir-1' ? { ...d, status: 'PROMOTED', promoted_project_id: promoted.id } : d));
+        return jsonResponse({ project: promoted, direction: directions.find((d) => d.id === 'dir-1') });
+      }
+      if (url.pathname === '/api/v1/projects/proj-promoted' && method === 'GET') {
+        return jsonResponse(projects.find((p) => p.id === 'proj-promoted'));
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/projects']);
+
+    expect(await screen.findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Active (2)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Done (1)' })).toBeInTheDocument();
+
+    // Zero % numbers in main project manager
+    expect(document.body.textContent).not.toMatch(/\d+%/);
+
+    // Reused sections & Recent Summary
+    expect(screen.getByRole('heading', { name: 'Recent Summary' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Literature Reviewed' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Team & Recent Notes' })).toBeInTheDocument();
+    expect(screen.getByText('Cohort B video coding reached kappa = 0.86.')).toBeInTheDocument();
+    expect(screen.getByText('Preprocessed 6 classroom dyads.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ Invite Collaborator' })).toBeInTheDocument();
+
+    // Admin-only lifecycle controls on proj-1 (has updates -> no Delete)
+    expect(screen.getByRole('button', { name: 'Mark Completed' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Move back to Open Directions' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Delete Project/i })).not.toBeInTheDocument();
+
+    // Switching to proj-empty resets inline state and shows Delete option (0 updates)
+    await user.click(screen.getByRole('button', { name: /Classroom Prosody Pilot/i }));
+    expect(await screen.findByRole('heading', { name: 'Classroom Prosody Pilot' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete Project' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm Delete' }));
+    await waitFor(() => expect(calls).toContain('DELETE /api/v1/admin/projects/proj-empty'));
+
+    // Open Directions tab with visibility radio pills and Start Active Project
+    await user.click(screen.getByRole('button', { name: /Open \(1\)/i }));
+    expect(await screen.findByRole('heading', { name: 'Novice Teacher Emotional Regulation (fNIRS)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Archived \(1\)/i })).toBeInTheDocument();
+
+    const radioGroup = screen.getByRole('radiogroup', { name: /Direction visibility/i });
+    expect(within(radioGroup).getByRole('radio', { name: 'Only me' })).toBeInTheDocument();
+    expect(within(radioGroup).getByRole('radio', { name: 'Admins only' })).toBeInTheDocument();
+    await user.click(within(radioGroup).getByRole('radio', { name: 'Everyone in lab' }));
+    await waitFor(() => expect(calls).toContain('PATCH /api/v1/admin/directions/dir-1'));
+
+    await user.click(screen.getByRole('button', { name: 'Start Active Project' }));
+    await waitFor(() => expect(calls).toContain('POST /api/v1/admin/directions/dir-1/promote'));
+    expect(await screen.findByRole('heading', { name: 'Novice Teacher Emotional Regulation (fNIRS)' })).toBeInTheDocument();
+  });
+
+  it('supports Analytics range selector and clicking a matrix cell jumps to /admin/reports/:weekKey?expand=:userId', async () => {
+    const analyticsCalls = [];
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/analytics') {
+        analyticsCalls.push(url.searchParams.get('weeks'));
+        return jsonResponse({
+          weeks_window: Number(url.searchParams.get('weeks') || 8),
+          avg_submitted: 2.0,
+          avg_expected: 2.0,
+          avg_submission_rate: 100,
+          weeks: [
+            { week_key: '2026-W50', week_start: '2026-12-07', week_end: '2026-12-13', expected_count: 2, submitted_count: 2 },
+            { week_key: '2026-W51', week_start: '2026-12-14', week_end: '2026-12-20', expected_count: 2, submitted_count: 2 },
+          ],
+          matrix: [
+            {
+              user_id: 'stu-zhao',
+              user_name: 'Zhao Lei',
+              avatar_url: null,
+              is_active: true,
+              degree_track: 'PhD',
+              cohort_year: 2029,
+              cells: [
+                { week_key: '2026-W50', expected: true, submitted: true, status: 'ON_TRACK', request_resolved: false, report_id: 'r0' },
+                { week_key: '2026-W51', expected: true, submitted: true, status: 'NEED_PI', request_resolved: false, report_id: 'rep-zhao' },
+              ],
+            },
+          ],
+          active_projects: [
+            {
+              project_id: 'proj-1',
+              title: 'Teacher Empathy Hyperscanning',
+              lead_names: 'Lin Wei',
+              active_stage_label: '3. Experiments',
+              progress_value: 65,
+              direct_update_count_4w: 2,
+              latest_contributor: 'Chen Yu',
+              latest_week_key: '2026-W51',
+              member_count: 2,
+            },
+          ],
+        });
+      }
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') return jsonResponse(makeWeekOverview());
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/analytics']);
+
+    expect(await screen.findByRole('heading', { name: 'Analytics' })).toBeInTheDocument();
+    expect(analyticsCalls).toEqual(['8']);
+
+    await user.selectOptions(screen.getByRole('combobox', { name: /Analytics range/i }), '4');
+    await waitFor(() => expect(analyticsCalls).toEqual(['8', '4']));
+
+    // Clicking matrix cell navigates to /admin/reports/2026-W51?expand=stu-zhao
+    await user.click(screen.getByRole('button', { name: /Zhao Lei · W51/i }));
+    expect(await screen.findByText("Next Week's Goal")).toBeInTheDocument();
+  });
+
+  it('shows one-time temporary password modal on Add Lab Member and Reset Password, filters by Year/Degree, and prevents self-deactivation', async () => {
+    let users = [...ROSTER_USERS];
+    const userQueries = [];
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init.method || 'GET').toUpperCase();
+
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/users' && method === 'GET') {
+        userQueries.push(url.search);
+        const yr = url.searchParams.get('year');
+        const deg = url.searchParams.get('degree');
+        const filtered = users.filter((u) => {
+          const yearOk = !yr || String(u.enrolled_year) === yr;
+          const degOk = !deg || (u.degree_track || '').toLowerCase().includes(deg.toLowerCase());
+          return yearOk && degOk;
+        });
+        return jsonResponse(filtered);
+      }
+      if (url.pathname === '/api/v1/admin/users' && method === 'POST') {
+        const body = JSON.parse(init.body);
+        const created = {
+          id: 'stu-new',
+          ...body,
+          avatar_url: null,
+          is_active: true,
+          participates_in_reports: body.role === 'STUDENT',
+          must_change_password: true,
+          password_updated_at: null,
+          joined_at: '2026-12-29T00:00:00Z',
+          deactivated_at: null,
+        };
+        users = [...users, created];
+        return jsonResponse({ user: created, temp_password: 'TempAdd!2026' }, { status: 201 });
+      }
+      if (url.pathname === '/api/v1/admin/users/stu-zhao/reset-password' && method === 'POST') {
+        return jsonResponse({ user_id: 'stu-zhao', temp_password: 'TempReset#99', must_change_password: true });
+      }
+      if (url.pathname === '/api/v1/admin/users/stu-zhao' && method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        const updated = { ...users.find((u) => u.id === 'stu-zhao'), ...body };
+        users = users.map((u) => (u.id === 'stu-zhao' ? updated : u));
+        return jsonResponse(updated);
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/settings']);
+
+    expect(await screen.findByRole('heading', { name: 'Lab Settings' })).toBeInTheDocument();
+    expect(screen.getByText('Zhao Lei')).toBeInTheDocument();
+    expect(screen.getByText('Wu Jing')).toBeInTheDocument();
+
+    // Self-deactivation button for Dr. Sun is disabled
+    const selfRow = document.getElementById('lab-member-admin-1');
+    expect(within(selfRow).getByRole('button', { name: /Active/i })).toBeDisabled();
+
+    // Add Lab Member opens one-time temp password modal
+    await user.type(screen.getByPlaceholderText('Full name'), 'Song Mei');
+    await user.type(screen.getByPlaceholderText(/School email/i), 'song.mei@zjnu.edu.cn');
+    await user.type(screen.getByPlaceholderText(/Enrolled/i), '2026');
+    await user.click(screen.getByRole('button', { name: '+ Add Member' }));
+
+    const addModal = await screen.findByRole('dialog');
+    expect(within(addModal).getByText('TempAdd!2026')).toBeInTheDocument();
+    expect(within(addModal).getByText(/shown only once/i)).toBeInTheDocument();
+    await user.click(within(addModal).getByRole('button', { name: 'Done' }));
+
+    // Reset Password opens one-time temp password modal
+    const zhaoRow = document.getElementById('lab-member-stu-zhao');
+    await user.click(within(zhaoRow).getByRole('button', { name: 'Reset Password' }));
+    const resetModal = await screen.findByRole('dialog');
+    expect(within(resetModal).getByText('TempReset#99')).toBeInTheDocument();
+    await user.click(within(resetModal).getByRole('button', { name: 'Done' }));
+
+    // Filters by Year and Degree call backend query params
+    await user.selectOptions(screen.getByRole('combobox', { name: /Filter by year/i }), '2026');
+    await user.selectOptions(screen.getByRole('combobox', { name: /Filter by degree/i }), 'Master');
+    await waitFor(() =>
+      expect(userQueries.some((q) => q.includes('year=2026') && q.includes('degree=Master'))).toBe(true),
+    );
+    expect(screen.getByText('Li Tao')).toBeInTheDocument();
+    expect(screen.queryByText('Zhao Lei')).not.toBeInTheDocument();
+
+    // Reset restores roster
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(await screen.findByText('Zhao Lei')).toBeInTheDocument();
+  });
+
+  it('keeps selection on the clicked project after mutation and syncs progress to 100 on Mark Completed', async () => {
+    let projects = [ACTIVE_PROJ_1, ACTIVE_PROJ_EMPTY];
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init.method || 'GET').toUpperCase();
+
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/users') return jsonResponse(ROSTER_USERS.filter((u) => u.is_active));
+      if (url.pathname === '/api/v1/projects' && method === 'GET') return jsonResponse(projects);
+      if (url.pathname === '/api/v1/directions' && method === 'GET') return jsonResponse([]);
+      if (url.pathname === '/api/v1/projects/proj-1' && method === 'GET') {
+        return jsonResponse(projects.find((p) => p.id === 'proj-1'));
+      }
+      if (url.pathname === '/api/v1/projects/proj-empty' && method === 'GET') {
+        return jsonResponse(projects.find((p) => p.id === 'proj-empty'));
+      }
+      if (url.pathname === '/api/v1/projects/proj-empty' && method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        const updated = {
+          ...ACTIVE_PROJ_EMPTY,
+          ...body,
+          progress_value: body.status === 'COMPLETED' ? 100 : ACTIVE_PROJ_EMPTY.progress_value,
+          completed_at: body.status === 'COMPLETED' ? '2026-12-29' : null,
+        };
+        projects = projects.map((p) => (p.id === 'proj-empty' ? updated : p));
+        return jsonResponse(updated);
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/projects/proj-1']);
+
+    expect(await screen.findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+
+    // Switch to proj-empty (starts at progress_value 15)
+    await user.click(screen.getByRole('button', { name: /Classroom Prosody Pilot/i }));
+    const main = screen.getByRole('main');
+    expect(await within(main).findByRole('heading', { name: 'Classroom Prosody Pilot' })).toBeInTheDocument();
+    expect(within(main).getByRole('progressbar', { name: 'Classroom Prosody Pilot progress' })).toHaveAttribute(
+      'aria-valuenow',
+      '15',
+    );
+
+    // Mark Completed -> stays on proj-empty, fills progress bar to 100, and hides Save Progress
+    await user.click(within(main).getByRole('button', { name: 'Mark Completed' }));
+    await waitFor(() =>
+      expect(within(main).getByRole('progressbar', { name: 'Classroom Prosody Pilot progress' })).toHaveAttribute(
+        'aria-valuenow',
+        '100',
+      ),
+    );
+    expect(within(main).getByRole('heading', { name: 'Classroom Prosody Pilot' })).toBeInTheDocument();
+    expect(within(main).queryByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).not.toBeInTheDocument();
+    expect(within(main).queryByRole('button', { name: 'Save Progress' })).not.toBeInTheDocument();
+  });
+
+  it('does not refetch timeline when clicking a week in the same year after landing on /admin/reports', async () => {
+    const timelineCalls = [];
+    const overviewW51 = makeWeekOverview();
+    const overviewW50 = makeWeekOverview({
+      week_key: '2026-W50',
+      week_start: '2026-12-07',
+      week_end: '2026-12-13',
+      bucket_year_month: '2026-12',
+    });
+
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') {
+        timelineCalls.push(`${url.pathname}${url.search}`);
+        return jsonResponse(makeTimeline());
+      }
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') return jsonResponse(overviewW51);
+      if (url.pathname === '/api/v1/admin/weeks/2026-W50') return jsonResponse(overviewW50);
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/reports']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 51' })).toBeInTheDocument();
+    expect(timelineCalls).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: /W50/i }));
+    expect(await screen.findByRole('heading', { name: 'Week 50' })).toBeInTheDocument();
+    expect(timelineCalls).toHaveLength(1);
+  });
+
+  it('ignores stale LabSettings filter responses when filters change rapidly', async () => {
+    let resolve2025;
+    let resolve2026;
+
+    global.fetch = vi.fn((input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return Promise.resolve(jsonResponse(makeAdmin()));
+      if (url.pathname === '/api/v1/admin/users') {
+        const yr = url.searchParams.get('year');
+        if (yr === '2025') {
+          return new Promise((resolve) => {
+            resolve2025 = () => resolve(jsonResponse([ROSTER_USERS[1]]));
+          });
+        }
+        if (yr === '2026') {
+          return new Promise((resolve) => {
+            resolve2026 = () => resolve(jsonResponse([ROSTER_USERS[2]]));
+          });
+        }
+        return Promise.resolve(jsonResponse(ROSTER_USERS));
+      }
+      return Promise.resolve(jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 }));
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/settings']);
+    expect(await screen.findByText('Zhao Lei')).toBeInTheDocument();
+
+    const yearSelect = screen.getByRole('combobox', { name: /Filter by year/i });
+    await user.selectOptions(yearSelect, '2025');
+    await user.selectOptions(yearSelect, '2026');
+
+    await waitFor(() => {
+      expect(typeof resolve2025).toBe('function');
+      expect(typeof resolve2026).toBe('function');
+    });
+
+    // Resolve newer request first, then stale request
+    resolve2026();
+    expect(await screen.findByText('Li Tao')).toBeInTheDocument();
+    expect(screen.queryByText('Zhao Lei')).not.toBeInTheDocument();
+
+    resolve2025();
+    await Promise.resolve();
+    expect(screen.getByText('Li Tao')).toBeInTheDocument();
+    expect(screen.queryByText('Zhao Lei')).not.toBeInTheDocument();
+  });
+});

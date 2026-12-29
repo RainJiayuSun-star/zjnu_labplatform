@@ -10,6 +10,11 @@ import StudentMonthlySummary from './pages/student/StudentMonthlySummary.jsx';
 import ProjectBlueprint from './pages/student/ProjectBlueprint.jsx';
 import NewProjectForm from './pages/student/NewProjectForm.jsx';
 import OpenDirectionDetail from './pages/student/OpenDirectionDetail.jsx';
+import AdminLayout from './pages/admin/AdminLayout.jsx';
+import ReportsOverview from './pages/admin/ReportsOverview.jsx';
+import ProjectsManager from './pages/admin/ProjectsManager.jsx';
+import AnalyticsPage from './pages/admin/AnalyticsPage.jsx';
+import LabSettingsPage from './pages/admin/LabSettingsPage.jsx';
 
 function LoadingScreen() {
   return (
@@ -98,17 +103,6 @@ function RequireAdmin() {
   return <Outlet />;
 }
 
-function WorkspacePlaceholder({ title, description }) {
-  return (
-    <main className="max-w-3xl mx-auto px-5 sm:px-6 py-10 space-y-3">
-      <h1 className="text-2xl font-semibold tracking-tight text-[#194d79]">{title}</h1>
-      <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
-        {description}
-      </section>
-    </main>
-  );
-}
-
 export default function App() {
   return (
     <Routes>
@@ -128,53 +122,16 @@ export default function App() {
           <Route path="directions/:id" element={<OpenDirectionDetail />} />
         </Route>
 
-        {/* Administrator workspace routes (implemented in Task 8) */}
-        <Route element={<RequireAdmin />}>
-          <Route
-            path="/admin/reports/:weekKey?"
-            element={
-              <WorkspacePlaceholder
-                title="Lab Weekly Reports"
-                description="Administrator reports overview will be mounted here."
-              />
-            }
-          />
-          <Route
-            path="/admin/months/:yearMonth"
-            element={
-              <WorkspacePlaceholder
-                title="Monthly Lab Digest"
-                description="Administrator monthly summary view will be mounted here."
-              />
-            }
-          />
-          <Route
-            path="/admin/projects/:id?"
-            element={
-              <WorkspacePlaceholder
-                title="Projects & Open Directions"
-                description="Administrator projects and directions workspace will be mounted here."
-              />
-            }
-          />
-          <Route
-            path="/admin/analytics"
-            element={
-              <WorkspacePlaceholder
-                title="Analytics"
-                description="Administrator attendance matrix and project freshness analytics will be mounted here."
-              />
-            }
-          />
-          <Route
-            path="/admin/settings"
-            element={
-              <WorkspacePlaceholder
-                title="Lab Settings"
-                description="Administrator member directory and lab settings will be mounted here."
-              />
-            }
-          />
+        {/* Administrator workspace routes */}
+        <Route path="/admin" element={<RequireAdmin />}>
+          <Route element={<AdminLayout />}>
+            <Route index element={<Navigate to="/admin/reports" replace />} />
+            <Route path="reports/:weekKey?" element={<ReportsOverview />} />
+            <Route path="months/:yearMonth" element={<ReportsOverview />} />
+            <Route path="projects/:id?" element={<ProjectsManager />} />
+            <Route path="analytics" element={<AnalyticsPage />} />
+            <Route path="settings" element={<LabSettingsPage />} />
+          </Route>
         </Route>
       </Route>
 

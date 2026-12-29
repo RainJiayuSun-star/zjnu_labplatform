@@ -30,3 +30,16 @@
 .academic-blue:hover:not(:disabled) {
   background-color: #143e63;
 }
+
+.row-highlight {
+  animation: softFlash 1.4s ease-out;
+}
+
+@keyframes softFlash {
+  0% {
+    background-color: #e3effb;
+  }
+  100% {
+    background-color: transparent;
+  }
+}
