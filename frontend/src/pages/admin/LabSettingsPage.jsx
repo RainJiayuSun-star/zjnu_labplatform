@@ -80,6 +80,7 @@ export default function LabSettingsPage() {
   const [filterYear, setFilterYear] = useState('');
   const [filterDegree, setFilterDegree] = useState('');
   const initialLoadedRef = useRef(false);
+  const requestSeqRef = useRef(0);
 
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
@@ -92,20 +93,17 @@ export default function LabSettingsPage() {
   const [busyUserId, setBusyUserId] = useState(null);
   const [tempPwModal, setTempPwModal] = useState(null);
 
-  const fetchRoster = useCallback(async (year, degree, updateCounts = false) => {
+  const fetchRoster = useCallback(async (year, degree) => {
     const params = {};
     if (year) params.year = Number(year);
     if (degree) params.degree = degree;
     const list = await adminApi.listUsers(params);
-    setMembers(list || []);
-    if (updateCounts && !year && !degree) {
-      setAllUsers(list || []);
-    }
     return list || [];
   }, []);
 
   useEffect(() => {
     let active = true;
+    const seq = ++requestSeqRef.current;
     const isInitial = !initialLoadedRef.current;
     if (isInitial) {
       initialLoadedRef.current = true;
@@ -113,12 +111,21 @@ export default function LabSettingsPage() {
     }
     setError('');
 
-    fetchRoster(filterYear, filterDegree, isInitial)
+    fetchRoster(filterYear, filterDegree)
+      .then((list) => {
+        if (!active || seq !== requestSeqRef.current) return;
+        setMembers(list);
+        if (isInitial && !filterYear && !filterDegree) {
+          setAllUsers(list);
+        }
+      })
       .catch((err) => {
-        if (active) setError(err?.message || 'Unable to load lab members.');
+        if (!active || seq !== requestSeqRef.current) return;
+        setError(err?.message || 'Unable to load lab members.');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!active || seq !== requestSeqRef.current) return;
+        setLoading(false);
       });
 
     return () => {
@@ -170,7 +177,11 @@ export default function LabSettingsPage() {
 
       const res = await adminApi.createUser(payload);
       setAllUsers((prev) => [res.user, ...prev]);
-      await fetchRoster(filterYear, filterDegree, false);
+      const seq = ++requestSeqRef.current;
+      const refreshed = await fetchRoster(filterYear, filterDegree);
+      if (seq === requestSeqRef.current) {
+        setMembers(refreshed);
+      }
       setNewName('');
       setNewEmail('');
       setNewRole('STUDENT');

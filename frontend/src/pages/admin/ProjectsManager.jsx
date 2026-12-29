@@ -98,6 +98,10 @@ function ProjectDetailPane({
   const [progressDraft, setProgressDraft] = useState(project.progress_value ?? 0);
   const [savingProgress, setSavingProgress] = useState(false);
 
+  useEffect(() => {
+    setProgressDraft(project.progress_value ?? 0);
+  }, [project.id, project.progress_value]);
+
   const [editingMeta, setEditingMeta] = useState(false);
   const [titleDraft, setTitleDraft] = useState(project.title || '');
   const [thesisDraft, setThesisDraft] = useState(project.thesis || '');
@@ -172,6 +176,7 @@ function ProjectDetailPane({
     setError('');
     try {
       const updated = await projectsApi.update(project.id, { status: nextStatus });
+      setProgressDraft(updated.progress_value ?? 0);
       onReplaceProject(updated);
     } catch (err) {
       setError(err?.message || 'Unable to update project status.');
@@ -926,6 +931,7 @@ export default function ProjectsManager() {
   const [showArchivedDirections, setShowArchivedDirections] = useState(false);
   const [showArchivedProjects, setShowArchivedProjects] = useState(false);
   const listFetchedRef = useRef(false);
+  const prevIdRef = useRef(id);
 
   const [newDirTitle, setNewDirTitle] = useState('');
   const [newDirMethods, setNewDirMethods] = useState('');
@@ -961,7 +967,9 @@ export default function ProjectsManager() {
           }
         } else {
           const firstActive = (projList || []).find((p) => p.status === 'ACTIVE');
-          if (firstActive) setSelectedProjectId(firstActive.id);
+          if (firstActive) {
+            setSelectedProjectId(firstActive.id);
+          }
         }
         const firstOpenDir = (dirList || []).find((d) => d.status === 'OPEN');
         setSelectedDirectionId((prev) => prev || firstOpenDir?.id || dirList?.[0]?.id || null);
@@ -978,12 +986,17 @@ export default function ProjectsManager() {
   }, [id]);
 
   useEffect(() => {
-    if (!id || !listFetchedRef.current) return;
+    if (!listFetchedRef.current) return;
+    if (id === prevIdRef.current) return;
+    prevIdRef.current = id;
+    if (!id) return;
     const found = projects.find((p) => p.id === id);
     if (found) {
       setSelectedProjectId(found.id);
       setTab(found.status === 'ACTIVE' ? 'active' : 'completed');
       if (found.status === 'ARCHIVED') setShowArchivedProjects(true);
+    } else {
+      setSelectedProjectId(id);
     }
   }, [id, projects]);
 
@@ -1071,18 +1084,19 @@ export default function ProjectsManager() {
 
   const handleDeleted = useCallback(
     (deletedId) => {
-      setProjects((prev) => {
-        const next = prev.filter((p) => p.id !== deletedId);
-        const fallback = next.find((p) => p.status === 'ACTIVE') || next[0] || null;
-        setSelectedProjectId(fallback?.id || null);
-        if (!fallback) setSelectedProject(null);
-        return next;
-      });
-      if (id === deletedId) {
+      const next = projects.filter((p) => p.id !== deletedId);
+      const fallback = next.find((p) => p.status === 'ACTIVE') || next[0] || null;
+      setProjects(next);
+      setSelectedProjectId(fallback?.id || null);
+      if (!fallback) setSelectedProject(null);
+      if (fallback) {
+        setTab(fallback.status === 'ACTIVE' ? 'active' : 'completed');
+        navigate(`/admin/projects/${fallback.id}`, { replace: true });
+      } else {
         navigate('/admin/projects', { replace: true });
       }
     },
-    [id, navigate],
+    [projects, navigate],
   );
 
   const handleReplaceDirection = useCallback((updated) => {
@@ -1140,15 +1154,30 @@ export default function ProjectsManager() {
     }
   }
 
+  function handleSelectProject(projectId) {
+    setSelectedProjectId(projectId);
+    navigate(`/admin/projects/${projectId}`);
+  }
+
   function handleTabSwitch(nextTab) {
     setTab(nextTab);
     setShowNewDirectionForm(false);
     if (nextTab === 'active') {
-      setSelectedProjectId(activeProjects[0]?.id || null);
+      const nextProj = activeProjects[0] || null;
+      setSelectedProjectId(nextProj?.id || null);
+      navigate(nextProj ? `/admin/projects/${nextProj.id}` : '/admin/projects', {
+        replace: !nextProj,
+      });
     } else if (nextTab === 'completed') {
-      setSelectedProjectId(completedProjects[0]?.id || archivedProjects[0]?.id || null);
+      const nextProj = completedProjects[0] || archivedProjects[0] || null;
+      setSelectedProjectId(nextProj?.id || null);
+      navigate(
+        nextProj ? `/admin/projects/${nextProj.id}` : '/admin/projects?tab=completed',
+        { replace: !nextProj },
+      );
     } else if (nextTab === 'open') {
       setSelectedDirectionId(openDirections[0]?.id || archivedDirections[0]?.id || null);
+      navigate('/admin/projects?tab=open', { replace: true });
     }
   }
 
@@ -1292,7 +1321,7 @@ export default function ProjectsManager() {
                   key={p.id}
                   project={p}
                   selected={selectedProjectId === p.id}
-                  onClick={() => setSelectedProjectId(p.id)}
+                  onClick={() => handleSelectProject(p.id)}
                   meta={
                     p.status === 'COMPLETED'
                       ? p.completed_at
@@ -1329,7 +1358,7 @@ export default function ProjectsManager() {
                         key={p.id}
                         project={p}
                         selected={selectedProjectId === p.id}
-                        onClick={() => setSelectedProjectId(p.id)}
+                        onClick={() => handleSelectProject(p.id)}
                         meta="Archived"
                       />
                     ))}

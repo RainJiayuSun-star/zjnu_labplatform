@@ -1025,4 +1025,143 @@ describe('Admin View', () => {
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(await screen.findByText('Zhao Lei')).toBeInTheDocument();
   });
+
+  it('keeps selection on the clicked project after mutation and syncs progress to 100 on Mark Completed', async () => {
+    let projects = [ACTIVE_PROJ_1, ACTIVE_PROJ_EMPTY];
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init.method || 'GET').toUpperCase();
+
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/users') return jsonResponse(ROSTER_USERS.filter((u) => u.is_active));
+      if (url.pathname === '/api/v1/projects' && method === 'GET') return jsonResponse(projects);
+      if (url.pathname === '/api/v1/directions' && method === 'GET') return jsonResponse([]);
+      if (url.pathname === '/api/v1/projects/proj-1' && method === 'GET') {
+        return jsonResponse(projects.find((p) => p.id === 'proj-1'));
+      }
+      if (url.pathname === '/api/v1/projects/proj-empty' && method === 'GET') {
+        return jsonResponse(projects.find((p) => p.id === 'proj-empty'));
+      }
+      if (url.pathname === '/api/v1/projects/proj-empty' && method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        const updated = {
+          ...ACTIVE_PROJ_EMPTY,
+          ...body,
+          progress_value: body.status === 'COMPLETED' ? 100 : ACTIVE_PROJ_EMPTY.progress_value,
+          completed_at: body.status === 'COMPLETED' ? '2026-12-29' : null,
+        };
+        projects = projects.map((p) => (p.id === 'proj-empty' ? updated : p));
+        return jsonResponse(updated);
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/projects/proj-1']);
+
+    expect(await screen.findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+
+    // Switch to proj-empty (starts at progress_value 15)
+    await user.click(screen.getByRole('button', { name: /Classroom Prosody Pilot/i }));
+    const main = screen.getByRole('main');
+    expect(await within(main).findByRole('heading', { name: 'Classroom Prosody Pilot' })).toBeInTheDocument();
+    expect(within(main).getByRole('progressbar', { name: 'Classroom Prosody Pilot progress' })).toHaveAttribute(
+      'aria-valuenow',
+      '15',
+    );
+
+    // Mark Completed -> stays on proj-empty, fills progress bar to 100, and hides Save Progress
+    await user.click(within(main).getByRole('button', { name: 'Mark Completed' }));
+    await waitFor(() =>
+      expect(within(main).getByRole('progressbar', { name: 'Classroom Prosody Pilot progress' })).toHaveAttribute(
+        'aria-valuenow',
+        '100',
+      ),
+    );
+    expect(within(main).getByRole('heading', { name: 'Classroom Prosody Pilot' })).toBeInTheDocument();
+    expect(within(main).queryByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).not.toBeInTheDocument();
+    expect(within(main).queryByRole('button', { name: 'Save Progress' })).not.toBeInTheDocument();
+  });
+
+  it('does not refetch timeline when clicking a week in the same year after landing on /admin/reports', async () => {
+    const timelineCalls = [];
+    const overviewW51 = makeWeekOverview();
+    const overviewW50 = makeWeekOverview({
+      week_key: '2026-W50',
+      week_start: '2026-12-07',
+      week_end: '2026-12-13',
+      bucket_year_month: '2026-12',
+    });
+
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') {
+        timelineCalls.push(`${url.pathname}${url.search}`);
+        return jsonResponse(makeTimeline());
+      }
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') return jsonResponse(overviewW51);
+      if (url.pathname === '/api/v1/admin/weeks/2026-W50') return jsonResponse(overviewW50);
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/reports']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 51' })).toBeInTheDocument();
+    expect(timelineCalls).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: /W50/i }));
+    expect(await screen.findByRole('heading', { name: 'Week 50' })).toBeInTheDocument();
+    expect(timelineCalls).toHaveLength(1);
+  });
+
+  it('ignores stale LabSettings filter responses when filters change rapidly', async () => {
+    let resolve2025;
+    let resolve2026;
+
+    global.fetch = vi.fn((input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return Promise.resolve(jsonResponse(makeAdmin()));
+      if (url.pathname === '/api/v1/admin/users') {
+        const yr = url.searchParams.get('year');
+        if (yr === '2025') {
+          return new Promise((resolve) => {
+            resolve2025 = () => resolve(jsonResponse([ROSTER_USERS[1]]));
+          });
+        }
+        if (yr === '2026') {
+          return new Promise((resolve) => {
+            resolve2026 = () => resolve(jsonResponse([ROSTER_USERS[2]]));
+          });
+        }
+        return Promise.resolve(jsonResponse(ROSTER_USERS));
+      }
+      return Promise.resolve(jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 }));
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/settings']);
+    expect(await screen.findByText('Zhao Lei')).toBeInTheDocument();
+
+    const yearSelect = screen.getByRole('combobox', { name: /Filter by year/i });
+    await user.selectOptions(yearSelect, '2025');
+    await user.selectOptions(yearSelect, '2026');
+
+    await waitFor(() => {
+      expect(typeof resolve2025).toBe('function');
+      expect(typeof resolve2026).toBe('function');
+    });
+
+    // Resolve newer request first, then stale request
+    resolve2026();
+    expect(await screen.findByText('Li Tao')).toBeInTheDocument();
+    expect(screen.queryByText('Zhao Lei')).not.toBeInTheDocument();
+
+    resolve2025();
+    await Promise.resolve();
+    expect(screen.getByText('Li Tao')).toBeInTheDocument();
+    expect(screen.queryByText('Zhao Lei')).not.toBeInTheDocument();
+  });
 });

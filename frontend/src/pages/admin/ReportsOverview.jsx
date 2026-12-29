@@ -354,6 +354,7 @@ export default function ReportsOverview() {
     parseYearFromAdminRoute(location.pathname, weekKey, yearMonth),
   );
   const fetchedYearRef = useRef(undefined);
+  const loadedYearRef = useRef(null);
   const [timeline, setTimeline] = useState(null);
   const [timelineError, setTimelineError] = useState('');
 
@@ -379,6 +380,13 @@ export default function ReportsOverview() {
     const routeYear = parseYearFromAdminRoute(location.pathname, weekKey, yearMonth);
     if (routeYear !== null && routeYear !== prevRouteYearRef.current) {
       prevRouteYearRef.current = routeYear;
+      if (loadedYearRef.current === routeYear) {
+        fetchedYearRef.current = routeYear;
+        if (routeYear !== selectedYear) {
+          setSelectedYear(routeYear);
+        }
+        return;
+      }
       if (routeYear !== selectedYear) {
         setSelectedYear(routeYear);
       }
@@ -387,6 +395,10 @@ export default function ReportsOverview() {
 
   useEffect(() => {
     if (fetchedYearRef.current === selectedYear) return undefined;
+    if (selectedYear !== null && loadedYearRef.current === selectedYear) {
+      fetchedYearRef.current = selectedYear;
+      return undefined;
+    }
     fetchedYearRef.current = selectedYear;
     let active = true;
     setTimelineError('');
@@ -395,6 +407,10 @@ export default function ReportsOverview() {
       .then((data) => {
         if (!active) return;
         setTimeline(data);
+        loadedYearRef.current = data.year;
+        if (prevRouteYearRef.current === null) {
+          prevRouteYearRef.current = data.year;
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -467,12 +483,17 @@ export default function ReportsOverview() {
   );
 
   useEffect(() => {
-    if (isMonthMode || !overview || !expandParam) return;
-    const key = `${overview.week_key}:${expandParam}`;
+    handledExpandRef.current = null;
+  }, [activeWeekKey, location.key]);
+
+  useEffect(() => {
+    if (isMonthMode || !overview || !activeWeekKey || !expandParam) return;
+    if (overview.week_key !== activeWeekKey) return;
+    const key = `${overview.week_key}:${expandParam}:${location.key}`;
     if (handledExpandRef.current === key) return;
     handledExpandRef.current = key;
     jumpToMemberRow(expandParam);
-  }, [isMonthMode, overview, expandParam, jumpToMemberRow]);
+  }, [isMonthMode, overview, activeWeekKey, expandParam, location.key, jumpToMemberRow]);
 
   async function handleYearChange(year) {
     prevRouteYearRef.current = year;
@@ -482,6 +503,7 @@ export default function ReportsOverview() {
     try {
       const data = await adminApi.getTimeline(year);
       setTimeline(data);
+      loadedYearRef.current = data.year;
       const firstWeek = data.months?.[0]?.weeks?.[0]?.week_key;
       const target =
         data.current_week_key && data.current_week_key.startsWith(`${year}-`)
