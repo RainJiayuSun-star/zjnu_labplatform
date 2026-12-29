@@ -1,10 +1,24 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 
+from app.config import get_settings
 from app.database import dispose_engine
+from app.routers.auth import router as auth_router
 from app.routers.health import router as health_router
+from app.services.auth import SESSION_COOKIE_NAME
+
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _normalize_origin(raw: str) -> str | None:
+    parsed = urlsplit(raw.strip())
+    if not parsed.scheme or not parsed.netloc:
+        return None
+    return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
 
 
 @asynccontextmanager
@@ -19,7 +33,40 @@ def create_app() -> FastAPI:
         version="0.1.0",
         lifespan=lifespan,
     )
+
+    @application.middleware("http")
+    async def csrf_origin_check(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        if request.url.path.startswith("/api/") and request.method not in _SAFE_METHODS:
+            sec_fetch_site = request.headers.get("sec-fetch-site")
+            if sec_fetch_site is not None and sec_fetch_site.strip().lower() == "cross-site":
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "CSRF origin mismatch"},
+                )
+
+            origin_header = request.headers.get("origin")
+            source_origin = (
+                origin_header if origin_header is not None else request.headers.get("referer")
+            )
+            if source_origin is not None:
+                expected_origin = _normalize_origin(get_settings().app_origin)
+                if expected_origin is None or _normalize_origin(source_origin) != expected_origin:
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "CSRF origin mismatch"},
+                    )
+            elif SESSION_COOKIE_NAME in request.cookies:
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "CSRF origin required"},
+                )
+        return await call_next(request)
+
     application.include_router(health_router)
+    application.include_router(auth_router)
 
     @application.api_route(
         "/api/{full_path:path}",
