@@ -1,3 +1,9 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -13,6 +19,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    logging: *default-logging
     networks:
       - labplatform_internal
 
@@ -23,15 +30,17 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "${APP_BIND_ADDR:-0.0.0.0}:8000:8000"
+      - "${APP_BIND_ADDR:-0.0.0.0}:${APP_PORT:-8000}:8000"
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-labplatform}:${POSTGRES_PASSWORD:-labplatform_dev_password}@postgres:5432/${POSTGRES_DB:-labplatform}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8000}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-172.28.0.0/24}
-      AVATAR_DIR: /data/avatars
+      AVATAR_DIR: /app/data/avatars
+      STATIC_DIR: /app/static
     volumes:
-      - ${AVATAR_HOST_DIR:-./data/avatars}:/data/avatars
+      - ${AVATAR_HOST_DIR:-./data/avatars}:/app/data/avatars
+    logging: *default-logging
     networks:
       - labplatform_internal
 
