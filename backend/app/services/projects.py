@@ -116,11 +116,17 @@ async def require_project_editor(
     project = await get_project_or_404(db, project_id, for_update=for_update)
     membership = await get_membership(db, project.id, user.id)
     admin_view = is_active_admin(user)
-    if not admin_view and membership is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Project membership or admin access required",
-        )
+    if not admin_view:
+        if membership is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Project membership or admin access required",
+            )
+        if project.status != ProjectStatus.ACTIVE:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only active projects can be edited by members",
+            )
     return project, membership, admin_view
 
 
@@ -200,7 +206,10 @@ def _to_project_summary(
     is_member: bool,
 ) -> ProjectSummaryOut:
     admin_view = is_active_admin(viewer)
-    can_edit = bool(viewer.is_active and (admin_view or is_member))
+    can_edit = bool(
+        viewer.is_active
+        and (admin_view or (is_member and project.status == ProjectStatus.ACTIVE))
+    )
     return ProjectSummaryOut(
         id=project.id,
         title=project.title,

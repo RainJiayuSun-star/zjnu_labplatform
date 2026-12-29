@@ -164,6 +164,15 @@ async def get_project_detail(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Alumni may only view projects they belong to",
         )
+    if (
+        not is_active_admin(user)
+        and membership is None
+        and project.status not in (ProjectStatus.ACTIVE, ProjectStatus.COMPLETED)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found",
+        )
     return await build_project_detail(db, project, user, membership)
 
 

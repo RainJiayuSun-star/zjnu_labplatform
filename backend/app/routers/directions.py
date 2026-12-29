@@ -121,11 +121,26 @@ async def update_direction(
     direction = await get_admin_direction_or_404(db, direction_id, admin, for_update=True)
     fields_set = payload.model_fields_set
 
-    if "status" in fields_set and payload.status == DirectionStatus.PROMOTED:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Use the promote endpoint to promote a direction",
-        )
+    if "status" in fields_set:
+        if (
+            direction.status == DirectionStatus.PROMOTED
+            and payload.status != DirectionStatus.PROMOTED
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Cannot change status of a promoted direction; "
+                    "demote the linked project to reopen it"
+                ),
+            )
+        if (
+            payload.status == DirectionStatus.PROMOTED
+            and direction.status != DirectionStatus.PROMOTED
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Use the promote endpoint to promote a direction",
+            )
 
     before = serialize_direction_audit(direction)
     changed = False

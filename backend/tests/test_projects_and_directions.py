@@ -904,3 +904,196 @@ async def test_direction_visibility_and_private_isolation(
         for c in (aa_c, ab_c, s_c, al_c):
             await c.aclose()
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_non_member_active_student_cannot_read_demoted_or_archived_project_by_uuid(
+    test_engine: AsyncEngine,
+    db_session: AsyncSession,
+):
+    admin = await _seed_user(db_session, email="pi@zjnu.edu.cn", name="Dr. Sun", role=UserRole.ADMIN)
+    member = await _seed_user(db_session, email="member@zjnu.edu.cn", name="Alice")
+    outsider = await _seed_user(db_session, email="outsider@zjnu.edu.cn", name="Bob")
+
+    admin_c = await _open_client_for_user(test_engine, admin.email)
+    member_c = await _open_client_for_user(test_engine, member.email)
+    outsider_c = await _open_client_for_user(test_engine, outsider.email)
+    try:
+        active_id = (await member_c.post("/api/v1/projects", json={"title": "Active"})).json()["id"]
+        completed_id = (
+            await member_c.post("/api/v1/projects", json={"title": "Completed"})
+        ).json()["id"]
+        archived_id = (
+            await member_c.post("/api/v1/projects", json={"title": "Archived"})
+        ).json()["id"]
+        demoted_id = (
+            await member_c.post("/api/v1/projects", json={"title": "Demoted"})
+        ).json()["id"]
+
+        assert (
+            await admin_c.patch(f"/api/v1/projects/{completed_id}", json={"status": "COMPLETED"})
+        ).status_code == 200
+        assert (
+            await admin_c.patch(f"/api/v1/projects/{archived_id}", json={"status": "ARCHIVED"})
+        ).status_code == 200
+        assert (
+            await admin_c.post(f"/api/v1/admin/projects/{demoted_id}/demote")
+        ).status_code == 200
+
+        # Non-member active student can read ACTIVE and COMPLETED, gets 404 on ARCHIVED/DEMOTED.
+        assert (await outsider_c.get(f"/api/v1/projects/{active_id}")).status_code == 200
+        assert (await outsider_c.get(f"/api/v1/projects/{completed_id}")).status_code == 200
+        assert (await outsider_c.get(f"/api/v1/projects/{archived_id}")).status_code == 404
+        assert (await outsider_c.get(f"/api/v1/projects/{demoted_id}")).status_code == 404
+
+        # Existing member and Admin retain read access on ARCHIVED and DEMOTED.
+        for pid in (archived_id, demoted_id):
+            m_resp = await member_c.get(f"/api/v1/projects/{pid}")
+            assert m_resp.status_code == 200
+            assert m_resp.json()["can_edit"] is False
+            a_resp = await admin_c.get(f"/api/v1/projects/{pid}")
+            assert a_resp.status_code == 200
+            assert a_resp.json()["can_edit"] is True
+    finally:
+        for c in (admin_c, member_c, outsider_c):
+            await c.aclose()
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_cannot_patch_promoted_direction_status_away_from_promoted(
+    test_engine: AsyncEngine,
+    db_session: AsyncSession,
+):
+    admin = await _seed_user(db_session, email="pi@zjnu.edu.cn", name="Dr. Sun", role=UserRole.ADMIN)
+    admin_c = await _open_client_for_user(test_engine, admin.email)
+    try:
+        open_dir_id = (
+            await admin_c.post(
+                "/api/v1/admin/directions",
+                json={"title": "Open Direction", "visibility": "LAB"},
+            )
+        ).json()["id"]
+
+        # Cannot transition OPEN -> PROMOTED via PATCH.
+        assert (
+            await admin_c.patch(
+                f"/api/v1/admin/directions/{open_dir_id}",
+                json={"status": "PROMOTED"},
+            )
+        ).status_code == 400
+
+        # Promote cleanly, then reject transitioning PROMOTED -> OPEN or ARCHIVED with 409.
+        prom_resp = await admin_c.post(f"/api/v1/admin/directions/{open_dir_id}/promote")
+        assert prom_resp.status_code == 200
+        promoted_project_id = prom_resp.json()["project"]["id"]
+
+        for target_status in ("OPEN", "ARCHIVED"):
+            resp = await admin_c.patch(
+                f"/api/v1/admin/directions/{open_dir_id}",
+                json={"status": target_status},
+            )
+            assert resp.status_code == 409, f"{target_status} -> {resp.status_code}"
+
+        # Updating metadata while keeping status=PROMOTED succeeds.
+        noop_status = await admin_c.patch(
+            f"/api/v1/admin/directions/{open_dir_id}",
+            json={"title": "Renamed Promoted Direction", "status": "PROMOTED"},
+        )
+        assert noop_status.status_code == 200
+        assert noop_status.json()["status"] == "PROMOTED"
+        assert noop_status.json()["title"] == "Renamed Promoted Direction"
+
+        # Demoting the linked project remains the valid way to reopen it.
+        demote_resp = await admin_c.post(f"/api/v1/admin/projects/{promoted_project_id}/demote")
+        assert demote_resp.status_code == 200
+        assert demote_resp.json()["direction"]["status"] == "OPEN"
+    finally:
+        await admin_c.aclose()
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_non_admin_members_cannot_edit_non_active_projects(
+    test_engine: AsyncEngine,
+    db_session: AsyncSession,
+):
+    admin = await _seed_user(db_session, email="pi@zjnu.edu.cn", name="Dr. Sun", role=UserRole.ADMIN)
+    member = await _seed_user(db_session, email="member@zjnu.edu.cn", name="Alice")
+    peer = await _seed_user(db_session, email="peer@zjnu.edu.cn", name="Bob")
+
+    admin_c = await _open_client_for_user(test_engine, admin.email)
+    member_c = await _open_client_for_user(test_engine, member.email)
+    try:
+        created = await member_c.post("/api/v1/projects", json={"title": "Lifecycle Lock Test"})
+        assert created.status_code == 201
+        project_id = created.json()["id"]
+        assert created.json()["can_edit"] is True
+
+        ref_resp = await member_c.post(
+            f"/api/v1/projects/{project_id}/references",
+            json={"citation_text": "Seed paper", "url": "https://example.org/paper"},
+        )
+        assert ref_resp.status_code == 201
+        ref_id = ref_resp.json()["id"]
+
+        for non_active_transition in (
+            lambda: admin_c.patch(f"/api/v1/projects/{project_id}", json={"status": "COMPLETED"}),
+            lambda: admin_c.patch(f"/api/v1/projects/{project_id}", json={"status": "ARCHIVED"}),
+            lambda: admin_c.post(f"/api/v1/admin/projects/{project_id}/demote"),
+        ):
+            assert (await non_active_transition()).status_code == 200
+
+            detail = (await member_c.get(f"/api/v1/projects/{project_id}")).json()
+            assert detail["can_edit"] is False
+            mine_entry = next(
+                p
+                for p in (await member_c.get("/api/v1/projects?scope=mine")).json()
+                if p["id"] == project_id
+            )
+            assert mine_entry["can_edit"] is False
+
+            # All member mutation routes return 403 while project is non-active.
+            assert (
+                await member_c.patch(f"/api/v1/projects/{project_id}", json={"thesis": "Blocked"})
+            ).status_code == 403
+            assert (
+                await member_c.put(
+                    f"/api/v1/projects/{project_id}/stages",
+                    json={"stages": [{"name": "Blocked Stage"}]},
+                )
+            ).status_code == 403
+            assert (
+                await member_c.post(
+                    f"/api/v1/projects/{project_id}/references",
+                    json={"citation_text": "Blocked ref"},
+                )
+            ).status_code == 403
+            assert (
+                await member_c.delete(f"/api/v1/projects/{project_id}/references/{ref_id}")
+            ).status_code == 403
+            assert (
+                await member_c.post(
+                    f"/api/v1/projects/{project_id}/members",
+                    json={"user_id": str(peer.id)},
+                )
+            ).status_code == 403
+
+            # Admin retains full edit/reopen control.
+            assert (
+                await admin_c.patch(f"/api/v1/projects/{project_id}", json={"thesis": "Admin ok"})
+            ).status_code == 200
+            reopen = await admin_c.patch(
+                f"/api/v1/projects/{project_id}",
+                json={"status": "ACTIVE"},
+            )
+            assert reopen.status_code == 200
+            assert reopen.json()["can_edit"] is True
+
+            # Member regains edit access once Admin reopens to ACTIVE.
+            reopened_detail = (await member_c.get(f"/api/v1/projects/{project_id}")).json()
+            assert reopened_detail["can_edit"] is True
+    finally:
+        for c in (admin_c, member_c):
+            await c.aclose()
+        app.dependency_overrides.clear()
