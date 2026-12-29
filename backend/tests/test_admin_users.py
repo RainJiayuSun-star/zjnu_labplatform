@@ -4,14 +4,14 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.config import get_settings
 from app.database import get_db
 from app.main import app
 from app.models import AuditLog, ReportingPeriod, Session as SessionModel, User, UserRole
-from app.services.auth import hash_password, reset_login_rate_limiter
+from app.services.auth import hash_password, require_active_admin, reset_login_rate_limiter
 from app.services.calendar import TZ_SHANGHAI, week_info_for_date
 
 
@@ -531,3 +531,90 @@ async def test_patch_validation_and_not_found(
         json={"email": "not-an-email", "name": "Bad"},
     )
     assert bad_email.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_self_targeted_endpoints_refresh_stale_identity_map_admin(
+    test_engine: AsyncEngine,
+    db_session: AsyncSession,
+):
+    admin = await _seed_user(
+        db_session,
+        email="stale.pi@zjnu.edu.cn",
+        name="Dr. Stale",
+        role=UserRole.ADMIN,
+        is_active=True,
+        participates_in_reports=False,
+    )
+    original_password_hash = admin.password_hash
+    session_factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+
+    # Simulate another admin deactivating/demoting this caller right after require_active_admin
+    # loaded the active ADMIN row into the request session's identity map.
+    async def _run_with_stale_admin(concurrent_values: dict) -> tuple[httpx.Response, httpx.Response]:
+        await db_session.execute(
+            update(User)
+            .where(User.id == admin.id)
+            .values(
+                is_active=True,
+                role=UserRole.ADMIN,
+                participates_in_reports=False,
+                must_change_password=False,
+                password_hash=original_password_hash,
+            )
+        )
+        await db_session.commit()
+
+        async with session_factory() as stale_session:
+            stale_admin = await stale_session.get(User, admin.id)
+            assert stale_admin is not None
+            assert stale_admin.is_active is True
+            assert stale_admin.role == UserRole.ADMIN
+
+            # Commit concurrent change in a separate session so stale_session's identity map is stale.
+            async with session_factory() as concurrent_session:
+                await concurrent_session.execute(
+                    update(User).where(User.id == admin.id).values(**concurrent_values)
+                )
+                await concurrent_session.commit()
+
+            async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
+                yield stale_session
+
+            async def _override_admin() -> User:
+                return stale_admin
+
+            app.dependency_overrides[get_db] = _override_get_db
+            app.dependency_overrides[require_active_admin] = _override_admin
+            try:
+                async with _new_client() as ac:
+                    patch_resp = await ac.patch(
+                        f"/api/v1/admin/users/{admin.id}",
+                        json={"participates_in_reports": True},
+                    )
+                    reset_resp = await ac.post(f"/api/v1/admin/users/{admin.id}/reset-password")
+            finally:
+                app.dependency_overrides.clear()
+
+            # populate_existing=True must have refreshed the stale identity-map instance in place.
+            for key, expected_val in concurrent_values.items():
+                assert getattr(stale_admin, key) == expected_val
+            return patch_resp, reset_resp
+
+    for concurrent_values in ({"is_active": False}, {"role": UserRole.STUDENT}):
+        patch_resp, reset_resp = await _run_with_stale_admin(concurrent_values)
+        assert patch_resp.status_code == 403, patch_resp.text
+        assert reset_resp.status_code == 403, reset_resp.text
+
+        async with session_factory() as verify_session:
+            refreshed = await verify_session.get(User, admin.id)
+            assert refreshed is not None
+            assert refreshed.participates_in_reports is False
+            assert refreshed.must_change_password is False
+            assert refreshed.password_hash == original_password_hash
+            periods = (
+                await verify_session.execute(
+                    select(ReportingPeriod).where(ReportingPeriod.user_id == admin.id)
+                )
+            ).scalars().all()
+            assert periods == []

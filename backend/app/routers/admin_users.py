@@ -145,10 +145,21 @@ async def update_user(
         )
         active_admin_ids = set(locked_admins.scalars().all())
 
-    result = await db.execute(select(User).where(User.id == user_id).with_for_update())
+    result = await db.execute(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     target = result.scalar_one_or_none()
     if target is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    if target.id == admin.id and (not target.is_active or target.role != UserRole.ADMIN):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required",
+        )
 
     new_role = payload.role if "role" in fields_set else target.role
     new_is_active = payload.is_active if "is_active" in fields_set else target.is_active
@@ -240,10 +251,21 @@ async def reset_user_password(
     admin: User = Depends(require_active_admin),
     db: AsyncSession = Depends(get_db),
 ) -> AdminPasswordResetResponse:
-    result = await db.execute(select(User).where(User.id == user_id).with_for_update())
+    result = await db.execute(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     target = result.scalar_one_or_none()
     if target is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    if target.id == admin.id and (not target.is_active or target.role != UserRole.ADMIN):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required",
+        )
 
     temp_password = generate_temp_password()
     before = {
