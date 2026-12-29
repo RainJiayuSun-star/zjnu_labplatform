@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse, Response
 
 from app.config import get_settings
 from app.database import dispose_engine
+from app.routers.admin_users import router as admin_users_router
 from app.routers.auth import router as auth_router
 from app.routers.health import router as health_router
 from app.services.auth import SESSION_COOKIE_NAME
@@ -67,6 +68,7 @@ def create_app() -> FastAPI:
 
     application.include_router(health_router)
     application.include_router(auth_router)
+    application.include_router(admin_users_router)
 
     @application.api_route(
         "/api/{full_path:path}",
