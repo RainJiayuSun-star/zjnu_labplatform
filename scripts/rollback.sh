@@ -8,19 +8,43 @@ COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
 usage() {
     cat <<'EOF'
 Usage:
-  ./scripts/rollback.sh <tag> [--restore-db]
+  ./scripts/rollback.sh <tag> [--restore-db [--backup-file <path>]]
+
+Options:
+  --restore-db            Restore the pre-deploy snapshot taken right before the latest deploy
+                          (defaults to ./backups/latest-pre-deploy.sql.gz)
+  --backup-file <path>    Override the snapshot file to restore (requires --restore-db)
 
 Environment:
-  COMPOSE_FILE  Compose file name (default: docker-compose.yml)
+  COMPOSE_FILE            Compose file name (default: docker-compose.yml)
 EOF
 }
 
 TAG=""
 RESTORE_DB=0
+BACKUP_FILE_OVERRIDE=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --restore-db)
             RESTORE_DB=1
+            shift
+            ;;
+        --backup-file)
+            if [[ $# -lt 2 || -z "$2" ]]; then
+                echo "Error: --backup-file requires a path argument." >&2
+                usage >&2
+                exit 1
+            fi
+            BACKUP_FILE_OVERRIDE="$2"
+            shift 2
+            ;;
+        --backup-file=*)
+            BACKUP_FILE_OVERRIDE="${1#--backup-file=}"
+            if [[ -z "${BACKUP_FILE_OVERRIDE}" ]]; then
+                echo "Error: --backup-file requires a non-empty path." >&2
+                usage >&2
+                exit 1
+            fi
             shift
             ;;
         -h|--help)
@@ -55,6 +79,12 @@ if [[ ! "${TAG}" =~ ^[A-Za-z0-9._-]+$ ]]; then
     exit 1
 fi
 
+if [[ -n "${BACKUP_FILE_OVERRIDE}" && "${RESTORE_DB}" -ne 1 ]]; then
+    echo "Error: --backup-file requires --restore-db." >&2
+    usage >&2
+    exit 1
+fi
+
 cd "${REPO_ROOT}"
 
 if [[ ! -f "${COMPOSE_FILE}" ]]; then
@@ -68,19 +98,69 @@ if ! docker image inspect "labplatform:${TAG}" >/dev/null 2>&1; then
 fi
 
 if [[ "${RESTORE_DB}" -eq 1 ]]; then
-    BACKUP_FILE="${REPO_ROOT}/backups/pre-deploy-${TAG}.sql.gz"
+    if [[ -n "${BACKUP_FILE_OVERRIDE}" ]]; then
+        BACKUP_FILE="${BACKUP_FILE_OVERRIDE}"
+    else
+        BACKUP_FILE="${REPO_ROOT}/backups/latest-pre-deploy.sql.gz"
+    fi
+
     if [[ ! -f "${BACKUP_FILE}" ]]; then
-        echo "Error: Pre-deploy backup not found: ${BACKUP_FILE}" >&2
+        echo "Error: Backup snapshot not found: ${BACKUP_FILE}" >&2
         exit 1
     fi
-    gzip -t "${BACKUP_FILE}"
+
+    if [[ -L "${BACKUP_FILE}" ]]; then
+        RESOLVED_TARGET="$(readlink "${BACKUP_FILE}")"
+        if [[ "${RESOLVED_TARGET}" = /* ]]; then
+            RESOLVED_BACKUP="${RESOLVED_TARGET}"
+        else
+            RESOLVED_BACKUP="$(cd "$(dirname "${BACKUP_FILE}")" && pwd)/${RESOLVED_TARGET}"
+        fi
+    else
+        RESOLVED_BACKUP="$(cd "$(dirname "${BACKUP_FILE}")" && pwd)/$(basename "${BACKUP_FILE}")"
+    fi
+
+    if [[ ! -f "${RESOLVED_BACKUP}" ]]; then
+        echo "Error: Resolved backup snapshot not found: ${RESOLVED_BACKUP}" >&2
+        exit 1
+    fi
+
+    BACKUP_MTIME="$(ls -ld "${RESOLVED_BACKUP}")"
+    echo "==> Selected restore snapshot: ${RESOLVED_BACKUP}"
+    echo "    Details: ${BACKUP_MTIME}"
+    gzip -t "${RESOLVED_BACKUP}"
+
+    echo "==> Checking postgres service is running and healthy"
+    if ! docker compose -f "${COMPOSE_FILE}" ps --status running --services 2>/dev/null | grep -qx "postgres"; then
+        echo "Error: postgres service is not running." >&2
+        exit 1
+    fi
+    if ! docker compose -f "${COMPOSE_FILE}" exec -T postgres sh -c 'pg_isready -U "${POSTGRES_USER:-labplatform}" -d "${POSTGRES_DB:-labplatform}"' >/dev/null 2>&1; then
+        echo "Error: postgres service is not ready (pg_isready failed)." >&2
+        exit 1
+    fi
+
+    mkdir -p "${REPO_ROOT}/backups"
+    SAFETY_DUMP="${REPO_ROOT}/backups/pre-rollback-$(date -u +%Y%m%d-%H%M%S).sql.gz"
+    TMP_SAFETY="${SAFETY_DUMP}.tmp"
+    rm -f "${TMP_SAFETY}"
+    cleanup_safety() { rm -f "${TMP_SAFETY}"; }
+    trap cleanup_safety EXIT
+
+    echo "==> Saving pre-rollback safety dump: ${SAFETY_DUMP}"
+    docker compose -f "${COMPOSE_FILE}" exec -T postgres sh -c 'pg_dump -U "${POSTGRES_USER:-labplatform}" -d "${POSTGRES_DB:-labplatform}"' | gzip > "${TMP_SAFETY}"
+    gzip -t "${TMP_SAFETY}"
+    mv "${TMP_SAFETY}" "${SAFETY_DUMP}"
+    trap - EXIT
 
     echo "==> Stopping app before database restore"
     docker compose -f "${COMPOSE_FILE}" stop app
 
-    echo "==> Restoring database from ${BACKUP_FILE}"
-    docker compose -f "${COMPOSE_FILE}" exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-labplatform}" -d "${POSTGRES_DB:-labplatform}" -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"'
-    gunzip -c "${BACKUP_FILE}" | docker compose -f "${COMPOSE_FILE}" exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-labplatform}" -d "${POSTGRES_DB:-labplatform}"'
+    echo "==> Restoring database atomically from ${RESOLVED_BACKUP}"
+    {
+        printf 'DROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\n'
+        gunzip -c "${RESOLVED_BACKUP}"
+    } | docker compose -f "${COMPOSE_FILE}" exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -U "${POSTGRES_USER:-labplatform}" -d "${POSTGRES_DB:-labplatform}"'
 fi
 
 echo "==> Switching app to labplatform:${TAG}"
@@ -102,4 +182,6 @@ if [[ "${HEALTHY}" -ne 1 ]]; then
     exit 1
 fi
 
+docker tag "labplatform:${TAG}" "labplatform:latest"
+echo "==> Updated labplatform:latest -> labplatform:${TAG}"
 echo "==> Rollback succeeded: labplatform:${TAG}"

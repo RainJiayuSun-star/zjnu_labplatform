@@ -23,13 +23,24 @@ RUN pip install --no-cache-dir uv \
     && rm -f /tmp/requirements.txt \
     && pip uninstall -y uv
 
-COPY backend/alembic.ini ./
-COPY backend/alembic ./alembic
-COPY backend/app ./app
-COPY backend/entrypoint.sh ./entrypoint.sh
-COPY --from=frontend-builder /frontend/dist /app/static
+ARG APP_UID=1000
+ARG APP_GID=1000
 
-RUN chmod +x /app/entrypoint.sh && mkdir -p /app/data/avatars
+RUN groupadd --gid "${APP_GID}" appuser \
+    && useradd --uid "${APP_UID}" --gid "${APP_GID}" --home-dir /app --shell /usr/sbin/nologin appuser
+
+COPY --chown=${APP_UID}:${APP_GID} backend/alembic.ini ./
+COPY --chown=${APP_UID}:${APP_GID} backend/alembic ./alembic
+COPY --chown=${APP_UID}:${APP_GID} backend/app ./app
+COPY --chown=${APP_UID}:${APP_GID} backend/entrypoint.sh ./entrypoint.sh
+COPY --chown=${APP_UID}:${APP_GID} --from=frontend-builder /frontend/dist /app/static
+
+RUN chmod +x /app/entrypoint.sh \
+    && mkdir -p /app/data/avatars \
+    && chown "${APP_UID}:${APP_GID}" /app \
+    && chown -R "${APP_UID}:${APP_GID}" /app/data
+
+USER appuser
 
 EXPOSE 8000
 

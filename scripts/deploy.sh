@@ -52,6 +52,8 @@ DEPLOY_HOST="${DEPLOY_HOST:-}"
 DEPLOY_DIR="${DEPLOY_DIR:-}"
 DEPLOY_PLATFORM="${DEPLOY_PLATFORM:-linux/amd64}"
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
+APP_UID="${APP_UID:-1000}"
+APP_GID="${APP_GID:-1000}"
 
 if [[ -z "${DEPLOY_HOST}" || -z "${DEPLOY_DIR}" ]]; then
     echo "Error: DEPLOY_HOST and DEPLOY_DIR must be set." >&2
@@ -60,6 +62,11 @@ fi
 
 if [[ ! "${COMPOSE_FILE}" =~ ^[A-Za-z0-9._/-]+$ ]]; then
     echo "Error: COMPOSE_FILE contains invalid characters: ${COMPOSE_FILE}" >&2
+    exit 1
+fi
+
+if [[ ! "${APP_UID}" =~ ^[0-9]+$ || ! "${APP_GID}" =~ ^[0-9]+$ ]]; then
+    echo "Error: APP_UID and APP_GID must be numeric." >&2
     exit 1
 fi
 
@@ -80,24 +87,33 @@ TAG="$(date -u +%Y%m%d-%H%M)"
 IMAGE_TAG="labplatform:${TAG}"
 
 echo "==> Building ${IMAGE_TAG} for ${DEPLOY_PLATFORM}"
-docker build --platform "${DEPLOY_PLATFORM}" -t "${IMAGE_TAG}" -t "labplatform:latest" "${REPO_ROOT}"
+docker build --platform "${DEPLOY_PLATFORM}" \
+    --build-arg "APP_UID=${APP_UID}" \
+    --build-arg "APP_GID=${APP_GID}" \
+    -t "${IMAGE_TAG}" -t "labplatform:latest" "${REPO_ROOT}"
 
 echo "==> Streaming ${IMAGE_TAG} and labplatform:latest to ${DEPLOY_HOST}"
 docker save "${IMAGE_TAG}" "labplatform:latest" | gzip | ssh "${DEPLOY_HOST}" "gunzip | docker load"
 
 echo "==> Syncing compose config, Caddyfile, and scripts to ${DEPLOY_HOST}:${DEPLOY_DIR}"
 REMOTE_DIR_Q="$(printf '%q' "${DEPLOY_DIR}")"
+COMPOSE_FILE_Q="$(printf '%q' "${COMPOSE_FILE}")"
+TAG_Q="$(printf '%q' "${TAG}")"
+APP_UID_Q="$(printf '%q' "${APP_UID}")"
+APP_GID_Q="$(printf '%q' "${APP_GID}")"
 ssh "${DEPLOY_HOST}" "mkdir -p ${REMOTE_DIR_Q}/scripts ${REMOTE_DIR_Q}/backups ${REMOTE_DIR_Q}/data/avatars"
 scp "${REPO_ROOT}/docker-compose.yml" "${REPO_ROOT}/docker-compose.prod.yml" "${REPO_ROOT}/Caddyfile" "${DEPLOY_HOST}:${DEPLOY_DIR}/"
 scp "${REPO_ROOT}/scripts/deploy.sh" "${REPO_ROOT}/scripts/rollback.sh" "${REPO_ROOT}/scripts/backup-db.sh" "${REPO_ROOT}/scripts/pull-backup.sh" "${DEPLOY_HOST}:${DEPLOY_DIR}/scripts/"
 
 echo "==> Running pre-deploy backup, app restart, health check, and tag pruning on ${DEPLOY_HOST}"
-ssh "${DEPLOY_HOST}" bash -s -- "${DEPLOY_DIR}" "${COMPOSE_FILE}" "${TAG}" <<'REMOTE_SCRIPT'
+ssh "${DEPLOY_HOST}" "bash -s -- ${REMOTE_DIR_Q} ${COMPOSE_FILE_Q} ${TAG_Q} ${APP_UID_Q} ${APP_GID_Q}" <<'REMOTE_SCRIPT'
 set -euo pipefail
 
 DEPLOY_DIR="$1"
 COMPOSE_FILE="$2"
 TAG="$3"
+APP_UID="$4"
+APP_GID="$5"
 
 cd "${DEPLOY_DIR}"
 chmod +x scripts/deploy.sh scripts/rollback.sh scripts/backup-db.sh scripts/pull-backup.sh
@@ -108,9 +124,13 @@ if [[ ! -f "${COMPOSE_FILE}" ]]; then
 fi
 
 mkdir -p backups data/avatars
+if [[ "$(id -u)" -eq 0 ]]; then
+    chown "${APP_UID}:${APP_GID}" data/avatars
+fi
 
 if docker compose -f "${COMPOSE_FILE}" ps --status running --services 2>/dev/null | grep -qx "postgres"; then
-    BACKUP_FILE="backups/pre-deploy-${TAG}.sql.gz"
+    BACKUP_NAME="pre-deploy-${TAG}.sql.gz"
+    BACKUP_FILE="backups/${BACKUP_NAME}"
     TMP_BACKUP="${BACKUP_FILE}.tmp"
     rm -f "${TMP_BACKUP}"
     cleanup_tmp() { rm -f "${TMP_BACKUP}"; }
@@ -120,6 +140,8 @@ if docker compose -f "${COMPOSE_FILE}" ps --status running --services 2>/dev/nul
     docker compose -f "${COMPOSE_FILE}" exec -T postgres sh -c 'pg_dump -U "${POSTGRES_USER:-labplatform}" -d "${POSTGRES_DB:-labplatform}"' | gzip > "${TMP_BACKUP}"
     gzip -t "${TMP_BACKUP}"
     mv "${TMP_BACKUP}" "${BACKUP_FILE}"
+    ln -sfn "${BACKUP_NAME}" backups/latest-pre-deploy.sql.gz
+    echo "==> Updated backups/latest-pre-deploy.sql.gz -> ${BACKUP_NAME}"
     trap - EXIT
 else
     echo "==> Postgres is not running yet; skipping pre-deploy pg_dump."
