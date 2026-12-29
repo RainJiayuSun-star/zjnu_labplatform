@@ -55,8 +55,13 @@ async def client(test_engine: AsyncEngine) -> AsyncGenerator[httpx.AsyncClient, 
 
     app.dependency_overrides[get_db] = _override_get_db
     transport = httpx.ASGITransport(app=app)
+    app_origin = get_settings().app_origin
     try:
-        async with httpx.AsyncClient(transport=transport, base_url="http://localhost:5173") as ac:
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url=app_origin,
+            headers={"Origin": app_origin},
+        ) as ac:
             yield ac
     finally:
         app.dependency_overrides.clear()

@@ -21,6 +21,7 @@ from app.schemas.auth import (
 from app.services.audit import record_audit
 from app.services.auth import (
     SESSION_COOKIE_NAME,
+    allow_password_change_only_if_forced,
     clear_session_cookie,
     create_session,
     delete_session_by_token,
@@ -59,7 +60,8 @@ async def login(
     email = normalize_email(payload.email)
     client_ip = resolve_client_ip(request, settings)
 
-    if login_rate_limiter.is_limited(client_ip, email):
+    # Reserve the rate-limit slot synchronously before awaiting DB/crypto work.
+    if not login_rate_limiter.consume_attempt(client_ip, email):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many login attempts. Please try again later.",
@@ -69,14 +71,12 @@ async def login(
     user = result.scalar_one_or_none()
     if user is None:
         verify_dummy_password(payload.password)
-        login_rate_limiter.record_failure(client_ip, email)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
 
     if not verify_password(payload.password, user.password_hash):
-        login_rate_limiter.record_failure(client_ip, email)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -251,7 +251,7 @@ async def change_password(
 @router.get("/avatars/{filename}")
 async def get_avatar(
     filename: str,
-    _: User = Depends(get_current_user),
+    _: User = Depends(allow_password_change_only_if_forced),
 ) -> FileResponse:
     path = resolve_avatar_path(filename)
     if path is None or not path.is_file():

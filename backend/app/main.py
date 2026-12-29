@@ -9,6 +9,7 @@ from app.config import get_settings
 from app.database import dispose_engine
 from app.routers.auth import router as auth_router
 from app.routers.health import router as health_router
+from app.services.auth import SESSION_COOKIE_NAME
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -39,22 +40,29 @@ def create_app() -> FastAPI:
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         if request.url.path.startswith("/api/") and request.method not in _SAFE_METHODS:
-            expected_origin = _normalize_origin(get_settings().app_origin)
-            origin = request.headers.get("origin")
-            if origin is not None:
-                if expected_origin is None or _normalize_origin(origin) != expected_origin:
+            sec_fetch_site = request.headers.get("sec-fetch-site")
+            if sec_fetch_site is not None and sec_fetch_site.strip().lower() == "cross-site":
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "CSRF origin mismatch"},
+                )
+
+            origin_header = request.headers.get("origin")
+            source_origin = (
+                origin_header if origin_header is not None else request.headers.get("referer")
+            )
+            if source_origin is not None:
+                expected_origin = _normalize_origin(get_settings().app_origin)
+                if expected_origin is None or _normalize_origin(source_origin) != expected_origin:
                     return JSONResponse(
                         status_code=403,
                         content={"detail": "CSRF origin mismatch"},
                     )
-            else:
-                referer = request.headers.get("referer")
-                if referer is not None:
-                    if expected_origin is None or _normalize_origin(referer) != expected_origin:
-                        return JSONResponse(
-                            status_code=403,
-                            content={"detail": "CSRF origin mismatch"},
-                        )
+            elif SESSION_COOKIE_NAME in request.cookies:
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "CSRF origin required"},
+                )
         return await call_next(request)
 
     application.include_router(health_router)

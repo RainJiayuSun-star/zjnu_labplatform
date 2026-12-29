@@ -10,6 +10,8 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from app.config import get_settings
 
 MAX_AVATAR_BYTES = 2 * 1024 * 1024  # 2 MB
+MAX_AVATAR_PIXELS = 16_000_000
+MAX_AVATAR_DIMENSION = 8192
 AVATAR_SIZE = (256, 256)
 ALLOWED_AVATAR_FORMATS = frozenset({"JPEG", "PNG", "WEBP"})
 AVATAR_URL_PREFIX = "/api/v1/avatars/"
@@ -41,6 +43,13 @@ def process_avatar_bytes(raw: bytes) -> bytes:
         with Image.open(io.BytesIO(raw)) as img:
             if img.format not in ALLOWED_AVATAR_FORMATS:
                 raise InvalidAvatarError("Only JPEG, PNG, and WebP images are allowed")
+            if (
+                img.width <= 0
+                or img.height <= 0
+                or img.width * img.height > MAX_AVATAR_PIXELS
+                or max(img.width, img.height) > MAX_AVATAR_DIMENSION
+            ):
+                raise InvalidAvatarError("Image dimensions exceed maximum allowed limits")
             img.load()
             transposed = ImageOps.exif_transpose(img)
             mode = "RGBA" if transposed.mode in {"RGBA", "LA", "PA"} or (

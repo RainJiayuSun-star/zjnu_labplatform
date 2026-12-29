@@ -7,8 +7,8 @@ from app.models import UserRole
 
 
 class LoginRequest(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=256)
 
 
 class UserOut(BaseModel):
@@ -70,7 +70,7 @@ class ProfileUpdateRequest(BaseModel):
 
 
 class PasswordChangeRequest(BaseModel):
-    current_password: str
+    current_password: str = Field(max_length=256)
     new_password: str = Field(min_length=8, max_length=256)
 
     @field_validator("new_password")

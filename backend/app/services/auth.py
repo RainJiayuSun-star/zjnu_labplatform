@@ -1,4 +1,4 @@
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -116,12 +116,17 @@ class LoginRateLimiter:
         *,
         max_attempts: int = RATE_LIMIT_MAX_ATTEMPTS,
         window_seconds: int = RATE_LIMIT_WINDOW_SECONDS,
+        max_buckets: int = 50_000,
+        prune_interval_seconds: float = 60.0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._max_attempts = max_attempts
         self._window_seconds = window_seconds
+        self._max_buckets = max_buckets
+        self._prune_interval_seconds = prune_interval_seconds
         self._clock = clock
-        self._buckets: dict[tuple[str, str], deque[float]] = {}
+        self._buckets: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
+        self._last_prune_at: float | None = None
 
     def _prune_key(self, key: tuple[str, str], now: float) -> deque[float] | None:
         bucket = self._buckets.get(key)
@@ -135,32 +140,40 @@ class LoginRateLimiter:
             return None
         return bucket
 
-    def _prune_all_if_large(self, now: float) -> None:
-        if len(self._buckets) < 10_000:
+    def _prune_all_if_due(self, now: float) -> None:
+        if self._last_prune_at is None:
+            self._last_prune_at = now
             return
+        if now - self._last_prune_at < self._prune_interval_seconds:
+            return
+        self._last_prune_at = now
         for key in list(self._buckets.keys()):
             self._prune_key(key, now)
 
-    def is_limited(self, client_ip: str, normalized_email: str) -> bool:
+    def consume_attempt(self, client_ip: str, normalized_email: str) -> bool:
         now = self._clock()
-        bucket = self._prune_key((client_ip, normalized_email), now)
-        return bucket is not None and len(bucket) >= self._max_attempts
-
-    def record_failure(self, client_ip: str, normalized_email: str) -> None:
-        now = self._clock()
-        self._prune_all_if_large(now)
+        self._prune_all_if_due(now)
         key = (client_ip, normalized_email)
         bucket = self._prune_key(key, now)
+        if bucket is not None and len(bucket) >= self._max_attempts:
+            self._buckets.move_to_end(key)
+            return False
         if bucket is None:
+            while len(self._buckets) >= self._max_buckets:
+                self._buckets.popitem(last=False)
             bucket = deque()
             self._buckets[key] = bucket
+        else:
+            self._buckets.move_to_end(key)
         bucket.append(now)
+        return True
 
     def reset_key(self, client_ip: str, normalized_email: str) -> None:
         self._buckets.pop((client_ip, normalized_email), None)
 
     def reset(self) -> None:
         self._buckets.clear()
+        self._last_prune_at = None
 
 
 login_rate_limiter = LoginRateLimiter()
@@ -205,8 +218,8 @@ def _is_trusted_proxy(
 
 def resolve_client_ip(request: Request, settings: Settings | None = None) -> str:
     direct_ip = request.client.host if request.client else "unknown"
-    forwarded_for = request.headers.get("x-forwarded-for")
-    if not forwarded_for:
+    forwarded_headers = request.headers.getlist("x-forwarded-for")
+    if not forwarded_headers:
         return direct_ip
 
     cfg = settings or get_settings()
@@ -214,13 +227,21 @@ def resolve_client_ip(request: Request, settings: Settings | None = None) -> str
     if not _is_trusted_proxy(direct_ip, trust_all, networks):
         return direct_ip
 
-    hops = [part.strip() for part in forwarded_for.split(",") if part.strip()]
+    hops = [
+        part.strip()
+        for header_value in forwarded_headers
+        for part in header_value.split(",")
+        if part.strip()
+    ]
     if not hops:
         return direct_ip
 
+    if trust_all:
+        return hops[-1]
+
     # Walk right-to-left to skip trusted proxy hops and avoid client spoofing.
     for hop in reversed(hops):
-        if not _is_trusted_proxy(hop, trust_all, networks):
+        if not _is_trusted_proxy(hop, False, networks):
             return hop
     return hops[0]
 

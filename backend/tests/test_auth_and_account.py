@@ -1,15 +1,24 @@
+import asyncio
 import io
 from pathlib import Path
 import re
+import struct
 from uuid import UUID
+import zlib
 
 from PIL import Image
 import pytest
 from sqlalchemy import select
+from starlette.requests import Request
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.models import AuditLog, Session as SessionModel, User, UserRole
-from app.services.auth import hash_password, reset_login_rate_limiter
+from app.services.auth import (
+    LoginRateLimiter,
+    hash_password,
+    reset_login_rate_limiter,
+    resolve_client_ip,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -66,6 +75,31 @@ def _make_png_with_exif() -> bytes:
     return buf.getvalue()
 
 
+def _make_png_ihdr_only(width: int, height: int) -> bytes:
+    # Valid PNG signature + IHDR + minimal IEND so Pillow parses dimensions without huge allocations.
+    def _chunk(chunk_type: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IEND", b"")
+
+
+def _make_scope_request(
+    *,
+    client_host: str = "127.0.0.1",
+    raw_headers: list[tuple[bytes, bytes]] | None = None,
+) -> Request:
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/api/v1/auth/login",
+        "headers": raw_headers or [],
+        "client": (client_host, 12345),
+    }
+    return Request(scope)
+
+
 @pytest.mark.asyncio
 async def test_login_email_normalization_and_session_cookie_flags(client, db_session):
     await _seed_user(db_session, email="lin.wei@zjnu.edu.cn", name="Lin Wei")
@@ -110,12 +144,38 @@ async def test_csrf_rejects_mismatched_origin_on_mutations(client, db_session):
     )
     assert evil_resp.status_code == 403
 
-    referer_evil = await client.post(
+    sec_fetch_evil = await client.post(
         "/api/v1/account/password",
         json={"current_password": "Passw0rd!", "new_password": "NewPassword123!"},
-        headers={"Referer": "https://evil.example/attack"},
+        headers={"Sec-Fetch-Site": "cross-site"},
     )
-    assert referer_evil.status_code == 403
+    assert sec_fetch_evil.status_code == 403
+
+    # Strip client's default Origin header to exercise missing-Origin paths.
+    saved_origin = client.headers.pop("origin", None)
+    try:
+        missing_headers_resp = await client.post(
+            "/api/v1/account/password",
+            json={"current_password": "Passw0rd!", "new_password": "NewPassword123!"},
+        )
+        assert missing_headers_resp.status_code == 403
+
+        referer_evil = await client.post(
+            "/api/v1/account/password",
+            json={"current_password": "Passw0rd!", "new_password": "NewPassword123!"},
+            headers={"Referer": "https://evil.example/attack"},
+        )
+        assert referer_evil.status_code == 403
+
+        referer_ok = await client.patch(
+            "/api/v1/account/profile",
+            json={"name": "Lin Referer"},
+            headers={"Referer": f"{get_settings().app_origin}/account"},
+        )
+        assert referer_ok.status_code == 200
+    finally:
+        if saved_origin is not None:
+            client.headers["origin"] = saved_origin
 
     ok_resp = await client.post(
         "/api/v1/account/password",
@@ -183,8 +243,16 @@ async def test_rate_limit_ignores_spoofed_xff_from_untrusted_proxy(client, db_se
 
 @pytest.mark.asyncio
 async def test_must_change_password_blocks_api_until_rotated_and_revokes_other_sessions(
-    client, db_session
+    client, db_session, tmp_path, monkeypatch
 ):
+    monkeypatch.setenv("AVATAR_DIR", str(tmp_path))
+    get_settings.cache_clear()
+
+    avatar_name = "11111111-1111-4111-8111-111111111111.webp"
+    avatar_file = Path(tmp_path) / avatar_name
+    img = Image.new("RGB", (256, 256), color=(25, 77, 121))
+    img.save(avatar_file, format="WEBP")
+
     user = await _seed_user(
         db_session,
         email="newbie@zjnu.edu.cn",
@@ -207,10 +275,14 @@ async def test_must_change_password_blocks_api_until_rotated_and_revokes_other_s
     # Allowed exempt endpoints while must_change_password is True
     assert (await client.get("/api/v1/auth/me")).status_code == 200
 
-    # Normal API endpoints are blocked
+    # Normal API endpoints (including avatar fetch) are blocked
     blocked_users = await client.get("/api/v1/users")
     assert blocked_users.status_code == 403
     assert blocked_users.json() == {"detail": "must_change_password"}
+
+    blocked_avatar = await client.get(f"/api/v1/avatars/{avatar_name}")
+    assert blocked_avatar.status_code == 403
+    assert blocked_avatar.json() == {"detail": "must_change_password"}
 
     blocked_profile = await client.patch(
         "/api/v1/account/profile", json={"name": "Updated Name"}
@@ -227,9 +299,10 @@ async def test_must_change_password_blocks_api_until_rotated_and_revokes_other_s
     assert change_resp.json()["must_change_password"] is False
     assert change_resp.json()["password_updated_at"] is not None
 
-    # Current session now accesses /api/v1/users normally
+    # Current session now accesses /api/v1/users and avatars normally
     users_resp = await client.get("/api/v1/users")
     assert users_resp.status_code == 200
+    assert (await client.get(f"/api/v1/avatars/{avatar_name}")).status_code == 200
 
     # Verify DB state and audit log
     await db_session.refresh(user)
@@ -286,6 +359,21 @@ async def test_avatar_upload_reencodes_webp_rejects_svg_and_serves_with_csp(
         files={"file": ("big.png", oversized, "image/png")},
     )
     assert big_resp.status_code == 413
+
+    # Reject PNGs exceeding dimension (>8192) or pixel (>16M) ceilings before img.load()
+    wide_buf = io.BytesIO()
+    Image.new("RGB", (9000, 1), color=(0, 0, 0)).save(wide_buf, format="PNG")
+    wide_resp = await client.post(
+        "/api/v1/account/avatar",
+        files={"file": ("wide.png", wide_buf.getvalue(), "image/png")},
+    )
+    assert wide_resp.status_code == 400
+
+    bomb_resp = await client.post(
+        "/api/v1/account/avatar",
+        files={"file": ("bomb.png", _make_png_ihdr_only(5000, 4000), "image/png")},
+    )
+    assert bomb_resp.status_code == 400
 
     # Upload valid PNG with EXIF -> stored as <uuid>.webp 256x256 with EXIF stripped
     png_bytes = _make_png_with_exif()
@@ -435,3 +523,85 @@ async def test_profile_academic_fields_allowed_for_student_and_reporting_admin(
     pi_name_only = await client.patch("/api/v1/account/profile", json={"name": "Prof. Sun"})
     assert pi_name_only.status_code == 200
     assert pi_name_only.json()["name"] == "Prof. Sun"
+
+
+@pytest.mark.asyncio
+async def test_auth_payload_length_limits(client, db_session):
+    await _seed_user(db_session, email="len@zjnu.edu.cn")
+
+    long_email = ("a" * 315) + "@zjnu.cn"
+    assert len(long_email) > 320
+    assert (await _login(client, long_email)).status_code == 422
+
+    assert (await _login(client, "len@zjnu.edu.cn", password="x" * 257)).status_code == 422
+
+    assert (await _login(client, "len@zjnu.edu.cn")).status_code == 200
+    long_current = await client.post(
+        "/api/v1/account/password",
+        json={"current_password": "x" * 257, "new_password": "NewPassword123!"},
+    )
+    assert long_current.status_code == 422
+
+
+def test_rate_limiter_bounds_buckets_and_prunes_on_interval():
+    now = [100.0]
+    limiter = LoginRateLimiter(
+        max_attempts=2,
+        window_seconds=20,
+        max_buckets=3,
+        prune_interval_seconds=60.0,
+        clock=lambda: now[0],
+    )
+
+    assert limiter.consume_attempt("1.1.1.1", "a@zjnu.edu.cn") is True
+    assert limiter.consume_attempt("1.1.1.1", "b@zjnu.edu.cn") is True
+    assert limiter.consume_attempt("1.1.1.1", "c@zjnu.edu.cn") is True
+    assert len(limiter._buckets) == 3
+
+    # Adding a 4th distinct key evicts the oldest ("a@zjnu.edu.cn")
+    assert limiter.consume_attempt("1.1.1.1", "d@zjnu.edu.cn") is True
+    assert len(limiter._buckets) == 3
+    assert ("1.1.1.1", "a@zjnu.edu.cn") not in limiter._buckets
+
+    # Expired buckets are not full-pruned while within prune_interval_seconds (130 - 100 < 60)
+    now[0] = 130.0
+    assert limiter.consume_attempt("1.1.1.1", "e@zjnu.edu.cn") is True
+    assert limiter._last_prune_at == 100.0
+    assert ("1.1.1.1", "c@zjnu.edu.cn") in limiter._buckets
+    assert ("1.1.1.1", "d@zjnu.edu.cn") in limiter._buckets
+
+    # Once prune_interval_seconds elapses (161 - 100 >= 60), expired keys are full-pruned
+    now[0] = 161.0
+    assert limiter.consume_attempt("1.1.1.1", "f@zjnu.edu.cn") is True
+    assert limiter._last_prune_at == 161.0
+    assert list(limiter._buckets.keys()) == [("1.1.1.1", "f@zjnu.edu.cn")]
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_concurrent_burst_has_no_toctou_race(client, db_session):
+    await _seed_user(db_session, email="burst@zjnu.edu.cn")
+
+    responses = await asyncio.gather(
+        *[_login(client, "burst@zjnu.edu.cn", password="wrong") for _ in range(12)]
+    )
+    statuses = sorted(resp.status_code for resp in responses)
+    assert statuses == ([401] * 10) + ([429] * 2)
+
+
+def test_resolve_client_ip_multi_header_xff_and_wildcard_proxy():
+    trusted_cfg = Settings(forwarded_allow_ips="127.0.0.1,172.28.0.0/24")
+    multi_header_req = _make_scope_request(
+        client_host="127.0.0.1",
+        raw_headers=[
+            (b"x-forwarded-for", b"198.51.100.77"),
+            (b"x-forwarded-for", b"202.120.1.9, 172.28.0.5"),
+        ],
+    )
+    assert resolve_client_ip(multi_header_req, trusted_cfg) == "202.120.1.9"
+
+    wildcard_cfg = Settings(forwarded_allow_ips="*")
+    wildcard_req = _make_scope_request(
+        client_host="10.0.0.1",
+        raw_headers=[(b"x-forwarded-for", b"198.51.100.1, 202.120.1.5")],
+    )
+    assert resolve_client_ip(wildcard_req, wildcard_cfg) == "202.120.1.5"
