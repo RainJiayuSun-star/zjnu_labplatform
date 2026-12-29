@@ -1,0 +1,1206 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { adminApi } from '../../api/admin.js';
+import { UserAvatar } from '../../components/AccountMenu.jsx';
+import StatusPill from '../../components/StatusPill.jsx';
+import Timeline, { ChevronIcon } from '../../components/Timeline.jsx';
+import {
+  formatTimestamp,
+  formatWeekDateRange,
+  weekLongLabel,
+  weekShortLabel,
+} from '../student/StudentLayout.jsx';
+import { formatAcademicMeta, parseYearFromAdminRoute } from './AdminLayout.jsx';
+
+function rowUrgencyRank(row) {
+  if (!row?.submitted || !row.report) return 4;
+  if (row.report.status === 'NEED_PI' && !row.report.request_resolved) return 0;
+  if (row.report.status === 'SLOW') return 1;
+  if (row.report.status === 'NEED_PI' && row.report.request_resolved) return 2;
+  return 3;
+}
+
+function dotColorClass(dot) {
+  if (!dot?.submitted) return 'border border-[#cbd2dd] bg-transparent';
+  if (dot.status === 'NEED_PI') {
+    return dot.request_resolved ? 'bg-[#376593]' : 'bg-[#c53030]';
+  }
+  if (dot.status === 'SLOW') return 'bg-[#d97706]';
+  return 'bg-[#2f855a]';
+}
+
+function dotStatusLabel(dot) {
+  if (!dot?.submitted) return 'Missing';
+  if (dot.status === 'NEED_PI') return dot.request_resolved ? 'Resolved' : 'Need PI';
+  if (dot.status === 'SLOW') return 'Slow';
+  return 'On Track';
+}
+
+function renderAdminWeekMeta(week) {
+  if (week.due_tag === 'Draft') {
+    return <span className="text-xs text-[#8a96a8]">Draft</span>;
+  }
+  const allSubmitted = week.expected_count > 0 && week.submitted_count >= week.expected_count;
+  return (
+    <span
+      className={`text-xs tabular-nums ${
+        allSubmitted ? 'text-[#376593]' : 'text-[#b45309] font-medium'
+      }`}
+    >
+      {week.submitted_count}/{week.expected_count}
+    </span>
+  );
+}
+
+function StatusCountsGrid({ counts }) {
+  const c = counts || {};
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+      <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
+        <div className="text-[#515f74]">On Track</div>
+        <div className="text-base font-semibold text-[#1f6b3b] tabular-nums mt-0.5">
+          {c.on_track ?? 0}
+        </div>
+      </div>
+      <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
+        <div className="text-[#515f74]">Slow</div>
+        <div className="text-base font-semibold text-[#9a5b08] tabular-nums mt-0.5">
+          {c.slow ?? 0}
+        </div>
+      </div>
+      <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
+        <div className="text-[#515f74]">Need PI</div>
+        <div className="flex items-baseline gap-1.5 mt-0.5">
+          <span className="text-base font-semibold text-[#b42318] tabular-nums">
+            {c.need_pi ?? 0}
+          </span>
+          {c.need_pi > 0 && (
+            <span className="text-xs text-[#515f74] tabular-nums">
+              {c.open_need_pi ?? 0} open
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
+        <div className="text-[#515f74]">Missing</div>
+        <div className="text-base font-semibold text-[#515f74] tabular-nums mt-0.5">
+          {c.missing ?? 0}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function patchReportIntoOverview(prev, updatedReport) {
+  if (!prev || !updatedReport) return prev;
+
+  const memberUpdates = (prev.member_updates || []).map((row) => {
+    if (row.report?.id !== updatedReport.id) return row;
+    const nextDots = row.four_week_strip?.dots
+      ? row.four_week_strip.dots.map((d) =>
+          d.week_key === updatedReport.week_key
+            ? {
+                ...d,
+                submitted: true,
+                status: updatedReport.status,
+                request_resolved: updatedReport.request_resolved,
+              }
+            : d,
+        )
+      : row.four_week_strip?.dots;
+
+    return {
+      ...row,
+      report: updatedReport,
+      four_week_strip: row.four_week_strip
+        ? { ...row.four_week_strip, dots: nextDots }
+        : row.four_week_strip,
+    };
+  });
+
+  // Never remove items from needs_your_input on Seen or Resolve; update fields in place.
+  const needsYourInput = (prev.needs_your_input || []).map((item) => {
+    if (item.report_id !== updatedReport.id) return item;
+    return {
+      ...item,
+      seen_by_admin: updatedReport.seen_by_admin,
+      seen_by_id: updatedReport.seen_by_id,
+      seen_by_name: updatedReport.seen_by_name,
+      request_resolved: updatedReport.request_resolved,
+      request_resolved_at: updatedReport.request_resolved_at,
+      resolved_by_id: updatedReport.resolved_by_id,
+      resolved_by_name: updatedReport.resolved_by_name,
+    };
+  });
+
+  const attentionItems = (prev.lab_summary?.attention_items || []).map((item) => {
+    if (item.report_id !== updatedReport.id) return item;
+    return {
+      ...item,
+      request_resolved: updatedReport.request_resolved,
+    };
+  });
+
+  const openNeedPi = memberUpdates.filter(
+    (r) => r.submitted && r.report?.status === 'NEED_PI' && !r.report.request_resolved,
+  ).length;
+  const resolvedNeedPi = memberUpdates.filter(
+    (r) => r.submitted && r.report?.status === 'NEED_PI' && r.report.request_resolved,
+  ).length;
+
+  return {
+    ...prev,
+    member_updates: memberUpdates,
+    needs_your_input: needsYourInput,
+    lab_summary: prev.lab_summary
+      ? {
+          ...prev.lab_summary,
+          attention_items: attentionItems,
+          counts: prev.lab_summary.counts
+            ? {
+                ...prev.lab_summary.counts,
+                open_need_pi: openNeedPi,
+                resolved_need_pi: resolvedNeedPi,
+              }
+            : prev.lab_summary.counts,
+        }
+      : prev.lab_summary,
+  };
+}
+
+function MonthlyRollupView({ yearMonth }) {
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!yearMonth) return undefined;
+    let active = true;
+    setLoading(true);
+    setError('');
+    adminApi
+      .getMonthSummary(yearMonth)
+      .then((data) => {
+        if (active) setSummary(data);
+      })
+      .catch((err) => {
+        if (active) setError(err?.message || 'Unable to load monthly summary.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [yearMonth]);
+
+  if (loading) {
+    return <div className="py-12 text-sm text-[#515f74]">Loading monthly digest...</div>;
+  }
+
+  if (error || !summary) {
+    return (
+      <section className="bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318]">
+        {error || 'Monthly digest not found.'}
+      </section>
+    );
+  }
+
+  const weekKeys = summary.week_keys || [];
+  const weeks = summary.weeks || [];
+  const updates = summary.project_updates || [];
+
+  return (
+    <div className="max-w-4xl space-y-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
+          {summary.label}
+        </h2>
+        <span className="text-xs text-[#515f74] tabular-nums">
+          Avg {Number(summary.average_submitted ?? 0).toFixed(1)} /{' '}
+          {Number(summary.average_expected ?? 0).toFixed(1)} submitted
+        </span>
+      </div>
+
+      <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+            Monthly Summary
+          </h3>
+          {weekKeys.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {weekKeys.map((wk) => (
+                <Link
+                  key={wk}
+                  to={`/admin/reports/${wk}`}
+                  className="text-[#376593] hover:text-[#194d79] underline decoration-[#c7d9ea] underline-offset-2"
+                >
+                  {weekShortLabel(wk)}
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+        <StatusCountsGrid counts={summary.counts} />
+      </section>
+
+      {weeks.length > 0 && (
+        <section className="bg-white rounded-xl border border-[#e2e6ee] overflow-hidden">
+          <div className="px-6 py-4 border-b border-[#eef0f5] text-[15px] font-semibold text-[#1c2430] tracking-tight">
+            Weekly Breakdown
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-[#eef0f5] text-[#515f74]">
+                  <th className="py-2.5 px-6 font-medium">Week</th>
+                  <th className="py-2.5 px-4 text-right font-medium">Submitted</th>
+                  <th className="py-2.5 px-4 text-right font-medium">On Track</th>
+                  <th className="py-2.5 px-4 text-right font-medium">Slow</th>
+                  <th className="py-2.5 px-4 text-right font-medium">Need PI</th>
+                  <th className="py-2.5 px-6 text-right font-medium">Missing</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#eef0f5]">
+                {weeks.map((wk) => (
+                  <tr key={wk.week_key} className="hover:bg-[#fcfcfd]">
+                    <td className="py-2.5 px-6 font-medium">
+                      <Link
+                        to={`/admin/reports/${wk.week_key}`}
+                        className="text-[#194d79] hover:underline"
+                      >
+                        {weekLongLabel(wk.week_key)} ({weekShortLabel(wk.week_key)})
+                      </Link>
+                    </td>
+                    <td className="py-2.5 px-4 text-right tabular-nums text-[#1c2430]">
+                      {wk.submitted_count}/{wk.expected_count}
+                    </td>
+                    <td className="py-2.5 px-4 text-right tabular-nums text-[#1f6b3b]">
+                      {wk.on_track}
+                    </td>
+                    <td className="py-2.5 px-4 text-right tabular-nums text-[#9a5b08]">
+                      {wk.slow}
+                    </td>
+                    <td className="py-2.5 px-4 text-right tabular-nums text-[#b42318]">
+                      {wk.need_pi}
+                    </td>
+                    <td className="py-2.5 px-6 text-right tabular-nums text-[#515f74]">
+                      {wk.missing}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
+        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+          Key Milestones &amp; Project Updates
+        </h3>
+        {updates.length === 0 ? (
+          <p className="text-sm text-[#8a96a8]">No project updates recorded for this month.</p>
+        ) : (
+          <ul className="divide-y divide-[#eef0f5] -my-2">
+            {updates.map((item, idx) => (
+              <li
+                key={`${item.report_id}-${item.project_id}-${idx}`}
+                className="py-3 flex flex-wrap items-start justify-between gap-3"
+              >
+                <div className="space-y-1 flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <Link
+                      to={`/admin/projects/${item.project_id}`}
+                      className="font-semibold text-[#194d79] hover:underline"
+                    >
+                      {item.project_title}
+                    </Link>
+                    {item.stage_label && (
+                      <span className="px-2 py-0.5 rounded bg-[#f2f4f8] text-[#376593]">
+                        {item.stage_label}
+                      </span>
+                    )}
+                    {item.user_name && (
+                      <span className="text-[#515f74]">{item.user_name}</span>
+                    )}
+                  </div>
+                  <p className="text-sm text-[#1c2430] leading-relaxed">{item.body_text}</p>
+                </div>
+                <Link
+                  to={`/admin/reports/${item.week_key}`}
+                  className="shrink-0 text-xs text-[#376593] hover:text-[#194d79] font-medium"
+                >
+                  {weekShortLabel(item.week_key)} →
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+export default function ReportsOverview() {
+  const { weekKey, yearMonth } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const expandParam = searchParams.get('expand');
+  const isMonthMode = Boolean(yearMonth);
+
+  const [selectedYear, setSelectedYear] = useState(() =>
+    parseYearFromAdminRoute(location.pathname, weekKey, yearMonth),
+  );
+  const fetchedYearRef = useRef(undefined);
+  const [timeline, setTimeline] = useState(null);
+  const [timelineError, setTimelineError] = useState('');
+
+  const [overview, setOverview] = useState(null);
+  const [loadingOverview, setLoadingOverview] = useState(!isMonthMode);
+  const [overviewError, setOverviewError] = useState('');
+
+  const [expandedUserId, setExpandedUserId] = useState(null);
+  const [highlightedUserId, setHighlightedUserId] = useState(null);
+  const highlightTimerRef = useRef(null);
+  const handledExpandRef = useRef(null);
+  const prevRouteYearRef = useRef(parseYearFromAdminRoute(location.pathname, weekKey, yearMonth));
+
+  const [replyDrafts, setReplyDrafts] = useState({});
+  const [actionError, setActionError] = useState('');
+  const [seenBusyId, setSeenBusyId] = useState(null);
+  const [resolveBusyId, setResolveBusyId] = useState(null);
+  const [feedbackBusyId, setFeedbackBusyId] = useState(null);
+  const [remindBusyKey, setRemindBusyKey] = useState(null);
+  const [remindNotice, setRemindNotice] = useState('');
+
+  useEffect(() => {
+    const routeYear = parseYearFromAdminRoute(location.pathname, weekKey, yearMonth);
+    if (routeYear !== null && routeYear !== prevRouteYearRef.current) {
+      prevRouteYearRef.current = routeYear;
+      if (routeYear !== selectedYear) {
+        setSelectedYear(routeYear);
+      }
+    }
+  }, [location.pathname, weekKey, yearMonth, selectedYear]);
+
+  useEffect(() => {
+    if (fetchedYearRef.current === selectedYear) return undefined;
+    fetchedYearRef.current = selectedYear;
+    let active = true;
+    setTimelineError('');
+    adminApi
+      .getTimeline(selectedYear ?? undefined)
+      .then((data) => {
+        if (!active) return;
+        setTimeline(data);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setTimelineError(err?.message || 'Unable to load timeline.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedYear]);
+
+  const activeWeekKey = isMonthMode ? null : weekKey || timeline?.current_week_key || null;
+
+  useEffect(() => {
+    if (isMonthMode || !activeWeekKey) return undefined;
+    let active = true;
+    setLoadingOverview(true);
+    setOverviewError('');
+    setActionError('');
+    setRemindNotice('');
+    setExpandedUserId(null);
+    setHighlightedUserId(null);
+
+    adminApi
+      .getWeekOverview(activeWeekKey)
+      .then((data) => {
+        if (!active) return;
+        setOverview(data);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setOverview(null);
+        setOverviewError(err?.message || 'Unable to load weekly overview.');
+      })
+      .finally(() => {
+        if (active) setLoadingOverview(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isMonthMode, activeWeekKey]);
+
+  const triggerHighlight = useCallback((userId) => {
+    setHighlightedUserId(userId);
+    if (highlightTimerRef.current) {
+      clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightedUserId(null);
+    }, 1500);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    },
+    [],
+  );
+
+  const jumpToMemberRow = useCallback(
+    (userId) => {
+      setExpandedUserId(userId);
+      triggerHighlight(userId);
+      requestAnimationFrame(() => {
+        const el = document.getElementById(`member-row-${userId}`);
+        el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      });
+    },
+    [triggerHighlight],
+  );
+
+  useEffect(() => {
+    if (isMonthMode || !overview || !expandParam) return;
+    const key = `${overview.week_key}:${expandParam}`;
+    if (handledExpandRef.current === key) return;
+    handledExpandRef.current = key;
+    jumpToMemberRow(expandParam);
+  }, [isMonthMode, overview, expandParam, jumpToMemberRow]);
+
+  async function handleYearChange(year) {
+    prevRouteYearRef.current = year;
+    setSelectedYear(year);
+    fetchedYearRef.current = year;
+    setTimelineError('');
+    try {
+      const data = await adminApi.getTimeline(year);
+      setTimeline(data);
+      const firstWeek = data.months?.[0]?.weeks?.[0]?.week_key;
+      const target =
+        data.current_week_key && data.current_week_key.startsWith(`${year}-`)
+          ? data.current_week_key
+          : firstWeek;
+      if (target) {
+        navigate(`/admin/reports/${target}`);
+      }
+    } catch (err) {
+      setTimelineError(err?.message || 'Unable to switch timeline year.');
+    }
+  }
+
+  async function handleToggleSeen(reportId, nextSeen) {
+    if (seenBusyId) return;
+    setSeenBusyId(reportId);
+    setActionError('');
+    try {
+      const updated = await adminApi.setReportSeen(reportId, nextSeen);
+      setOverview((prev) => patchReportIntoOverview(prev, updated));
+    } catch (err) {
+      setActionError(err?.message || 'Unable to update seen status.');
+    } finally {
+      setSeenBusyId(null);
+    }
+  }
+
+  async function handleToggleResolve(reportId, nextResolved) {
+    if (resolveBusyId) return;
+    setResolveBusyId(reportId);
+    setActionError('');
+    try {
+      const updated = await adminApi.setReportResolved(reportId, nextResolved);
+      setOverview((prev) => patchReportIntoOverview(prev, updated));
+    } catch (err) {
+      setActionError(err?.message || 'Unable to update request status.');
+    } finally {
+      setResolveBusyId(null);
+    }
+  }
+
+  async function handleSendFeedback(reportId, alsoResolve) {
+    if (feedbackBusyId) return;
+    const text = (replyDrafts[reportId] || '').trim();
+    if (!text) {
+      setActionError('Please enter a note before sending a reply.');
+      return;
+    }
+    setFeedbackBusyId(reportId);
+    setActionError('');
+    try {
+      const updated = await adminApi.addReportFeedback(reportId, {
+        body_text: text,
+        also_resolve: alsoResolve,
+      });
+      setOverview((prev) => patchReportIntoOverview(prev, updated));
+      setReplyDrafts((prev) => ({ ...prev, [reportId]: '' }));
+    } catch (err) {
+      setActionError(err?.message || 'Unable to send reply.');
+    } finally {
+      setFeedbackBusyId(null);
+    }
+  }
+
+  async function handleRemind(userId = null) {
+    if (!overview || remindBusyKey) return;
+    const key = userId || 'all';
+    setRemindBusyKey(key);
+    setActionError('');
+    setRemindNotice('');
+    try {
+      const res = await adminApi.remindWeek(overview.week_key, userId);
+      const remindedSet = new Set([
+        ...(res.reminded_user_ids || []),
+        ...(res.already_reminded_user_ids || []),
+      ]);
+      setOverview((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          member_updates: (prev.member_updates || []).map((row) =>
+            remindedSet.has(row.user_id)
+              ? { ...row, has_reminder: true, reminded_at: row.reminded_at || new Date().toISOString() }
+              : row,
+          ),
+        };
+      });
+      if (userId) {
+        setRemindNotice(
+          res.count_created > 0 ? 'Reminder sent.' : 'Member was already reminded.',
+        );
+      } else {
+        setRemindNotice(
+          res.count_created > 0
+            ? `Reminders sent (${res.count_created}).`
+            : 'All missing members were already reminded.',
+        );
+      }
+    } catch (err) {
+      setActionError(err?.message || 'Unable to send reminders.');
+    } finally {
+      setRemindBusyKey(null);
+    }
+  }
+
+  const sortedRows = useMemo(() => {
+    const rows = (overview?.member_updates || []).filter(
+      (r) => r.submitted || r.expected_this_week,
+    );
+    return [...rows].sort((a, b) => {
+      const diff = rowUrgencyRank(a) - rowUrgencyRank(b);
+      if (diff !== 0) return diff;
+      return String(a.user_name || '').localeCompare(String(b.user_name || ''));
+    });
+  }, [overview]);
+
+  const missingRows = sortedRows.filter((r) => !r.submitted && r.expected_this_week);
+  const needsItems = overview?.needs_your_input || [];
+  const openRequests = needsItems.filter((i) => !i.request_resolved);
+  const resolvedRequests = needsItems.filter((i) => i.request_resolved);
+  const counts = overview?.lab_summary?.counts || {};
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-4rem)]">
+      <Timeline
+        className="lg:col-span-3 xl:col-span-2"
+        year={timeline?.year ?? selectedYear}
+        availableYears={timeline?.available_years || []}
+        onYearChange={handleYearChange}
+        months={timeline?.months || []}
+        activeWeekKey={activeWeekKey}
+        activeYearMonth={isMonthMode ? yearMonth : null}
+        onSelectWeek={(wk) => navigate(`/admin/reports/${wk}`)}
+        onSelectMonth={(ym) => navigate(`/admin/months/${ym}`)}
+        renderWeekMeta={renderAdminWeekMeta}
+        footer={
+          timeline ? (
+            <div className="flex items-center justify-between">
+              <span>Active members</span>
+              <span className="font-semibold text-[#194d79] tabular-nums">
+                {timeline.active_tracked_members}
+              </span>
+            </div>
+          ) : null
+        }
+      />
+
+      <main className="lg:col-span-9 xl:col-span-10 p-6 sm:p-8 bg-[#f9f9fd] min-w-0">
+        {timelineError && (
+          <div
+            role="alert"
+            className="mb-4 max-w-4xl rounded-lg border border-[#f5c2bc] bg-[#fdecea] px-4 py-2.5 text-xs text-[#b42318]"
+          >
+            {timelineError}
+          </div>
+        )}
+
+        {isMonthMode ? (
+          <MonthlyRollupView yearMonth={yearMonth} />
+        ) : loadingOverview ? (
+          <div className="py-12 text-sm text-[#515f74]">Loading weekly reports...</div>
+        ) : overviewError || !overview ? (
+          <section className="max-w-4xl bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318]">
+            {overviewError || 'Weekly overview not found.'}
+          </section>
+        ) : (
+          <div className="max-w-4xl space-y-5">
+            {/* Header Row */}
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
+                {weekLongLabel(overview.week_key)}
+              </h2>
+              <span className="text-xs text-[#515f74] tabular-nums">
+                {formatWeekDateRange(overview.week_start, overview.week_end)} ·{' '}
+                {counts.submitted ?? 0} / {counts.expected ?? 0} submitted
+              </span>
+            </div>
+
+            {actionError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-[#f5c2bc] bg-[#fdecea] px-4 py-2.5 text-xs text-[#b42318]"
+              >
+                {actionError}
+              </div>
+            )}
+
+            {/* 1. Fixed-format Lab Summary */}
+            <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+                  Lab Summary
+                </h3>
+                <span className="text-xs text-[#515f74]">
+                  {overview.lab_summary?.coverage_text}
+                </span>
+              </div>
+
+              <StatusCountsGrid counts={counts} />
+
+              {(overview.lab_summary?.attention_items || []).length > 0 && (
+                <div className="space-y-2 pt-1">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[#8a96a8]">
+                    Needs Attention
+                  </div>
+                  <ul className="space-y-1.5 text-sm text-[#1c2430]">
+                    {overview.lab_summary.attention_items.map((item) => (
+                      <li
+                        key={item.report_id}
+                        className="flex flex-wrap items-baseline gap-2 leading-relaxed"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => jumpToMemberRow(item.user_id)}
+                          className="text-xs font-semibold text-[#194d79] hover:underline underline-offset-2 cursor-pointer"
+                        >
+                          {item.user_name}
+                        </button>
+                        <StatusPill status={item.status} resolved={item.request_resolved} />
+                        <span className="text-sm text-[#1c2430]">{item.summary_text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {(overview.lab_summary?.project_activity || []).length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-[#eef0f5]">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[#8a96a8]">
+                    Project Activity
+                  </div>
+                  <ul className="space-y-1.5 text-sm text-[#1c2430]">
+                    {overview.lab_summary.project_activity.map((pa) => (
+                      <li key={pa.project_id} className="leading-relaxed">
+                        <Link
+                          to={`/admin/projects/${pa.project_id}`}
+                          className="font-semibold text-[#194d79] hover:underline"
+                        >
+                          {pa.project_title}
+                        </Link>
+                        <span className="text-[#515f74] ml-2">{pa.summary_text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+
+            {/* 2. Needs Your Input (Independent of Seen) */}
+            {needsItems.length > 0 && (
+              <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+                    Needs Your Input
+                  </h3>
+                  <span className="text-xs text-[#515f74] tabular-nums">
+                    {openRequests.length} open
+                  </span>
+                </div>
+
+                <div className="divide-y divide-[#eef0f5] -my-2">
+                  {openRequests.map((item) => (
+                    <div
+                      key={item.report_id}
+                      className="py-3 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => jumpToMemberRow(item.user_id)}
+                            className="font-semibold text-[#194d79] hover:underline cursor-pointer"
+                          >
+                            {item.user_name}
+                          </button>
+                          {item.seen_by_admin && (
+                            <span className="text-[#515f74]">· Seen</span>
+                          )}
+                        </div>
+                        <p className="text-sm text-[#1c2430] leading-relaxed">
+                          {item.blocker_text}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 text-xs pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => jumpToMemberRow(item.user_id)}
+                          className="px-2.5 py-1 rounded-md border border-[#d6dce6] bg-white text-[#376593] hover:border-[#194d79] font-medium cursor-pointer"
+                        >
+                          Open
+                        </button>
+                        <button
+                          type="button"
+                          disabled={resolveBusyId === item.report_id}
+                          onClick={() => handleToggleResolve(item.report_id, true)}
+                          className="px-2.5 py-1 rounded-md border border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#194d79] hover:text-white font-medium transition cursor-pointer disabled:opacity-60"
+                        >
+                          {resolveBusyId === item.report_id ? 'Saving...' : 'Resolve'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {resolvedRequests.map((item) => (
+                    <div
+                      key={item.report_id}
+                      className="py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-[#8a96a8]"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-[#515f74]">{item.user_name}</span>
+                          <span className="line-through">{item.blocker_text}</span>
+                        </div>
+                        {item.resolved_by_name && (
+                          <div className="text-[#515f74]">
+                            Resolved by {item.resolved_by_name}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={resolveBusyId === item.report_id}
+                        onClick={() => handleToggleResolve(item.report_id, false)}
+                        className="text-[#515f74] hover:text-[#194d79] cursor-pointer shrink-0 disabled:opacity-60"
+                      >
+                        ✓ Resolved · Undo
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 3. Member Updates */}
+            <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+                  Member Updates
+                </h3>
+                <div className="flex items-center gap-3">
+                  {remindNotice && (
+                    <span className="text-xs text-[#1f6b3b]">{remindNotice}</span>
+                  )}
+                  {missingRows.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled={remindBusyKey === 'all'}
+                      onClick={() => handleRemind(null)}
+                      className="text-xs text-[#376593] hover:text-[#194d79] font-medium cursor-pointer disabled:opacity-60"
+                    >
+                      {remindBusyKey === 'all'
+                        ? 'Sending...'
+                        : `Remind All (${missingRows.length})`}
+                    </button>
+                  ) : (
+                    <span className="text-xs text-[#515f74]">
+                      All {counts.expected ?? sortedRows.length} submitted
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="hidden md:grid md:grid-cols-12 gap-4 pb-2 border-b border-[#eef0f5] text-xs font-semibold uppercase tracking-wider text-[#8a96a8]">
+                <div className="col-span-3">Student</div>
+                <div className="col-span-5">This week</div>
+                <div className="col-span-3">Project / next step</div>
+                <div className="col-span-1 text-right">Seen</div>
+              </div>
+
+              {sortedRows.length === 0 ? (
+                <p className="py-4 text-sm text-[#8a96a8]">
+                  No tracked members for this week.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#eef0f5]">
+                  {sortedRows.map((row) => {
+                    const rep = row.report;
+                    const isExp = expandedUserId === row.user_id;
+                    const isHi = highlightedUserId === row.user_id;
+
+                    if (!row.submitted || !rep) {
+                      return (
+                        <div
+                          key={row.user_id}
+                          id={`member-row-${row.user_id}`}
+                          className="py-3 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-center text-xs text-[#8a96a8]"
+                        >
+                          <div className="md:col-span-3 flex items-center justify-between md:block space-y-0.5">
+                            <div className="font-medium text-[#515f74]">{row.user_name}</div>
+                            <StatusPill status="MISSING" />
+                          </div>
+                          <div className="md:col-span-5 italic">Not submitted yet</div>
+                          <div className="md:col-span-3">
+                            {row.has_reminder ? 'Reminder sent' : '—'}
+                          </div>
+                          <div className="md:col-span-1 md:text-right">
+                            <button
+                              type="button"
+                              disabled={remindBusyKey === row.user_id}
+                              onClick={() => handleRemind(row.user_id)}
+                              className="text-[#376593] hover:text-[#194d79] font-medium cursor-pointer disabled:opacity-60"
+                            >
+                              {remindBusyKey === row.user_id
+                                ? '...'
+                                : row.has_reminder
+                                  ? 'Sent'
+                                  : 'Remind'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    const firstPu = rep.project_updates?.[0];
+                    const projectTag = firstPu
+                      ? `${firstPu.project_title}${firstPu.stage_label ? ` · ${firstPu.stage_label}` : ''}`
+                      : rep.next_goal_text || '—';
+                    const metaLine = formatAcademicMeta(row);
+                    const hasOpenPiRequest =
+                      rep.status === 'NEED_PI' && !rep.request_resolved;
+                    const strip = row.four_week_strip;
+
+                    return (
+                      <div
+                        key={row.user_id}
+                        id={`member-row-${row.user_id}`}
+                        className={isHi ? 'row-highlight' : ''}
+                      >
+                        {/* Compact Row */}
+                        <div
+                          onClick={() => {
+                            setExpandedUserId((prev) =>
+                              prev === row.user_id ? null : row.user_id,
+                            );
+                            setHighlightedUserId(null);
+                          }}
+                          className="py-3.5 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-start cursor-pointer hover:bg-[#fcfcfd] -mx-2 px-2 rounded-lg transition"
+                        >
+                          <div className="md:col-span-3 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-semibold text-[#1c2430]">
+                                {row.user_name}
+                              </span>
+                              <ChevronIcon
+                                open={isExp}
+                                className="w-3.5 h-3.5 text-[#515f74] shrink-0"
+                              />
+                              {rep.edited_after_seen && (
+                                <StatusPill status="EDITED" variant="badge" />
+                              )}
+                            </div>
+                            <StatusPill
+                              status={rep.status}
+                              resolved={rep.request_resolved}
+                            />
+                          </div>
+
+                          <div
+                            className={`md:col-span-5 text-xs leading-relaxed text-[#1c2430] ${
+                              isExp ? '' : 'line-clamp-3'
+                            }`}
+                          >
+                            {rep.overall_text}
+                          </div>
+
+                          <div className="md:col-span-3 text-xs text-[#515f74] leading-relaxed min-w-0">
+                            <div className="font-medium text-[#376593] truncate">
+                              {projectTag}
+                            </div>
+                            {(rep.feedback?.length || 0) > 0 && (
+                              <div className="text-[#194d79] mt-0.5 truncate">
+                                Replied ✓
+                              </div>
+                            )}
+                          </div>
+
+                          <div
+                            className="md:col-span-1 flex md:justify-end"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              disabled={seenBusyId === rep.id}
+                              onClick={() => handleToggleSeen(rep.id, !rep.seen_by_admin)}
+                              title="Acknowledge report (does not resolve open requests)"
+                              className={`px-2 py-1 rounded-md text-xs font-medium transition cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                                rep.seen_by_admin
+                                  ? 'bg-[#eef4f9] text-[#194d79]'
+                                  : 'text-[#515f74] hover:bg-[#f1f3f7] hover:text-[#194d79]'
+                              }`}
+                            >
+                              {rep.seen_by_admin ? '✓ Seen' : 'Seen'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Expanded Inline Report & Append-Only Thread */}
+                        {isExp && (
+                          <div className="mb-4 mt-1 rounded-xl border border-[#e2e6ee] bg-[#f9f9fd] p-5 space-y-4 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-3 text-[#515f74] pb-3 border-b border-[#e8ecf2]">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {metaLine && <span>{metaLine}</span>}
+                                <span className="text-[#8a96a8]">{row.email}</span>
+                              </div>
+                              {strip && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <div className="flex items-center gap-1.5">
+                                    {(strip.dots || []).map((dot) => {
+                                      const short = weekShortLabel(dot.week_key);
+                                      const label = dotStatusLabel(dot);
+                                      return (
+                                        <button
+                                          key={dot.week_key}
+                                          type="button"
+                                          onClick={() =>
+                                            navigate(
+                                              `/admin/reports/${dot.week_key}?expand=${row.user_id}`,
+                                            )
+                                          }
+                                          aria-label={`${row.user_name} ${short}: ${label}`}
+                                          title={`${short}: ${label}`}
+                                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-[#eef4f9] text-[#515f74] hover:text-[#194d79] transition cursor-pointer"
+                                        >
+                                          <span className="tabular-nums">{short}</span>
+                                          <span
+                                            className={`inline-block w-2 h-2 rounded-full ${dotColorClass(dot)}`}
+                                            aria-hidden="true"
+                                          />
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                  <span className="text-[#515f74] tabular-nums">
+                                    {strip.summary_text ||
+                                      `${strip.submitted_count} of ${strip.window_size} submitted`}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+
+                            {(rep.status === 'NEED_PI' || rep.blocker_text) && (
+                              <div
+                                className={`rounded-lg border p-3.5 flex flex-wrap items-start justify-between gap-3 ${
+                                  rep.request_resolved
+                                    ? 'border-[#d6dce6] bg-white'
+                                    : 'border-[#e7a9a2] bg-[#fffaf8]'
+                                }`}
+                              >
+                                <div className="space-y-0.5 min-w-0 flex-1">
+                                  <div
+                                    className={`font-semibold ${
+                                      rep.request_resolved
+                                        ? 'text-[#515f74]'
+                                        : 'text-[#b42318]'
+                                    }`}
+                                  >
+                                    {rep.request_resolved
+                                      ? 'Request (Resolved)'
+                                      : 'Open Request for PI'}
+                                  </div>
+                                  <p className="text-sm text-[#1c2430] leading-relaxed">
+                                    {rep.blocker_text}
+                                  </p>
+                                  {rep.request_resolved && rep.resolved_by_name && (
+                                    <div className="text-xs text-[#515f74] pt-0.5">
+                                      Resolved by {rep.resolved_by_name}
+                                    </div>
+                                  )}
+                                </div>
+                                {rep.status === 'NEED_PI' && (
+                                  <button
+                                    type="button"
+                                    disabled={resolveBusyId === rep.id}
+                                    onClick={() =>
+                                      handleToggleResolve(rep.id, !rep.request_resolved)
+                                    }
+                                    className={`shrink-0 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer disabled:opacity-60 ${
+                                      rep.request_resolved
+                                        ? 'border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79]'
+                                        : 'border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#194d79] hover:text-white'
+                                    }`}
+                                  >
+                                    {rep.request_resolved ? 'Reopen' : 'Mark Resolved'}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {(rep.project_updates || []).length > 0 && (
+                              <div className="space-y-1.5">
+                                <div className="font-semibold text-[#515f74] uppercase tracking-wider text-xs">
+                                  Project Updates
+                                </div>
+                                {rep.project_updates.map((pu) => (
+                                  <div
+                                    key={pu.id}
+                                    className="bg-white rounded-lg border border-[#e2e6ee] p-3 space-y-0.5"
+                                  >
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <Link
+                                        to={`/admin/projects/${pu.project_id}`}
+                                        className="font-semibold text-[#194d79] hover:underline"
+                                      >
+                                        {pu.project_title}
+                                      </Link>
+                                      {pu.stage_label && (
+                                        <span className="text-[#515f74]">
+                                          · {pu.stage_label}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-sm text-[#1c2430] leading-relaxed">
+                                      {pu.body_text}
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            <div className="space-y-1">
+                              <div className="font-semibold text-[#515f74] uppercase tracking-wider text-xs">
+                                Next Week&apos;s Goal
+                              </div>
+                              <p className="text-sm text-[#1c2430] leading-relaxed">
+                                {rep.next_goal_text || 'No goal specified.'}
+                              </p>
+                            </div>
+
+                            {/* Append-Only Feedback Thread & Composer */}
+                            <div className="pt-3 border-t border-[#e8ecf2] space-y-3">
+                              {(rep.feedback || []).length > 0 && (
+                                <div className="space-y-2">
+                                  {rep.feedback.map((fb) => (
+                                    <div
+                                      key={fb.id}
+                                      className="flex items-start gap-2.5 bg-white border border-[#dce6f2] rounded-lg px-3 py-2.5"
+                                    >
+                                      <UserAvatar
+                                        user={{
+                                          name: fb.author_name,
+                                          avatar_url: fb.author_avatar_url,
+                                          role: 'ADMIN',
+                                          is_active: true,
+                                        }}
+                                        size="sm"
+                                        className="w-6 h-6 mt-0.5"
+                                      />
+                                      <div className="flex-1 min-w-0 space-y-0.5">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          <span className="font-semibold text-[#194d79]">
+                                            {fb.author_name}
+                                          </span>
+                                          <span className="text-[#8a96a8]">
+                                            {formatTimestamp(fb.created_at)}
+                                          </span>
+                                        </div>
+                                        <p className="text-[#1c2430] leading-relaxed">
+                                          {fb.body_text}
+                                        </p>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              <textarea
+                                rows={2}
+                                value={replyDrafts[rep.id] || ''}
+                                onChange={(e) =>
+                                  setReplyDrafts((prev) => ({
+                                    ...prev,
+                                    [rep.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder={`Write a short note to ${row.user_name}...`}
+                                className="w-full rounded-lg border border-[#d6dce6] bg-white px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] resize-none"
+                              />
+                              <div className="flex flex-wrap items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  disabled={seenBusyId === rep.id}
+                                  onClick={() =>
+                                    handleToggleSeen(rep.id, !rep.seen_by_admin)
+                                  }
+                                  className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#376593] hover:border-[#194d79] font-medium cursor-pointer disabled:opacity-60"
+                                >
+                                  {rep.seen_by_admin ? '✓ Seen' : 'Mark Seen'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={feedbackBusyId === rep.id}
+                                  onClick={() => handleSendFeedback(rep.id, false)}
+                                  className="px-3.5 py-1.5 rounded-lg border border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#dfe9f4] font-medium cursor-pointer disabled:opacity-60"
+                                >
+                                  Send Reply
+                                </button>
+                                {hasOpenPiRequest && (
+                                  <button
+                                    type="button"
+                                    disabled={feedbackBusyId === rep.id}
+                                    onClick={() => handleSendFeedback(rep.id, true)}
+                                    className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
+                                  >
+                                    Reply &amp; Resolve
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
