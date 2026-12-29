@@ -78,9 +78,7 @@ function ProtectedShell() {
 
   return (
     <div className="min-h-screen bg-[#f9f9fd] text-[#1c2430] flex flex-col">
-      <div inert={user.must_change_password ? true : undefined}>
-        <Header navItems={adminNavItems} />
-      </div>
+      <Header inert={Boolean(user.must_change_password)} navItems={adminNavItems} />
 
       {user.must_change_password ? (
         <ForcePasswordChangeModal

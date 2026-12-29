@@ -116,6 +116,62 @@ function resolveStatusKey(status, resolved) {
   return STATUS_META[normalized] ? normalized : 'MISSING';
 }
 
+export function statusDotClass(item) {
+  if (!item?.submitted) return 'border border-[#cbd2dd] bg-transparent';
+  if (item.status === 'NEED_PI') {
+    return item.request_resolved ? 'bg-[#376593]' : 'bg-[#c53030]';
+  }
+  if (item.status === 'SLOW') return 'bg-[#d97706]';
+  return 'bg-[#2f855a]';
+}
+
+export function statusDotLabel(item, { checkExpected = false } = {}) {
+  if (checkExpected && !item?.expected) return 'Not expected';
+  if (!item?.submitted) return 'Missing';
+  if (item.status === 'NEED_PI') return item.request_resolved ? 'Resolved' : 'Need PI';
+  if (item.status === 'SLOW') return 'Slow';
+  return 'On Track';
+}
+
+export function StatusCountsGrid({ counts }) {
+  const c = counts || {};
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+      <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
+        <div className="text-[#515f74]">On Track</div>
+        <div className="text-base font-semibold text-[#1f6b3b] tabular-nums mt-0.5">
+          {c.on_track ?? 0}
+        </div>
+      </div>
+      <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
+        <div className="text-[#515f74]">Slow</div>
+        <div className="text-base font-semibold text-[#9a5b08] tabular-nums mt-0.5">
+          {c.slow ?? 0}
+        </div>
+      </div>
+      <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
+        <div className="text-[#515f74]">Need PI</div>
+        <div className="flex items-baseline gap-1.5 mt-0.5">
+          <span className="text-base font-semibold text-[#b42318] tabular-nums">
+            {c.need_pi ?? 0}
+          </span>
+          {c.need_pi > 0 && c.open_need_pi !== undefined && (
+            <span className="text-xs text-[#515f74] tabular-nums">
+              {c.open_need_pi} open
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
+        <div className="text-[#515f74]">Missing</div>
+        <div className="text-base font-semibold text-[#515f74] tabular-nums mt-0.5">
+          {c.missing ?? 0}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function StatusPill({
   status,
   resolved = false,

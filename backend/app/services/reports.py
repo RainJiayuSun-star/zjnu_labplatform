@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, func, or_, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,6 +67,7 @@ from app.services.projects import (
     load_project_members_map,
 )
 from app.services.summary import (
+    _is_edited_after_seen,
     build_lab_month_summary,
     build_lab_week_summary,
     build_student_4w_strip,
@@ -100,15 +102,6 @@ def parse_year_month(raw: str) -> str:
             detail=f"Invalid year-month: {raw!r} (expected YYYY-MM)",
         )
     return raw
-
-
-def _is_edited_after_seen(report: WeeklyReport) -> bool:
-    return bool(
-        report.seen_by_admin
-        and report.seen_at is not None
-        and report.updated_at is not None
-        and report.updated_at > report.seen_at
-    )
 
 
 def _advance_utc_after(existing_ts: datetime | None) -> datetime:
@@ -1225,6 +1218,7 @@ async def build_admin_month_summary_view(
         expected_by_week=expected_by_week,
         reports_by_week=reports_by_week,
         project_updates_with_context=project_updates_with_context,
+        now_dt=now_shanghai(),
     )
     return AdminMonthSummaryOut(**payload)
 
@@ -1354,6 +1348,7 @@ async def build_admin_analytics(
                 .where(
                     ProjectUpdate.project_id.in_(pids),
                     WeeklyReport.week_start >= cutoff_start,
+                    WeeklyReport.week_start <= current_week.week_start,
                 )
                 .group_by(ProjectUpdate.project_id)
             )
@@ -1367,7 +1362,7 @@ async def build_admin_analytics(
                     User.name,
                     WeeklyReport.week_key,
                 )
-                .distinct(ProjectUpdate.project_id)
+                .ext(distinct_on(ProjectUpdate.project_id))
                 .join(WeeklyReport, WeeklyReport.id == ProjectUpdate.report_id)
                 .join(User, User.id == WeeklyReport.user_id)
                 .where(ProjectUpdate.project_id.in_(pids))

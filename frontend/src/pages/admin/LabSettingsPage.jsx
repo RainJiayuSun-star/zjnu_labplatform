@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { adminApi } from '../../api/admin.js';
 import { UserAvatar } from '../../components/AccountMenu.jsx';
+import { ChevronIcon } from '../../components/Timeline.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { formatAcademicMeta } from './AdminLayout.jsx';
 
@@ -378,18 +379,10 @@ export default function LabSettingsPage() {
                     </option>
                   ))}
                 </select>
-                <svg
+                <ChevronIcon
+                  open
                   className="w-3.5 h-3.5 text-[#515f74] pointer-events-none absolute right-2"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
+                />
               </div>
 
               <div className="relative inline-flex items-center">
@@ -406,18 +399,10 @@ export default function LabSettingsPage() {
                     </option>
                   ))}
                 </select>
-                <svg
+                <ChevronIcon
+                  open
                   className="w-3.5 h-3.5 text-[#515f74] pointer-events-none absolute right-2"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
+                />
               </div>
 
               {isFiltered && (

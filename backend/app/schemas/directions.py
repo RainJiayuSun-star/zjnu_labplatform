@@ -101,7 +101,7 @@ class DirectionInterestRequest(BaseModel):
 
 class DirectionPromoteRequest(BaseModel):
     title: str | None = Field(default=None, max_length=200)
-    thesis: str | None = Field(default=None, max_length=2000)
+    thesis: str | None = Field(default=None, max_length=4000)
     proposal_note: str | None = Field(default=None, max_length=4000)
     lead_user_id: UUID | None = None
 

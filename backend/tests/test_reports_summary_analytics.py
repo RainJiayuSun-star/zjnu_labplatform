@@ -1,5 +1,5 @@
-from datetime import date, timedelta
-from uuid import UUID
+from datetime import date, datetime, timedelta
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
@@ -15,6 +15,7 @@ from app.models import (
     ProjectStage,
     ProjectStatus,
     ReportFeedback,
+    ReportStatus,
     ResearchDirection,
     StageStatus,
     User,
@@ -22,7 +23,7 @@ from app.models import (
     WeeklyReport,
 )
 from app.services.auth import hash_password
-from app.services.calendar import now_shanghai, week_info_for_date, week_info_from_key
+from app.services.calendar import TZ_SHANGHAI, now_shanghai, week_info_for_date, week_info_from_key
 from app.services.summary import (
     build_lab_month_summary,
     build_lab_week_summary,
@@ -1306,3 +1307,174 @@ async def test_concurrent_first_save_and_concurrent_reminders(
             )
         ).scalars().all()
         assert len(reminders) == 1
+
+
+@pytest.mark.asyncio
+async def test_future_draft_weeks_excluded_from_missing_and_monthly_rates(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import reports as reports_service
+
+    # Dec 2026 bucketed weeks: W49 (Nov 30), W50 (Dec 7), W51 (Dec 14), W52 (Dec 21), W53 (Dec 28).
+    fixed_now = datetime(2026, 12, 9, 10, 0, tzinfo=TZ_SHANGHAI)  # 2026-W50
+    monkeypatch.setattr(reports_service, "now_shanghai", lambda: fixed_now)
+
+    month_weeks = [week_info_from_key(f"2026-W{w}") for w in (49, 50, 51, 52, 53)]
+    week_keys = [wi.week_key for wi in month_weeks]
+
+    await _create_user(
+        db_session,
+        email="pi.future@zjnu.edu.cn",
+        name="Dr. Sun",
+        role=UserRole.ADMIN,
+        participates_in_reports=False,
+    )
+    student = await _create_user(
+        db_session,
+        email="stu.future@zjnu.edu.cn",
+        name="Lin Wei",
+        started_week_key="2026-W49",
+    )
+    await db_session.commit()
+
+    # Pure helper checks: W49 submitted, W50 missing, W51..W53 future Draft.
+    w49_report = WeeklyReport(
+        id=uuid4(),
+        user_id=student.id,
+        week_key="2026-W49",
+        week_start=month_weeks[0].week_start,
+        week_end=month_weeks[0].week_end,
+        bucket_year_month="2026-12",
+        overall_text="Submitted W49.",
+        status=ReportStatus.ON_TRACK,
+        submitted_at=fixed_now,
+        updated_at=fixed_now,
+    )
+    stu_summary = build_student_month_summary(
+        year_month="2026-12",
+        month_weeks=month_weeks,
+        reports_by_week={"2026-W49": w49_report},
+        project_updates_with_titles=[],
+        feedback_with_authors=[],
+        now_dt=fixed_now,
+    )
+    assert len(stu_summary["weeks"]) == 5
+    by_wk = {w["week_key"]: w for w in stu_summary["weeks"]}
+    assert by_wk["2026-W51"]["due_tag"] == "Draft"
+    assert by_wk["2026-W52"]["due_tag"] == "Draft"
+    assert by_wk["2026-W53"]["due_tag"] == "Draft"
+    assert stu_summary["total_weeks"] == 2
+    assert stu_summary["submitted_weeks"] == 1
+    assert stu_summary["counts"]["missing"] == 1
+
+    lab_summary = build_lab_month_summary(
+        year_month="2026-12",
+        week_keys=week_keys,
+        expected_by_week={wk: {student.id} for wk in week_keys},
+        reports_by_week={"2026-W49": [w49_report]},
+        project_updates_with_context=[],
+        now_dt=fixed_now,
+    )
+    assert lab_summary["counts"]["expected"] == 2
+    assert lab_summary["counts"]["missing"] == 1
+    assert lab_summary["average_expected"] == 1.0
+    assert lab_summary["average_submitted"] == 0.5
+    assert lab_summary["average_submission_rate"] == 0.5
+    lab_by_wk = {w["week_key"]: w for w in lab_summary["weeks"]}
+    assert lab_by_wk["2026-W51"]["missing"] == 0
+    assert lab_by_wk["2026-W52"]["missing"] == 0
+    assert lab_by_wk["2026-W53"]["missing"] == 0
+
+    # API view wiring check: submit W49 and verify /me/months/2026-12 and /admin/months/2026-12.
+    await _login(client, "stu.future@zjnu.edu.cn")
+    assert (
+        await client.put(
+            "/api/v1/me/reports/2026-W49",
+            json={"overall_text": "Done W49.", "status": "ON_TRACK"},
+        )
+    ).status_code == 200
+    stu_api = (await client.get("/api/v1/me/months/2026-12")).json()
+    assert stu_api["total_weeks"] == 2
+    assert stu_api["counts"]["missing"] == 1
+    assert next(w for w in stu_api["weeks"] if w["week_key"] == "2026-W52")["due_tag"] == "Draft"
+
+    await _login(client, "pi.future@zjnu.edu.cn")
+    adm_api = (await client.get("/api/v1/admin/months/2026-12")).json()
+    assert adm_api["counts"]["expected"] == 2
+    assert adm_api["counts"]["missing"] == 1
+    assert adm_api["average_submission_rate"] == 0.5
+    assert next(w for w in adm_api["weeks"] if w["week_key"] == "2026-W52")["missing"] == 0
+
+
+@pytest.mark.asyncio
+async def test_direct_update_count_4w_excludes_future_drafted_week_updates(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    current_wk = week_info_for_date(now_shanghai().date()).week_key
+    next_wk = _shift_week(current_wk, 1)
+
+    admin = await _create_user(
+        db_session,
+        email="pi.4w@zjnu.edu.cn",
+        name="Dr. Sun",
+        role=UserRole.ADMIN,
+        participates_in_reports=False,
+    )
+    student = await _create_user(
+        db_session,
+        email="stu.4w@zjnu.edu.cn",
+        name="Zhao Lei",
+        started_week_key=current_wk,
+    )
+    project, stage = await _create_project(
+        db_session,
+        creator=admin,
+        title="4W Bound Project",
+        members=[(admin, MemberRole.ADMIN), (student, MemberRole.LEAD)],
+    )
+    await db_session.commit()
+
+    await _login(client, "stu.4w@zjnu.edu.cn")
+    assert (
+        await client.put(
+            f"/api/v1/me/reports/{current_wk}",
+            json={
+                "overall_text": "Current week work.",
+                "status": "ON_TRACK",
+                "project_updates": [
+                    {
+                        "project_id": str(project.id),
+                        "stage_id": str(stage.id),
+                        "body_text": "Current week update.",
+                    }
+                ],
+            },
+        )
+    ).status_code == 200
+    assert (
+        await client.put(
+            f"/api/v1/me/reports/{next_wk}",
+            json={
+                "overall_text": "Drafted next week.",
+                "status": "ON_TRACK",
+                "project_updates": [
+                    {
+                        "project_id": str(project.id),
+                        "stage_id": str(stage.id),
+                        "body_text": "Future week draft update.",
+                    }
+                ],
+            },
+        )
+    ).status_code == 200
+
+    await _login(client, "pi.4w@zjnu.edu.cn")
+    detail = (await client.get(f"/api/v1/projects/{project.id}")).json()
+    assert detail["recent_summary"]["direct_update_count_4w"] == 1
+
+    analytics = (await client.get("/api/v1/admin/analytics?weeks=4")).json()
+    proj_row = next(p for p in analytics["active_projects"] if p["project_id"] == str(project.id))
+    assert proj_row["direct_update_count_4w"] == 1

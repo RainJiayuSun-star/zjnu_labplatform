@@ -6,6 +6,26 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.models import UserRole
 
 
+def strip_required_name(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("Name cannot be empty")
+    return cleaned
+
+
+def strip_optional_name(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return strip_required_name(value)
+
+
+def strip_optional_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned or None
+
+
 class LoginRequest(BaseModel):
     email: str = Field(max_length=320)
     password: str = Field(max_length=256)
@@ -53,20 +73,12 @@ class ProfileUpdateRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def validate_name(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        cleaned = value.strip()
-        if not cleaned:
-            raise ValueError("Name cannot be empty")
-        return cleaned
+        return strip_optional_name(value)
 
     @field_validator("degree_track")
     @classmethod
     def validate_degree_track(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        cleaned = value.strip()
-        return cleaned or None
+        return strip_optional_text(value)
 
 
 class PasswordChangeRequest(BaseModel):

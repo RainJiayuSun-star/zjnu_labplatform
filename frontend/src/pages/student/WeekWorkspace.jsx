@@ -9,7 +9,7 @@ import {
   formatWeekDateRange,
   weekLongLabel,
   weekShortLabel,
-} from './StudentLayout.jsx';
+} from '../../utils/dates.js';
 
 const STATUS_OPTIONS = [
   {

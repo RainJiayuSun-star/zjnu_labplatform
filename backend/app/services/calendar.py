@@ -32,6 +32,10 @@ def _to_shanghai(now: datetime | None) -> datetime:
     return now.astimezone(TZ_SHANGHAI)
 
 
+def week_info_for_now(now: datetime | None = None) -> WeekInfo:
+    return week_info_for_date(_to_shanghai(now).date())
+
+
 def week_info_for_date(d: date) -> WeekInfo:
     iso = d.isocalendar()
     week_start = date.fromisocalendar(iso.year, iso.week, 1)

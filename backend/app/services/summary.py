@@ -11,7 +11,12 @@ from typing import Any
 from uuid import UUID
 
 from app.models import ProjectUpdate, ReportFeedback, ReportStatus, User, WeeklyReport
-from app.services.calendar import WeekInfo, due_tag_for_week
+from app.services.calendar import (
+    WeekInfo,
+    due_tag_for_week,
+    week_info_for_now,
+    week_info_from_key,
+)
 
 
 def format_month_label(year_month: str) -> str:
@@ -302,8 +307,11 @@ def build_student_month_summary(
         )
 
     counts = _count_statuses(month_reports)
-    total_weeks = len(ordered_weeks_desc)
+    current_week = week_info_for_now(now_dt)
+    due_weeks = [wi for wi in ordered_weeks_desc if wi.week_start <= current_week.week_start]
+    total_weeks = len(due_weeks)
     submitted_weeks = len(submitted_week_keys)
+    missing_weeks = sum(1 for wi in due_weeks if wi.week_key not in reports_by_week)
 
     ordered_updates = sorted(
         project_updates_with_titles,
@@ -350,7 +358,7 @@ def build_student_month_summary(
             "on_track": counts["on_track"],
             "slow": counts["slow"],
             "need_pi": counts["need_pi"],
-            "missing": max(0, total_weeks - submitted_weeks),
+            "missing": missing_weeks,
         },
         "submitted_week_keys": submitted_week_keys,
         "weeks": week_items,
@@ -366,7 +374,9 @@ def build_lab_month_summary(
     expected_by_week: dict[str, set[UUID]],
     reports_by_week: dict[str, list[WeeklyReport]],
     project_updates_with_context: Sequence[tuple[ProjectUpdate, WeeklyReport, str, str]],
+    now_dt: datetime | None = None,
 ) -> dict[str, Any]:
+    current_week = week_info_for_now(now_dt)
     ordered_week_keys = sorted(week_keys)
     week_stats: list[dict[str, Any]] = []
     all_reports: list[WeeklyReport] = []
@@ -374,20 +384,27 @@ def build_lab_month_summary(
     total_expected_submitted = 0
     total_submitted = 0
     total_missing = 0
+    num_due_weeks = 0
 
     for wk in ordered_week_keys:
+        wk_info = week_info_from_key(wk)
+        is_future = wk_info.week_start > current_week.week_start
         wk_expected = expected_by_week.get(wk, set())
         wk_reports = reports_by_week.get(wk, [])
         wk_submitted_ids = {r.user_id for r in wk_reports}
         wk_expected_submitted_count = len(wk_expected & wk_submitted_ids)
-        wk_missing = len(wk_expected - wk_submitted_ids)
         wk_counts = _count_statuses(wk_reports)
 
         all_reports.extend(wk_reports)
-        total_expected += len(wk_expected)
-        total_expected_submitted += wk_expected_submitted_count
         total_submitted += len(wk_reports)
-        total_missing += wk_missing
+        if is_future:
+            wk_missing = 0
+        else:
+            wk_missing = len(wk_expected - wk_submitted_ids)
+            total_expected += len(wk_expected)
+            total_expected_submitted += wk_expected_submitted_count
+            total_missing += wk_missing
+            num_due_weeks += 1
 
         week_stats.append(
             {
@@ -401,10 +418,9 @@ def build_lab_month_summary(
             }
         )
 
-    num_weeks = len(ordered_week_keys)
     agg_counts = _count_statuses(all_reports)
-    avg_expected = round(total_expected / num_weeks, 2) if num_weeks else 0.0
-    avg_submitted = round(total_expected_submitted / num_weeks, 2) if num_weeks else 0.0
+    avg_expected = round(total_expected / num_due_weeks, 2) if num_due_weeks else 0.0
+    avg_submitted = round(total_expected_submitted / num_due_weeks, 2) if num_due_weeks else 0.0
     avg_rate = (
         round(total_expected_submitted / total_expected, 4) if total_expected > 0 else 0.0
     )

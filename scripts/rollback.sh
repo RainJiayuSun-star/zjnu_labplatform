@@ -147,6 +147,7 @@ if [[ "${RESTORE_DB}" -eq 1 ]]; then
     cleanup_safety() { rm -f "${TMP_SAFETY}"; }
     trap cleanup_safety EXIT
 
+    umask 077
     echo "==> Saving pre-rollback safety dump: ${SAFETY_DUMP}"
     docker compose -f "${COMPOSE_FILE}" exec -T postgres sh -c 'pg_dump -U "${POSTGRES_USER:-labplatform}" -d "${POSTGRES_DB:-labplatform}"' | gzip > "${TMP_SAFETY}"
     gzip -t "${TMP_SAFETY}"

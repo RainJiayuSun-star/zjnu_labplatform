@@ -1097,3 +1097,33 @@ async def test_non_admin_members_cannot_edit_non_active_projects(
         for c in (admin_c, member_c):
             await c.aclose()
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_direction_4000_char_description_promotes_and_remains_editable(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+):
+    admin = await _seed_user(db_session, email="pi.long@zjnu.edu.cn", name="Dr. Sun", role=UserRole.ADMIN)
+    long_desc = "A" * 4000
+    long_thesis = "B" * 4000
+
+    assert (await _login(client, admin.email)).status_code == 200
+    created_dir = await client.post(
+        "/api/v1/admin/directions",
+        json={"title": "Long Direction", "description": long_desc, "visibility": "ADMINS"},
+    )
+    assert created_dir.status_code == 201, created_dir.text
+    dir_id = created_dir.json()["id"]
+
+    promoted = await client.post(f"/api/v1/admin/directions/{dir_id}/promote", json={})
+    assert promoted.status_code == 200, promoted.text
+    project = promoted.json()["project"]
+    assert len(project["thesis"]) == 4000
+
+    edited = await client.patch(
+        f"/api/v1/projects/{project['id']}",
+        json={"thesis": long_thesis},
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["thesis"] == long_thesis
