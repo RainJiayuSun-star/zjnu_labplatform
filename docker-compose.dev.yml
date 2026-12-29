@@ -1,0 +1,10 @@
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        printf "SELECT 'CREATE DATABASE %s' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '%s')\\\\gexec\\n" "${POSTGRES_TEST_DB:-labplatform_test}" "${POSTGRES_TEST_DB:-labplatform_test}" > /docker-entrypoint-initdb.d/01-create-test-db.sql
+        exec /usr/local/bin/docker-entrypoint.sh postgres
