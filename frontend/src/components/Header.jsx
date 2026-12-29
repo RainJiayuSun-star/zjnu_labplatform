@@ -1,0 +1,63 @@
+import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext.jsx';
+import AccountMenu from './AccountMenu.jsx';
+
+export default function Header({ navItems = [], children }) {
+  const { user, isAdmin, isAlumni } = useAuth();
+  const homePath = isAdmin ? '/admin/reports' : '/student/weeks';
+
+  return (
+    <div className="sticky top-0 z-30">
+      <header className="bg-[#f9f9fd]/95 backdrop-blur-md border-b border-[#c2c7d0]/40 px-5 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <Link
+          to={user ? homePath : '/login'}
+          className="serif-heading text-base sm:text-lg lg:text-[20px] font-bold text-[#194d79] tracking-tight leading-tight min-w-0 truncate"
+        >
+          ZJNU Neuroscience Laboratory for Teacher Education
+        </Link>
+
+        <div className="flex items-center gap-3 lg:gap-5 shrink-0">
+          {navItems.length > 0 && (
+            <nav className="flex items-center gap-1" aria-label="Primary navigation">
+              {navItems.map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={`px-3.5 py-1.5 text-[13px] rounded-full transition whitespace-nowrap ${
+                    item.active
+                      ? 'font-semibold bg-[#eef4f9] text-[#194d79]'
+                      : 'font-medium text-[#515f74] hover:text-[#194d79] hover:bg-[#f1f3f7]'
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
+          )}
+          {children}
+          {user && <AccountMenu />}
+        </div>
+      </header>
+
+      {isAlumni && (
+        <div
+          role="status"
+          className="bg-[#f1f3f7] border-b border-[#dce2ec] px-5 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#515f74]"
+        >
+          <div className="flex items-center gap-2">
+            <span className="px-2 py-0.5 rounded-full bg-white border border-[#d6dce6] font-semibold text-[#194d79]">
+              Alumni · Read-Only
+            </span>
+            <span>Your account is archived. You can browse past reports and download your history.</span>
+          </div>
+          <Link
+            to="/account"
+            className="font-medium text-[#194d79] hover:underline whitespace-nowrap"
+          >
+            Download my history →
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+}
