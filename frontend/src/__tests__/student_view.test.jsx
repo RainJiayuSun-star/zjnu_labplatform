@@ -1532,4 +1532,187 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
       screen.queryByText(/interest note updated and shared/i),
     ).not.toBeInTheDocument();
   });
+
+  it('fetches getReport only once on cold load even when getTimeline settles with is_read_only: false', async () => {
+    let resolveTimeline;
+    const timelinePromise = new Promise((resolve) => {
+      resolveTimeline = resolve;
+    });
+    const reportCalls = [];
+
+    setupDefaultMocks();
+    const baseFetch = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      const method = options.method || 'GET';
+      if (parsed.pathname === '/api/v1/me/timeline' && method === 'GET') {
+        await timelinePromise;
+      }
+      if (parsed.pathname === '/api/v1/me/reports/2026-W52' && method === 'GET') {
+        reportCalls.push(parsed.pathname);
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/weeks/2026-W52']);
+
+    expect(await screen.findByLabelText('Overall Progress')).toBeInTheDocument();
+    expect(reportCalls).toHaveLength(1);
+
+    resolveTimeline();
+    expect(await screen.findByText('December 2026')).toBeInTheDocument();
+    expect(reportCalls).toHaveLength(1);
+  });
+
+  it('clears stale Saved/In draft right-rail badges while switching to another loading week', async () => {
+    const user = userEvent.setup();
+    let resolveW51;
+    const w51Promise = new Promise((resolve) => {
+      resolveW51 = resolve;
+    });
+
+    setupDefaultMocks({
+      reports: {
+        '2026-W52': {
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_end: '2026-12-27',
+          bucket_year_month: '2026-12',
+          due_tag: null,
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: true,
+          is_within_window: true,
+          report: {
+            id: 'rep-52',
+            user_id: '11111111-1111-1111-1111-111111111111',
+            week_key: '2026-W52',
+            week_start: '2026-12-21',
+            week_end: '2026-12-27',
+            bucket_year_month: '2026-12',
+            overall_text: 'Saved W52 progress.',
+            share_with_teammates: false,
+            next_goal_text: null,
+            status: 'ON_TRACK',
+            blocker_text: null,
+            request_resolved: false,
+            request_resolved_at: null,
+            resolved_by_id: null,
+            resolved_by_name: null,
+            seen_by_admin: false,
+            seen_at: null,
+            seen_by_id: null,
+            seen_by_name: null,
+            edited_after_seen: false,
+            submitted_at: '2026-12-22T10:00:00Z',
+            updated_at: '2026-12-22T10:00:00Z',
+            project_updates: [
+              {
+                id: 'pu-52',
+                report_id: 'rep-52',
+                project_id: 'proj-own-1',
+                project_title: 'Teacher Empathy Hyperscanning',
+                stage_id: 'stage-2',
+                stage_label: '3. Experiments',
+                body_text: 'Collected two more dyads.',
+                created_at: '2026-12-22T10:00:00Z',
+                updated_at: '2026-12-22T10:00:00Z',
+              },
+            ],
+            feedback: [],
+          },
+        },
+      },
+    });
+    const baseFetch = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      if (parsed.pathname === '/api/v1/me/reports/2026-W51' && (options.method || 'GET') === 'GET') {
+        await w51Promise;
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/weeks/2026-W52']);
+
+    const rightRail = await screen.findByRole('complementary', { name: /projects and directions/i });
+    expect(
+      await within(rightRail).findByRole('button', { name: /✓ saved in w52/i }),
+    ).toBeInTheDocument();
+
+    // Switch to W51 while its report fetch is still pending
+    const timelineNav = screen.getByRole('navigation', { name: /timeline months and weeks/i });
+    await user.click(await within(timelineNav).findByRole('button', { name: /W51/i }));
+
+    expect(await screen.findByText('Loading Week 51...')).toBeInTheDocument();
+    expect(within(rightRail).queryByRole('button', { name: /saved in w51/i })).not.toBeInTheDocument();
+    expect(within(rightRail).queryByRole('button', { name: /saved in w52/i })).not.toBeInTheDocument();
+    expect(within(rightRail).queryByRole('button', { name: /^in draft$/i })).not.toBeInTheDocument();
+    expect(within(rightRail).getByRole('button', { name: /\+ Log in W51/i })).toBeInTheDocument();
+
+    resolveW51();
+    expect(await screen.findByLabelText('Overall Progress')).toBeInTheDocument();
+    expect(within(rightRail).getByRole('button', { name: /\+ Log in W51/i })).toBeInTheDocument();
+  });
+
+  it('recomputes AutoGrowTextarea height on ResizeObserver width change and window resize fallback', async () => {
+    const originalRO = globalThis.ResizeObserver;
+    const observers = [];
+
+    class MockResizeObserver {
+      constructor(cb) {
+        this.cb = cb;
+        this.targets = [];
+        observers.push(this);
+      }
+      observe(target) {
+        this.targets.push(target);
+      }
+      disconnect() {}
+    }
+
+    setupDefaultMocks();
+
+    try {
+      vi.stubGlobal('ResizeObserver', MockResizeObserver);
+      const { unmount } = renderApp(['/student/weeks/2026-W52']);
+
+      const textarea = await screen.findByLabelText('Overall Progress');
+      let mockScrollHeight = 72;
+      Object.defineProperty(textarea, 'scrollHeight', {
+        configurable: true,
+        get: () => mockScrollHeight,
+      });
+
+      const roInstance = await waitFor(() => {
+        const found = observers.find((obs) => obs.targets.includes(textarea));
+        expect(found).toBeTruthy();
+        return found;
+      });
+
+      mockScrollHeight = 144;
+      roInstance.cb([{ contentRect: { width: 320 } }]);
+      expect(textarea.style.height).toBe('144px');
+      unmount();
+
+      // Fallback to window resize listener when ResizeObserver is unavailable
+      vi.stubGlobal('ResizeObserver', undefined);
+      renderApp(['/student/weeks/2026-W52']);
+
+      const fallbackTextarea = await screen.findByLabelText('Overall Progress');
+      let fallbackHeight = 80;
+      Object.defineProperty(fallbackTextarea, 'scrollHeight', {
+        configurable: true,
+        get: () => fallbackHeight,
+      });
+
+      fallbackHeight = 180;
+      await waitFor(() => {
+        window.dispatchEvent(new Event('resize'));
+        expect(fallbackTextarea.style.height).toBe('180px');
+      });
+    } finally {
+      vi.stubGlobal('ResizeObserver', originalRO);
+    }
+  });
 });

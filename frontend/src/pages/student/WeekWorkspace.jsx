@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { meApi } from '../../api/me.js';
 import { UserAvatar } from '../../components/AccountMenu.jsx';
@@ -39,14 +39,41 @@ const AutoGrowTextarea = forwardRef(function AutoGrowTextarea(
 ) {
   const innerRef = useRef(null);
 
-  useEffect(() => {
+  const adjustHeight = useCallback(() => {
     const el = innerRef.current;
     if (!el) return;
     el.style.height = 'auto';
     if (el.scrollHeight > 0) {
       el.style.height = `${el.scrollHeight}px`;
     }
-  }, [value]);
+  }, []);
+
+  useEffect(() => {
+    adjustHeight();
+  }, [value, adjustHeight]);
+
+  useEffect(() => {
+    const el = innerRef.current;
+    if (!el) return undefined;
+
+    if (typeof ResizeObserver !== 'undefined') {
+      let lastWidth = el.getBoundingClientRect().width;
+      const observer = new ResizeObserver((entries) => {
+        const entry = entries?.[0];
+        if (entry && entry.contentRect) {
+          const nextWidth = entry.contentRect.width;
+          if (nextWidth === lastWidth) return;
+          lastWidth = nextWidth;
+        }
+        adjustHeight();
+      });
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener('resize', adjustHeight);
+    return () => window.removeEventListener('resize', adjustHeight);
+  }, [adjustHeight]);
 
   function setRefs(node) {
     innerRef.current = node;
@@ -199,8 +226,9 @@ export default function WeekWorkspace() {
     [],
   );
 
+  const timelineReadOnly = Boolean(timeline?.is_read_only);
   const readOnly = Boolean(
-    isAlumni || timeline?.is_read_only || (weekDetail && !weekDetail.can_edit),
+    isAlumni || timelineReadOnly || (weekDetail && !weekDetail.can_edit),
   );
 
   // Fetch week detail and hydrate account-scoped draft if present
@@ -223,7 +251,7 @@ export default function WeekWorkspace() {
         const baseline = snapshotFromReport(detail?.report || null);
         const rep = detail?.report || null;
         const targetReadOnly = Boolean(
-          isAlumni || timeline?.is_read_only || (detail && !detail.can_edit),
+          isAlumni || timelineReadOnly || (detail && !detail.can_edit),
         );
 
         let initial = baseline;
@@ -281,7 +309,7 @@ export default function WeekWorkspace() {
     return () => {
       active = false;
     };
-  }, [resolvedWeekKey, userId, isAlumni, timeline?.is_read_only, ensureProjectDetail]);
+  }, [resolvedWeekKey, userId, isAlumni, timelineReadOnly, ensureProjectDetail]);
 
   const baselineSnapshot = useMemo(
     () => (hydratedWeekKey === resolvedWeekKey ? snapshotFromReport(weekDetail?.report || null) : null),
@@ -333,6 +361,11 @@ export default function WeekWorkspace() {
 
   // Sync truthful draft vs saved project states to StudentRightRail
   useEffect(() => {
+    if (hydratedWeekKey !== resolvedWeekKey) {
+      setCurrentWeekProjectStates({ draftIds: new Set(), savedIds: new Set() });
+      return;
+    }
+
     const persistedMap = new Map(
       (weekDetail?.report?.project_updates || []).map((pu) => [pu.project_id, pu]),
     );
@@ -353,7 +386,13 @@ export default function WeekWorkspace() {
     });
 
     setCurrentWeekProjectStates({ draftIds, savedIds });
-  }, [projectBlocks, weekDetail?.report?.project_updates, setCurrentWeekProjectStates]);
+  }, [
+    hydratedWeekKey,
+    resolvedWeekKey,
+    projectBlocks,
+    weekDetail?.report?.project_updates,
+    setCurrentWeekProjectStates,
+  ]);
 
   useEffect(
     () => () => setCurrentWeekProjectStates({ draftIds: new Set(), savedIds: new Set() }),
@@ -406,7 +445,7 @@ export default function WeekWorkspace() {
     if (pendingProjectBlock.weekKey !== resolvedWeekKey) return;
 
     const targetReadOnly = Boolean(
-      isAlumni || timeline?.is_read_only || !weekDetail.can_edit,
+      isAlumni || timelineReadOnly || !weekDetail.can_edit,
     );
     if (targetReadOnly) {
       clearPendingProjectBlock();
@@ -423,7 +462,7 @@ export default function WeekWorkspace() {
     hydratedWeekKey,
     weekDetail,
     isAlumni,
-    timeline?.is_read_only,
+    timelineReadOnly,
     clearPendingProjectBlock,
   ]);
 
