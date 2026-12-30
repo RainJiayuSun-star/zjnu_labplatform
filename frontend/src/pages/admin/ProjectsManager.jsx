@@ -739,10 +739,10 @@ function DirectionDetailPane({
                   aria-checked={checked}
                   disabled={busy}
                   onClick={() => handleVisibility(opt.value)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[13px] transition cursor-pointer disabled:opacity-60 ${
+                  className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-60 ${
                     checked
-                      ? 'bg-[#e6f0f9] text-[#194d79] font-semibold'
-                      : 'bg-[#f3f5f8] text-[#1c2430] font-medium hover:bg-[#e8edf4]'
+                      ? 'bg-[#e6f0f9] text-[#194d79]'
+                      : 'bg-[#f3f5f8] text-[#1c2430] hover:bg-[#e8edf4]'
                   }`}
                 >
                   <VisibilityIcon value={opt.value} />

@@ -811,7 +811,7 @@ export default function WeekWorkspace() {
                       clearFieldError('blocker');
                     }
                   }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-medium transition-colors cursor-pointer ${
                     isSelected
                       ? opt.activeClass
                       : 'bg-white text-[#515f74] border-[#e2e6ee] hover:border-[#b5c2d4]'
@@ -906,10 +906,10 @@ export default function WeekWorkspace() {
                               setSavedNotice(false);
                             }
                           }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79] focus-visible:ring-offset-1 ${
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79] focus-visible:ring-offset-1 ${
                             checked
-                              ? 'bg-[#e6f0f9] text-[#194d79] font-semibold'
-                              : 'bg-[#f3f5f8] text-[#1c2430] font-medium hover:bg-[#e8edf4]'
+                              ? 'bg-[#e6f0f9] text-[#194d79]'
+                              : 'bg-[#f3f5f8] text-[#1c2430] hover:bg-[#e8edf4]'
                           }`}
                         >
                           <AudienceIcon shared={opt.shared} />
