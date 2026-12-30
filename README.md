@@ -45,7 +45,9 @@ This platform stays concise and purpose-built: easy for students to update and i
 - **Deployment:** Docker Compose (`app` + `postgres` for local Ubuntu staging; `caddy` + `app` + `postgres` for self-contained Linux VPS production with automatic HTTPS, prebuilt image deploys over SSH or Aliyun ACR Hangzhou, and portable to a Synology NAS later)
 
 ## Documentation & Prototypes
+- **Architecture Overview:** [docs/architecture.md](docs/architecture.md)
 - **Design Specification:** [docs/superpowers/specs/2026-12-29-labplatform-design.md](docs/superpowers/specs/2026-12-29-labplatform-design.md)
+- **Implementation Plan:** [docs/superpowers/plans/2026-12-29-labplatform-implementation.md](docs/superpowers/plans/2026-12-29-labplatform-implementation.md)
 - **Interactive Prototypes:**
     - Student View: [prototype/student-view.html](prototype/student-view.html)
     - Administrator View: [prototype/admin-view.html](prototype/admin-view.html)
