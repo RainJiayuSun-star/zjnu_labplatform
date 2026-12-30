@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 
 import App from '../App.jsx';
 import { AuthProvider } from '../context/AuthContext.jsx';
@@ -94,16 +94,7 @@ function makeWeekOverview(overrides = {}) {
         resolved_need_pi: 0,
         missing: 1,
       },
-      attention_items: [
-        {
-          user_id: 'stu-zhao',
-          user_name: 'Zhao Lei',
-          report_id: 'rep-zhao',
-          status: 'NEED_PI',
-          request_resolved: false,
-          summary_text: 'Need approval to extend EEG recruitment into January.',
-        },
-      ],
+      attention_items: [],
       project_activity: [
         {
           project_id: 'proj-1',
@@ -594,15 +585,15 @@ describe('Admin View', () => {
     const zhaoRow = document.getElementById('member-row-stu-zhao');
     expect(within(zhaoRow).getByText('Edited')).toBeInTheDocument();
 
-    // Clicking an attention item expands and scrolls to that student's row
-    await user.click(within(summaryCard).getByRole('button', { name: 'Zhao Lei' }));
+    // Clicking a request item in Needs Your Input expands and scrolls to that student's row
+    const needsCard = screen.getByRole('heading', { name: 'Needs Your Input' }).closest('section');
+    expect(within(needsCard).getByText('1 open')).toBeInTheDocument();
+
+    await user.click(within(needsCard).getByRole('button', { name: 'Zhao Lei' }));
     await waitFor(() => expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalled());
     expect(within(zhaoRow).getByText("Next Week's Goal")).toBeInTheDocument();
 
     // Clicking Seen updates ✓ Seen WITHOUT removing item from Needs Your Input
-    const needsCard = screen.getByRole('heading', { name: 'Needs Your Input' }).closest('section');
-    expect(within(needsCard).getByText('1 open')).toBeInTheDocument();
-
     await user.click(within(zhaoRow).getAllByRole('button', { name: /^Seen$/i })[0]);
     await waitFor(() => expect(seenCalls).toEqual([{ seen: true }]));
     await waitFor(() => expect(within(zhaoRow).getAllByRole('button', { name: /✓ Seen/i }).length).toBeGreaterThan(0));
@@ -715,7 +706,7 @@ describe('Admin View', () => {
 
     // Remind button for missing member
     const liRow = document.getElementById('member-row-stu-li');
-    await user.click(within(liRow).getByRole('button', { name: 'Remind' }));
+    await user.click(within(liRow).getByRole('button', { name: 'Remind (in-app)' }));
     await waitFor(() => expect(remindCalls).toEqual([{ user_id: 'stu-li' }]));
 
     // Click W49 4-week dot navigates to W49 with expand=stu-zhao
@@ -1470,5 +1461,482 @@ describe('Admin View', () => {
     expect(await screen.findByRole('heading', { name: 'Week 40' })).toBeInTheDocument();
     expect(yearSelect).toHaveValue('2025');
     expect(screen.queryByRole('heading', { name: 'Week 52' })).not.toBeInTheDocument();
+  });
+
+  it('deduplicates Lab Summary titles and NEED_PI items, shows quiet earlier-week request link, and shows single Seen control plus edited-since-seen note (R09, R14)', async () => {
+    const overviewW51 = makeWeekOverview({
+      lab_summary: {
+        week_key: '2026-W51',
+        coverage_text: 'Based on 2 of 3 submitted reports',
+        counts: {
+          expected: 3,
+          submitted: 2,
+          on_track: 0,
+          slow: 1,
+          need_pi: 1,
+          open_need_pi: 0,
+          resolved_need_pi: 1,
+          missing: 1,
+        },
+        attention_items: [
+          {
+            user_id: 'stu-zhao',
+            user_name: 'Zhao Lei',
+            report_id: 'rep-zhao',
+            status: 'NEED_PI',
+            request_resolved: false,
+            summary_text: 'Need PI: Need approval to extend EEG recruitment.',
+          },
+          {
+            user_id: 'stu-lin',
+            user_name: 'Lin Wei',
+            report_id: 'rep-lin',
+            status: 'SLOW',
+            request_resolved: false,
+            summary_text: 'Slow: Waiting on calibration rig parts.',
+          },
+        ],
+        project_activity: [
+          {
+            project_id: 'proj-1',
+            project_title: 'Teacher Empathy Hyperscanning',
+            contributors: ['Lin Wei'],
+            contributor_ids: ['stu-lin'],
+            stage_labels: ['3. Experiments'],
+            update_count: 1,
+            summary_text: 'Teacher Empathy Hyperscanning (Lin Wei): 1 update logged — 3. Experiments',
+          },
+        ],
+      },
+      earlier_open_requests: [
+        {
+          week_key: '2026-W50',
+          week_start: '2026-12-07',
+          week_end: '2026-12-13',
+          open_count: 1,
+          member_names: ['Zhao Lei'],
+        },
+      ],
+      member_updates: [
+        {
+          ...makeWeekOverview().member_updates[0],
+          report: {
+            ...makeWeekOverview().member_updates[0].report,
+            seen_by_admin: true,
+            seen_by_name: 'Dr. Sun',
+            edited_after_seen: true,
+          },
+        },
+        {
+          ...makeWeekOverview().member_updates[1],
+          report: {
+            ...makeWeekOverview().member_updates[1].report,
+            status: 'SLOW',
+          },
+        },
+        makeWeekOverview().member_updates[2],
+      ],
+    });
+    const overviewW50 = makeWeekOverview({
+      week_key: '2026-W50',
+      week_start: '2026-12-07',
+      week_end: '2026-12-13',
+      bucket_year_month: '2026-12',
+      earlier_open_requests: [],
+    });
+
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') return jsonResponse(overviewW51);
+      if (url.pathname === '/api/v1/admin/weeks/2026-W50') return jsonResponse(overviewW50);
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    function LocationSpy() {
+      const loc = useLocation();
+      return <span data-testid="location-search">{loc.search}</span>;
+    }
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/admin/reports/2026-W51?expand=stu-zhao']}>
+        <AuthProvider>
+          <LocationSpy />
+          <App />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    const summaryCard = (await screen.findByRole('heading', { name: 'Lab Summary' })).closest('section');
+    await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent(/^$/));
+
+    // Project title appears exactly once (no "Title Title")
+    const activityText = within(summaryCard).getByText(/1 update logged/).closest('li').textContent;
+    expect(activityText.match(/Teacher Empathy Hyperscanning/g)).toHaveLength(1);
+
+    // No duplicate "Slow: " or "Need PI: " prefix and NEED_PI not repeated inside Lab Summary Needs Attention
+    expect(within(summaryCard).queryByText(/Need PI:/i)).not.toBeInTheDocument();
+    expect(within(summaryCard).queryByRole('button', { name: 'Zhao Lei' })).not.toBeInTheDocument();
+    expect(within(summaryCard).queryByText(/Slow:/i)).not.toBeInTheDocument();
+    expect(within(summaryCard).getByText('Waiting on calibration rig parts.')).toBeInTheDocument();
+
+    // Need PI KPI count is muted when open_need_pi === 0
+    const needPiTile = within(summaryCard).getByText('Need PI').closest('div').parentElement;
+    expect(within(needPiTile).getByText('1')).toHaveClass('text-[#515f74]');
+
+    // Single Seen toggle per row (no duplicate Mark Seen inside expanded drawer) and edited-since-seen note
+    const zhaoRow = document.getElementById('member-row-stu-zhao');
+    expect(zhaoRow).toHaveClass('scroll-mt-20');
+    expect(within(zhaoRow).getByText(/Edited since seen by Dr\. Sun/i)).toBeInTheDocument();
+    expect(within(zhaoRow).getAllByRole('button', { name: /^(?:✓\s*)?Seen$/i })).toHaveLength(1);
+    expect(within(zhaoRow).queryByRole('button', { name: /Mark Seen/i })).not.toBeInTheDocument();
+
+    // Active week dot is highlighted in the 4-week strip
+    expect(within(zhaoRow).getByRole('button', { name: /Zhao Lei W51:/i })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+
+    // Quiet earlier-week unresolved request link navigates to /admin/reports/2026-W50
+    expect(screen.getByText(/1 unresolved request from earlier weeks:/i)).toBeInTheDocument();
+    const earlierLink = screen.getByRole('link', { name: /W50\s*→/ });
+    expect(earlierLink).toHaveAttribute('href', '/admin/reports/2026-W50');
+    await user.click(earlierLink);
+    expect(await screen.findByRole('heading', { name: 'Week 50' })).toBeInTheDocument();
+  });
+
+  it('shows calm empty state on Draft / 0-submission weeks, disables empty replies with inline error, protects unsaved reply drafts, and uses honest in-app reminder copy (R14)', async () => {
+    const draftTimeline = makeTimeline({
+      current_week_key: '2026-W51',
+      months: [
+        {
+          year_month: '2026-12',
+          label: 'December 2026',
+          weeks: [
+            {
+              week_key: '2026-W52',
+              week_start: '2026-12-21',
+              week_end: '2026-12-27',
+              bucket_year_month: '2026-12',
+              expected_count: 3,
+              submitted_count: 0,
+              open_need_pi_count: 0,
+              due_tag: 'Draft',
+            },
+            {
+              week_key: '2026-W51',
+              week_start: '2026-12-14',
+              week_end: '2026-12-20',
+              bucket_year_month: '2026-12',
+              expected_count: 3,
+              submitted_count: 1,
+              open_need_pi_count: 1,
+              due_tag: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    const draftOverview = makeWeekOverview({
+      week_key: '2026-W52',
+      week_start: '2026-12-21',
+      week_end: '2026-12-27',
+      lab_summary: {
+        week_key: '2026-W52',
+        coverage_text: 'Based on 0 of 3 submitted reports',
+        counts: {
+          expected: 3,
+          submitted: 0,
+          on_track: 0,
+          slow: 0,
+          need_pi: 0,
+          open_need_pi: 0,
+          resolved_need_pi: 0,
+          missing: 3,
+        },
+        attention_items: [],
+        project_activity: [],
+      },
+      earlier_open_requests: [],
+      needs_your_input: [],
+      member_updates: [
+        {
+          ...makeWeekOverview().member_updates[2],
+          user_id: 'stu-li',
+          user_name: 'Li Tao',
+          has_reminder: false,
+        },
+      ],
+    });
+
+    const activeOverview = makeWeekOverview({
+      earlier_open_requests: [],
+      member_updates: [
+        makeWeekOverview().member_updates[0],
+        {
+          ...makeWeekOverview().member_updates[2],
+          user_id: 'stu-li',
+          user_name: 'Li Tao',
+          has_reminder: true,
+          reminded_at: '2026-12-18T08:00:00Z',
+        },
+        {
+          ...makeWeekOverview().member_updates[2],
+          user_id: 'stu-chen',
+          user_name: 'Chen Yu',
+          email: 'chen.yu@zjnu.edu.cn',
+          has_reminder: false,
+          reminded_at: null,
+        },
+      ],
+    });
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init.method || 'GET').toUpperCase();
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(draftTimeline);
+      if (url.pathname === '/api/v1/admin/weeks/2026-W52') return jsonResponse(draftOverview);
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') return jsonResponse(activeOverview);
+      if (url.pathname === '/api/v1/admin/reports/rep-zhao/feedback' && method === 'POST') {
+        return jsonResponse({ detail: 'Reply rejected by server' }, { status: 500 });
+      }
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51/remind' && method === 'POST') {
+        return jsonResponse({
+          week_key: '2026-W51',
+          reminded_user_ids: ['stu-chen'],
+          already_reminded_user_ids: ['stu-li'],
+          skipped_submitted_user_ids: [],
+          count_created: 1,
+        });
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/reports/2026-W52']);
+
+    // Draft / 0-submission week hides 4 zero KPI boxes and Remind buttons
+    const summaryCard = (await screen.findByRole('heading', { name: 'Lab Summary' })).closest('section');
+    expect(within(summaryCard).queryByText('On Track')).not.toBeInTheDocument();
+    expect(within(summaryCard).queryByText('Slow')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Remind/i })).not.toBeInTheDocument();
+
+    // Navigate to active W51 week
+    await user.click(await screen.findByRole('button', { name: /W51/i }));
+    await screen.findByRole('heading', { name: 'Week 51' });
+
+    // Honest in-app reminder copy, disabled already-reminded row, Remind All counts only un-reminded members
+    expect(screen.getByText(/no email or WeChat/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remind All (1)' })).toBeInTheDocument();
+    const liRow = document.getElementById('member-row-stu-li');
+    expect(within(liRow).getByRole('button', { name: /In-app reminder sent/i })).toBeDisabled();
+    const chenRow = document.getElementById('member-row-stu-chen');
+    expect(within(chenRow).getByRole('button', { name: 'Remind (in-app)' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Remind All (1)' }));
+    expect(await screen.findByText('All missing reminded')).toBeInTheDocument();
+    expect(within(chenRow).getByRole('button', { name: /In-app reminder sent/i })).toBeDisabled();
+
+    // Expand Zhao Lei: Send Reply / Reply & Resolve disabled when draft is empty; inline error renders below textarea
+    const zhaoRow = document.getElementById('member-row-stu-zhao');
+    await user.click(within(zhaoRow).getByRole('button', { name: /Zhao Lei/i }));
+    expect(within(zhaoRow).getByRole('button', { name: 'Send Reply' })).toBeDisabled();
+    expect(within(zhaoRow).getByRole('button', { name: 'Reply & Resolve' })).toBeDisabled();
+
+    const replyBox = within(zhaoRow).getByPlaceholderText(/Write a short note to Zhao Lei/i);
+    await user.type(replyBox, 'Draft note to Zhao');
+
+    // beforeunload warns while reply draft is non-empty
+    const unloadEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unloadEvent);
+    expect(unloadEvent.defaultPrevented).toBe(true);
+
+    await user.click(within(zhaoRow).getByRole('button', { name: 'Send Reply' }));
+    expect(await within(zhaoRow).findByRole('alert')).toHaveTextContent(/Reply rejected by server/i);
+  });
+
+  it('refines Analytics with dash for zero expected, Not expected legend, non-color markers, clickable week headers, and clear 4-week project units (R13, R17)', async () => {
+    let emptyMode = false;
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/analytics') {
+        if (emptyMode) {
+          return jsonResponse({
+            weeks_window: 8,
+            avg_submitted: 0,
+            avg_expected: 0,
+            avg_submission_rate: 0,
+            weeks: [],
+            matrix: [],
+            active_projects: [],
+          });
+        }
+        return jsonResponse({
+          weeks_window: 8,
+          avg_submitted: 1.5,
+          avg_expected: 2.0,
+          avg_submission_rate: 75,
+          weeks: [
+            { week_key: '2026-W50', week_start: '2026-12-07', week_end: '2026-12-13', expected_count: 1, submitted_count: 1 },
+            { week_key: '2026-W51', week_start: '2026-12-14', week_end: '2026-12-20', expected_count: 1, submitted_count: 1 },
+          ],
+          matrix: [
+            {
+              user_id: 'stu-zhao',
+              user_name: 'Zhao Lei',
+              avatar_url: null,
+              is_active: true,
+              degree_track: 'PhD',
+              cohort_year: 2029,
+              cells: [
+                { week_key: '2026-W50', expected: true, submitted: true, status: 'ON_TRACK', request_resolved: false, report_id: 'r0' },
+                { week_key: '2026-W51', expected: true, submitted: true, status: 'SLOW', request_resolved: false, report_id: 'r1' },
+              ],
+            },
+            {
+              user_id: 'stu-new',
+              user_name: 'Song Mei',
+              avatar_url: null,
+              is_active: true,
+              degree_track: 'Master',
+              cohort_year: 2029,
+              cells: [
+                { week_key: '2026-W50', expected: false, submitted: false, status: null, request_resolved: false, report_id: null },
+                { week_key: '2026-W51', expected: false, submitted: false, status: null, request_resolved: false, report_id: null },
+              ],
+            },
+          ],
+          active_projects: [
+            {
+              project_id: 'proj-1',
+              title: 'Teacher Empathy Hyperscanning',
+              lead_names: 'Lin Wei',
+              active_stage_label: '3. Experiments',
+              progress_value: 65,
+              direct_update_count_4w: 2,
+              latest_contributor: 'Chen Yu',
+              latest_week_key: '2026-W51',
+              member_count: 2,
+            },
+          ],
+        });
+      }
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    const { unmount } = renderApp(['/admin/analytics']);
+    expect(await screen.findByRole('heading', { name: 'Analytics' })).toBeInTheDocument();
+
+    // Capped at max-w-5xl with sticky Member header
+    const memberHeader = await screen.findByRole('columnheader', { name: 'Member' });
+    expect(memberHeader).toHaveClass('sticky', 'left-0');
+    expect(screen.getByRole('heading', { name: 'Analytics' }).closest('.max-w-5xl')).not.toBeNull();
+
+    // Zero expected renders "—" (never "0 / 2" or "0 / 8")
+    const songRow = screen.getByText('Song Mei').closest('tr');
+    const songCells = within(songRow).getAllByRole('cell');
+    expect(songCells[songCells.length - 1]).toHaveTextContent('—');
+    expect(songRow.textContent).not.toMatch(/0\s*\/\s*\d+/);
+
+    // Legend includes Not expected and status markers use inline SVGs
+    expect(screen.getByText('Not expected')).toBeInTheDocument();
+    const zhaoSlowBtn = screen.getByRole('button', { name: /Zhao Lei · W51: Slow/i });
+    expect(zhaoSlowBtn.querySelector('svg')).not.toBeNull();
+
+    // Clickable week headers link to /admin/reports/:wk with date tooltip
+    const w51HeaderLink = screen.getByRole('link', { name: 'W51' });
+    expect(w51HeaderLink).toHaveAttribute('href', '/admin/reports/2026-W51');
+    expect(w51HeaderLink.getAttribute('title')).toMatch(/Dec 14/i);
+
+    // Active Projects shows "Last 4 weeks" label and "2 updates · W51" unit
+    const projectsCard = screen.getByText('Active Projects').closest('section');
+    expect(within(projectsCard).getByText('Last 4 weeks')).toBeInTheDocument();
+    expect(within(projectsCard).getByText('2 updates · W51')).toBeInTheDocument();
+    expect(within(projectsCard).queryByText(/Updated W51 \(2\)/)).not.toBeInTheDocument();
+
+    unmount();
+    emptyMode = true;
+    renderApp(['/admin/analytics']);
+    expect(await screen.findByRole('link', { name: /Manage members in Lab Settings/i })).toHaveAttribute(
+      'href',
+      '/admin/settings',
+    );
+    expect(screen.getByRole('link', { name: /Open Projects/i })).toHaveAttribute(
+      'href',
+      '/admin/projects',
+    );
+  });
+
+  it('renders chronological Overall Progress in Admin MonthlyRollupView without duplicate week-links row above Weekly Breakdown (R12)', async () => {
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/months/2026-12') {
+        return jsonResponse({
+          year_month: '2026-12',
+          label: 'December 2026',
+          week_keys: ['2026-W50', '2026-W51'],
+          average_submission_rate: 1.0,
+          average_submitted: 2.0,
+          average_expected: 2.0,
+          counts: { expected: 4, submitted: 4, on_track: 4, slow: 0, need_pi: 0, open_need_pi: 0, resolved_need_pi: 0, missing: 0 },
+          weeks: [
+            { week_key: '2026-W50', expected_count: 2, submitted_count: 2, on_track: 2, slow: 0, need_pi: 0, missing: 0 },
+            { week_key: '2026-W51', expected_count: 2, submitted_count: 2, on_track: 2, slow: 0, need_pi: 0, missing: 0 },
+          ],
+          overall_updates: [
+            {
+              report_id: 'rep-w51',
+              week_key: '2026-W51',
+              week_start: '2026-12-14',
+              week_end: '2026-12-20',
+              user_id: 'stu-lin',
+              user_name: 'Lin Wei',
+              status: 'ON_TRACK',
+              request_resolved: false,
+              overall_text: 'Ran group-level FDR correction.',
+            },
+            {
+              report_id: 'rep-w50',
+              week_key: '2026-W50',
+              week_start: '2026-12-07',
+              week_end: '2026-12-13',
+              user_id: 'stu-zhao',
+              user_name: 'Zhao Lei',
+              status: 'ON_TRACK',
+              request_resolved: false,
+              overall_text: 'Prepared EEG recruitment scripts.',
+            },
+          ],
+          project_updates: [],
+        });
+      }
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/admin/months/2026-12']);
+    expect(await screen.findByRole('heading', { name: 'December 2026' })).toBeInTheDocument();
+
+    // Duplicate week-links row removed from Monthly Summary card
+    const summaryCard = screen.getByRole('heading', { name: 'Monthly Summary' }).closest('section');
+    expect(within(summaryCard).queryByRole('link', { name: 'W50' })).not.toBeInTheDocument();
+    expect(within(summaryCard).queryByRole('link', { name: 'W51' })).not.toBeInTheDocument();
+
+    // Chronological Overall Progress section renders W50 before W51
+    const overallSection = screen.getByRole('heading', { name: 'Overall Progress' }).closest('section');
+    const items = within(overallSection).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('Prepared EEG recruitment scripts.');
+    expect(items[1]).toHaveTextContent('Ran group-level FDR correction.');
+
+    // Honest section heading (no "Key Milestones &")
+    expect(screen.queryByRole('heading', { name: /Key Milestones/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Project Updates' })).toBeInTheDocument();
   });
 });
