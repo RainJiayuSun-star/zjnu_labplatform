@@ -9,7 +9,7 @@ export default function NewProjectForm() {
   const { backLink, timeline, refreshProjects, cacheProjectDetail } = useOutletContext();
 
   const [title, setTitle] = useState('');
-  const [initialStage, setInitialStage] = useState('Literature Review');
+  const [initialStage, setInitialStage] = useState('');
   const [thesis, setThesis] = useState('');
   const [proposalNote, setProposalNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -37,25 +37,27 @@ export default function NewProjectForm() {
       return;
     }
 
-    const stageName = initialStage.trim() || 'Design & Proposal';
+    const stageName = initialStage.trim();
     const yearLabel = timeline?.year ? String(timeline.year) : '';
 
     setSubmitting(true);
     setError('');
     try {
-      const created = await projectsApi.create({
+      const payload = {
         title: trimmedTitle,
         thesis: thesis.trim(),
         proposal_note: proposalNote.trim(),
-        progress_value: 15,
-        stages: [
+      };
+      if (stageName) {
+        payload.stages = [
           {
             name: stageName,
             timeframe_label: yearLabel,
             status: 'ACTIVE',
           },
-        ],
-      });
+        ];
+      }
+      const created = await projectsApi.create(payload);
       cacheProjectDetail(created);
       await refreshProjects();
       navigate(`/student/projects/${created.id}`);
@@ -109,7 +111,7 @@ export default function NewProjectForm() {
             type="text"
             value={initialStage}
             onChange={(e) => setInitialStage(e.target.value)}
-            placeholder="e.g., Literature Review, Data Collection"
+            placeholder="e.g., Literature Review"
             className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
           />
         </div>

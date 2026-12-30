@@ -6,7 +6,8 @@ import { useAuth } from '../../context/AuthContext.jsx';
 export default function OpenDirectionDetail() {
   const { id } = useParams();
   const { isAlumni } = useAuth();
-  const { backLink, directions, usersById, refreshDirections } = useOutletContext();
+  const { backLink, directions, usersById, directoryLoading, refreshDirections } =
+    useOutletContext();
 
   const [direction, setDirection] = useState(() => directions.find((d) => d.id === id) || null);
   const [loading, setLoading] = useState(() => !directions.some((d) => d.id === id));
@@ -88,7 +89,19 @@ export default function OpenDirectionDetail() {
     );
   }
 
-  const proposerName = usersById?.get(direction.proposed_by)?.name || 'Lab Admin';
+  const resolvedProposer = usersById?.get(direction.proposed_by)?.name || '';
+  const proposerLabel = resolvedProposer || (directoryLoading ? '' : 'Lab Admin');
+  const statusMessage = direction.my_interest
+    ? notice === 'updated'
+      ? proposerLabel
+        ? `✓ Interest note updated and shared with ${proposerLabel}.`
+        : '✓ Interest note updated.'
+      : proposerLabel
+        ? `✓ Your interest has been shared with ${proposerLabel}.`
+        : '✓ Your interest has been shared.'
+    : notice === 'withdrawn'
+      ? 'Interest withdrawn.'
+      : '';
 
   async function handleExpressOrUpdate(e) {
     e.preventDefault();
@@ -97,13 +110,14 @@ export default function OpenDirectionDetail() {
     setNotice('');
     try {
       const cleaned = note.trim() || null;
+      const wasInterested = Boolean(direction.my_interest);
       await directionsApi.expressInterest(direction.id, cleaned);
       setDirection((prev) => ({
         ...prev,
         my_interest: true,
         my_interest_note: cleaned,
       }));
-      setNotice(direction.my_interest ? 'Interest note updated.' : '');
+      setNotice(wasInterested ? 'updated' : '');
       await refreshDirections();
     } catch (err) {
       setError(err?.message || 'Unable to save interest.');
@@ -124,7 +138,7 @@ export default function OpenDirectionDetail() {
         my_interest_note: null,
       }));
       setNote('');
-      setNotice('Interest withdrawn.');
+      setNotice('withdrawn');
       await refreshDirections();
     } catch (err) {
       setError(err?.message || 'Unable to withdraw interest.');
@@ -134,7 +148,7 @@ export default function OpenDirectionDetail() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 max-w-3xl w-full">
       <div>
         <Link to={backLink.to} className="text-xs font-medium text-[#376593] hover:text-[#194d79]">
           ← Back to {backLink.label}
@@ -153,10 +167,12 @@ export default function OpenDirectionDetail() {
           {direction.description || 'No description provided yet.'}
         </p>
         <div className="pt-3 border-t border-[#eef0f5] flex flex-wrap gap-x-6 gap-y-1.5 text-xs text-[#515f74]">
-          <div>
-            <span className="font-medium text-[#1c2430]">Proposed by:</span>{' '}
-            <span>{proposerName}</span>
-          </div>
+          {proposerLabel && (
+            <div>
+              <span className="font-medium text-[#1c2430]">Proposed by:</span>{' '}
+              <span>{proposerLabel}</span>
+            </div>
+          )}
           {direction.methods && (
             <div>
               <span className="font-medium text-[#1c2430]">Methods:</span>{' '}
@@ -172,21 +188,23 @@ export default function OpenDirectionDetail() {
         </h3>
 
         {error && <p className="text-[#b42318]">{error}</p>}
-        {notice && <p className="text-[#1f6b3b] font-medium">{notice}</p>}
-
-        {direction.my_interest && (
-          <p className="text-sm text-[#1f6b3b] font-medium">
-            ✓ Your interest has been shared with {proposerName}.
-          </p>
-        )}
+        {statusMessage && <p className="text-sm text-[#1f6b3b] font-medium">{statusMessage}</p>}
 
         <form onSubmit={handleExpressOrUpdate} className="space-y-3">
           <textarea
             rows={2}
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => {
+              setNote(e.target.value);
+              setNotice('');
+              setError('');
+            }}
             aria-label="Interest note"
-            placeholder={`Optional note to ${proposerName} (e.g., how you'd like to contribute)...`}
+            placeholder={
+              proposerLabel
+                ? `Optional note to ${proposerLabel} (e.g., how you'd like to contribute)...`
+                : "Optional note (e.g., how you'd like to contribute)..."
+            }
             className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] resize-none"
           />
           <div className="flex flex-wrap items-center justify-end gap-2">

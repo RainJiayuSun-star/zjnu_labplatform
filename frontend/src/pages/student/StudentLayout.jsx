@@ -18,7 +18,7 @@ function getJoinedYear(joinedAt) {
 }
 
 function renderStudentWeekMeta(week) {
-  if (!week.submitted && week.has_reminder) {
+  if (!week.submitted && week.expected !== false && week.has_reminder) {
     return (
       <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-medium bg-[#fef6e7] text-[#9a5b08] border border-[#f5d7a3] leading-none whitespace-nowrap">
         Reminder
@@ -26,6 +26,9 @@ function renderStudentWeekMeta(week) {
     );
   }
   if (week.submitted) {
+    if (week.status === 'NEED_PI' && !week.request_resolved) {
+      return <StatusPill status="NEED_PI" resolved={false} />;
+    }
     if (week.seen_by_admin && week.edited_after_seen) {
       return <StatusPill status="EDITED" />;
     }
@@ -39,6 +42,9 @@ function renderStudentWeekMeta(week) {
       return <StatusPill status={week.status} />;
     }
     return <span className="text-xs text-[#1f6b3b]">Saved</span>;
+  }
+  if (week.expected === false) {
+    return null;
   }
   if (week.due_tag === 'Due Fri') {
     return <span className="text-xs text-[#b45309] font-medium">Due Fri</span>;
@@ -78,6 +84,7 @@ export default function StudentLayout() {
   const [otherProjects, setOtherProjects] = useState([]);
   const [directions, setDirections] = useState([]);
   const [directoryUsers, setDirectoryUsers] = useState([]);
+  const [directoryLoading, setDirectoryLoading] = useState(() => !isAlumni);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState('');
   const [directionsError, setDirectionsError] = useState('');
@@ -86,7 +93,8 @@ export default function StudentLayout() {
   const [lastWeekKey, setLastWeekKey] = useState(null);
   const [backLink, setBackLink] = useState({ to: '/student/weeks', label: 'Weekly Reports' });
   const [pendingProjectBlock, setPendingProjectBlock] = useState(null);
-  const [currentWeekProjectIds, setCurrentWeekProjectIds] = useState(() => new Set());
+  const [currentWeekDraftProjectIds, setCurrentWeekDraftProjectIds] = useState(() => new Set());
+  const [currentWeekSavedProjectIds, setCurrentWeekSavedProjectIds] = useState(() => new Set());
   const blockSeqRef = useRef(0);
   const pendingNavYearRef = useRef(null);
   const timelineReqSeqRef = useRef(0);
@@ -102,7 +110,8 @@ export default function StudentLayout() {
     isProjectRoute && params.id && params.id !== 'new' ? params.id : null;
   const selectedDirectionId = isDirectionRoute ? params.id || null : null;
 
-  const activeWeekKey = routeWeekKey || lastWeekKey || timeline?.current_week_key || null;
+  const defaultWeekKey = timeline?.default_week_key || timeline?.current_week_key || null;
+  const activeWeekKey = routeWeekKey || lastWeekKey || defaultWeekKey;
 
   useEffect(() => {
     if (routeWeekKey) {
@@ -169,9 +178,10 @@ export default function StudentLayout() {
         if (pendingNavYearRef.current === data.year) {
           pendingNavYearRef.current = null;
           if (data.months?.length > 0 && data.months[0].weeks?.length > 0) {
+            const targetDefault = data.default_week_key || data.current_week_key;
             const preferred =
-              data.year === Number(data.current_week_key?.slice(0, 4))
-                ? data.current_week_key
+              data.year === Number(targetDefault?.slice(0, 4))
+                ? targetDefault
                 : data.months[0].weeks[0].week_key;
             navigate(`/student/weeks/${preferred}`);
           }
@@ -257,17 +267,26 @@ export default function StudentLayout() {
     refreshProjects();
     refreshDirections();
     if (!isAlumni) {
+      let active = true;
+      setDirectoryLoading(true);
       authApi
         .listActiveUsers()
         .then((users) => {
-          setDirectoryUsers(Array.isArray(users) ? users : []);
+          if (active) setDirectoryUsers(Array.isArray(users) ? users : []);
         })
         .catch(() => {
-          setDirectoryUsers([]);
+          if (active) setDirectoryUsers([]);
+        })
+        .finally(() => {
+          if (active) setDirectoryLoading(false);
         });
-    } else {
-      setDirectoryUsers([]);
+      return () => {
+        active = false;
+      };
     }
+    setDirectoryUsers([]);
+    setDirectoryLoading(false);
+    return undefined;
   }, [isAlumni, refreshProjects, refreshDirections]);
 
   const ensureProjectDetail = useCallback(async (projectId, { force = false } = {}) => {
@@ -320,7 +339,7 @@ export default function StudentLayout() {
 
   const handleLogProjectInWeek = useCallback(
     (projectId) => {
-      const targetWeek = activeWeekKey || timeline?.current_week_key;
+      const targetWeek = activeWeekKey || defaultWeekKey;
       if (!targetWeek || isAlumni) return;
       ensureProjectDetail(projectId);
       blockSeqRef.current += 1;
@@ -333,11 +352,16 @@ export default function StudentLayout() {
         navigate(`/student/weeks/${targetWeek}`);
       }
     },
-    [activeWeekKey, timeline, isAlumni, ensureProjectDetail, isWeekRoute, routeWeekKey, navigate],
+    [activeWeekKey, defaultWeekKey, isAlumni, ensureProjectDetail, isWeekRoute, routeWeekKey, navigate],
   );
 
   const clearPendingProjectBlock = useCallback(() => {
     setPendingProjectBlock(null);
+  }, []);
+
+  const setCurrentWeekProjectStates = useCallback(({ draftIds, savedIds }) => {
+    setCurrentWeekDraftProjectIds(draftIds instanceof Set ? draftIds : new Set());
+    setCurrentWeekSavedProjectIds(savedIds instanceof Set ? savedIds : new Set());
   }, []);
 
   const usersById = useMemo(() => {
@@ -347,12 +371,17 @@ export default function StudentLayout() {
   }, [directoryUsers]);
 
   const joinedYear = getJoinedYear(timeline?.joined_at);
+  const tenureLabel = joinedYear
+    ? isAlumni
+      ? `${joinedYear} – ${timeline?.tenure_end_year || 'Alumni'}`
+      : `${joinedYear} – Present`
+    : null;
   const timelineFooter = timeline ? (
     <>
-      {joinedYear && (
+      {tenureLabel && (
         <div className="flex items-center justify-between">
           <span>Lab tenure</span>
-          <span className="font-semibold text-[#194d79]">{joinedYear} – Present</span>
+          <span className="font-semibold text-[#194d79]">{tenureLabel}</span>
         </div>
       )}
       <div className="flex items-center justify-between">
@@ -376,6 +405,7 @@ export default function StudentLayout() {
       otherProjects,
       directions,
       directoryUsers,
+      directoryLoading,
       usersById,
       projectsLoading,
       projectsError,
@@ -387,7 +417,7 @@ export default function StudentLayout() {
       cacheProjectDetail,
       pendingProjectBlock,
       clearPendingProjectBlock,
-      setCurrentWeekProjectIds,
+      setCurrentWeekProjectStates,
       backLink,
     }),
     [
@@ -401,6 +431,7 @@ export default function StudentLayout() {
       otherProjects,
       directions,
       directoryUsers,
+      directoryLoading,
       usersById,
       projectsLoading,
       projectsError,
@@ -412,14 +443,19 @@ export default function StudentLayout() {
       cacheProjectDetail,
       pendingProjectBlock,
       clearPendingProjectBlock,
+      setCurrentWeekProjectStates,
       backLink,
     ],
   );
 
+  const stickySidebarClass = isAlumni
+    ? 'lg:sticky lg:top-[6.25rem] lg:self-start lg:h-[calc(100vh-6.25rem)] lg:overflow-y-auto'
+    : 'lg:sticky lg:top-16 lg:self-start lg:h-[calc(100vh-4rem)] lg:overflow-y-auto';
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-4rem)]">
+    <div className="grid grid-cols-1 lg:grid-cols-[232px_minmax(0,1fr)_256px] xl:grid-cols-[248px_minmax(0,1fr)_288px] min-h-[calc(100vh-4rem)] bg-[#f9f9fd]">
       <Timeline
-        className="lg:col-span-3 xl:col-span-2"
+        className={stickySidebarClass}
         year={selectedYear ?? timeline?.year ?? undefined}
         availableYears={timeline?.available_years ?? []}
         onYearChange={handleYearChange}
@@ -435,15 +471,17 @@ export default function StudentLayout() {
         footer={timelineFooter}
       />
 
-      <main className="lg:col-span-6 xl:col-span-7 p-6 sm:p-8 bg-[#f9f9fd] min-w-0 flex flex-col justify-between">
+      <main className="p-4 sm:p-6 lg:p-8 bg-[#f9f9fd] min-w-0 flex flex-col">
         <Outlet context={outletContext} />
       </main>
 
       <StudentRightRail
+        className={stickySidebarClass}
         myProjects={myProjects}
         otherProjects={otherProjects}
         directions={directions}
         usersById={usersById}
+        directoryLoading={directoryLoading}
         isAlumni={isAlumni}
         loading={projectsLoading}
         projectsError={projectsError}
@@ -451,7 +489,8 @@ export default function StudentLayout() {
         onRetryProjects={refreshProjects}
         onRetryDirections={refreshDirections}
         targetWeekKey={activeWeekKey}
-        loggedProjectIds={currentWeekProjectIds}
+        draftProjectIds={currentWeekDraftProjectIds}
+        savedProjectIds={currentWeekSavedProjectIds}
         selectedProjectId={selectedProjectId}
         selectedDirectionId={selectedDirectionId}
         onLogProjectInWeek={handleLogProjectInWeek}
