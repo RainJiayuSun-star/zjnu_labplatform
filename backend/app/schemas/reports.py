@@ -132,6 +132,7 @@ class TimelineWeekItem(BaseModel):
     week_end: date
     bucket_year_month: str
     submitted: bool
+    expected: bool
     status: ReportStatus | None
     due_tag: str | None
     has_reminder: bool
@@ -150,6 +151,8 @@ class StudentTimelineOut(BaseModel):
     year: int
     available_years: list[int]
     current_week_key: str
+    default_week_key: str
+    tenure_end_year: int | None = None
     months: list[TimelineMonthGroup]
     joined_at: datetime
     lab_tenure_months: int
@@ -191,6 +194,18 @@ class MonthFeedbackItemOut(BaseModel):
     created_at: datetime
 
 
+class MonthOverallUpdateOut(BaseModel):
+    report_id: UUID
+    week_key: str
+    week_start: date
+    week_end: date
+    user_id: UUID
+    user_name: str
+    status: ReportStatus
+    request_resolved: bool
+    overall_text: str
+
+
 class StudentMonthSummaryOut(BaseModel):
     year_month: str
     label: str
@@ -199,5 +214,6 @@ class StudentMonthSummaryOut(BaseModel):
     counts: dict[str, int]
     submitted_week_keys: list[str]
     weeks: list[TimelineWeekItem]
+    overall_updates: list[MonthOverallUpdateOut] = Field(default_factory=list)
     project_updates: list[MonthProjectMilestoneOut]
     feedback: list[MonthFeedbackItemOut]

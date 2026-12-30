@@ -31,6 +31,57 @@ def _truncate_text(text: str, max_chars: int = 120) -> str:
     return collapsed[: max_chars - 1].rstrip() + "…"
 
 
+def student_week_due_tag(
+    *,
+    week_info: WeekInfo,
+    submitted: bool,
+    expected: bool,
+    current_week_start: date,
+    now_dt: datetime | None,
+) -> str | None:
+    if submitted:
+        return None
+    if not expected and week_info.week_start <= current_week_start:
+        return None
+    return due_tag_for_week(week_info.week_key, now_dt)
+
+
+def _build_overall_updates(
+    reports: Sequence[WeeklyReport],
+    *,
+    user_name_for: Any,
+) -> list[dict[str, Any]]:
+    entries: list[tuple[tuple[date, str, datetime, str], dict[str, Any]]] = []
+    for report in reports:
+        if not report.overall_text or not report.overall_text.strip():
+            continue
+        user_name = user_name_for(report.user_id)
+        sort_key = (
+            report.week_start,
+            user_name.lower(),
+            report.submitted_at,
+            str(report.id),
+        )
+        entries.append(
+            (
+                sort_key,
+                {
+                    "report_id": report.id,
+                    "week_key": report.week_key,
+                    "week_start": report.week_start,
+                    "week_end": report.week_end,
+                    "user_id": report.user_id,
+                    "user_name": user_name,
+                    "status": report.status,
+                    "request_resolved": report.request_resolved,
+                    "overall_text": report.overall_text,
+                },
+            )
+        )
+    entries.sort(key=lambda pair: pair[0])
+    return [payload for _, payload in entries]
+
+
 def _is_edited_after_seen(report: WeeklyReport) -> bool:
     return bool(
         report.seen_by_admin
@@ -92,29 +143,19 @@ def build_lab_week_summary(
         noun = "report" if submitted_count == 1 else "reports"
         coverage_text = f"Based on {submitted_count} submitted {noun}"
 
-    # Attention items: open NEED_PI first, then SLOW (each linked directly by user_id).
+    # Attention items own SLOW reports only (open NEED_PI belongs to Needs Your Input).
     attention_candidates = [
-        r
-        for r in reports
-        if (r.status == ReportStatus.NEED_PI and not r.request_resolved)
-        or r.status == ReportStatus.SLOW
+        r for r in reports if r.status == ReportStatus.SLOW and not r.request_resolved
     ]
     attention_candidates.sort(
         key=lambda r: (
-            0 if r.status == ReportStatus.NEED_PI else 1,
-            (users_by_id[r.user_id].name.lower() if r.user_id in users_by_id else ""),
+            users_by_id[r.user_id].name.lower() if r.user_id in users_by_id else ""
         )
     )
     attention_items: list[dict[str, Any]] = []
     for report in attention_candidates:
         user = users_by_id.get(report.user_id)
         user_name = user.name if user else "Unknown Member"
-        if report.status == ReportStatus.NEED_PI:
-            detail = _truncate_text(report.blocker_text or report.overall_text)
-            summary_text = f"Need PI: {detail}"
-        else:
-            detail = _truncate_text(report.overall_text)
-            summary_text = f"Slow: {detail}"
         attention_items.append(
             {
                 "user_id": report.user_id,
@@ -122,7 +163,7 @@ def build_lab_week_summary(
                 "report_id": report.id,
                 "status": report.status,
                 "request_resolved": report.request_resolved,
-                "summary_text": summary_text,
+                "summary_text": _truncate_text(report.overall_text),
             }
         )
 
@@ -167,14 +208,9 @@ def build_lab_week_summary(
         update_word = "update" if count == 1 else "updates"
         stages_str = ", ".join(entry["stage_labels"])
         if stages_str:
-            summary_text = (
-                f"{entry['project_title']} ({contributors_str}): "
-                f"{count} {update_word} logged — {stages_str}"
-            )
+            summary_text = f"({contributors_str}): {count} {update_word} logged — {stages_str}"
         else:
-            summary_text = (
-                f"{entry['project_title']} ({contributors_str}): {count} {update_word} logged"
-            )
+            summary_text = f"({contributors_str}): {count} {update_word} logged"
         project_activity.append(
             {
                 "project_id": entry["project_id"],
@@ -277,8 +313,11 @@ def build_student_month_summary(
     feedback_with_authors: Sequence[tuple[ReportFeedback, WeeklyReport, str]],
     now_dt: datetime | None = None,
     reminded_weeks: set[str] | None = None,
+    expected_weeks: set[str] | None = None,
+    user_name: str = "",
 ) -> dict[str, Any]:
     reminded = reminded_weeks or set()
+    current_week = week_info_for_now(now_dt)
     ordered_weeks_desc = sorted(month_weeks, key=lambda w: w.week_start, reverse=True)
     week_items: list[dict[str, Any]] = []
     month_reports: list[WeeklyReport] = []
@@ -287,6 +326,7 @@ def build_student_month_summary(
     for wi in ordered_weeks_desc:
         report = reports_by_week.get(wi.week_key)
         submitted = report is not None
+        is_expected = expected_weeks is None or wi.week_key in expected_weeks
         if report is not None:
             month_reports.append(report)
             submitted_week_keys.append(wi.week_key)
@@ -297,8 +337,15 @@ def build_student_month_summary(
                 "week_end": wi.week_end,
                 "bucket_year_month": wi.bucket_year_month,
                 "submitted": submitted,
+                "expected": is_expected,
                 "status": report.status if report else None,
-                "due_tag": None if submitted else due_tag_for_week(wi.week_key, now_dt),
+                "due_tag": student_week_due_tag(
+                    week_info=wi,
+                    submitted=submitted,
+                    expected=is_expected,
+                    current_week_start=current_week.week_start,
+                    now_dt=now_dt,
+                ),
                 "has_reminder": (not submitted and wi.week_key in reminded),
                 "seen_by_admin": bool(report.seen_by_admin) if report else False,
                 "request_resolved": bool(report.request_resolved) if report else False,
@@ -307,11 +354,20 @@ def build_student_month_summary(
         )
 
     counts = _count_statuses(month_reports)
-    current_week = week_info_for_now(now_dt)
-    due_weeks = [wi for wi in ordered_weeks_desc if wi.week_start <= current_week.week_start]
+    due_weeks = [
+        wi
+        for wi in ordered_weeks_desc
+        if wi.week_start <= current_week.week_start
+        and (expected_weeks is None or wi.week_key in expected_weeks)
+    ]
     total_weeks = len(due_weeks)
     submitted_weeks = len(submitted_week_keys)
     missing_weeks = sum(1 for wi in due_weeks if wi.week_key not in reports_by_week)
+
+    overall_updates_out = _build_overall_updates(
+        month_reports,
+        user_name_for=lambda _uid: user_name,
+    )
 
     ordered_updates = sorted(
         project_updates_with_titles,
@@ -362,6 +418,7 @@ def build_student_month_summary(
         },
         "submitted_week_keys": submitted_week_keys,
         "weeks": week_items,
+        "overall_updates": overall_updates_out,
         "project_updates": project_updates_out,
         "feedback": feedback_out,
     }
@@ -375,6 +432,7 @@ def build_lab_month_summary(
     reports_by_week: dict[str, list[WeeklyReport]],
     project_updates_with_context: Sequence[tuple[ProjectUpdate, WeeklyReport, str, str]],
     now_dt: datetime | None = None,
+    users_by_id: dict[UUID, User] | None = None,
 ) -> dict[str, Any]:
     current_week = week_info_for_now(now_dt)
     ordered_week_keys = sorted(week_keys)
@@ -445,6 +503,14 @@ def build_lab_month_summary(
         for pu, report, project_title, user_name in grouped_updates
     ]
 
+    user_lookup = users_by_id or {}
+    overall_updates_out = _build_overall_updates(
+        all_reports,
+        user_name_for=lambda uid: (
+            user_lookup[uid].name if uid in user_lookup else "Unknown Member"
+        ),
+    )
+
     return {
         "year_month": year_month,
         "label": format_month_label(year_month),
@@ -459,5 +525,6 @@ def build_lab_month_summary(
             "missing": total_missing,
         },
         "weeks": week_stats,
+        "overall_updates": overall_updates_out,
         "project_updates": project_updates_out,
     }

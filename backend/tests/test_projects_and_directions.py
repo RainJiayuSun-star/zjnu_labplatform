@@ -393,14 +393,14 @@ async def test_student_can_edit_blueprint_and_invite_but_only_admin_completes_re
             await outsider_c.patch(f"/api/v1/projects/{project_id}", json={"thesis": "Nope"})
         ).status_code == 403
 
-        # Member updates thesis & manual progress_value -> 200.
+        # Member updates thesis; progress_value stays derived from the 1 active stage (40).
         patch_resp = await a_c.patch(
             f"/api/v1/projects/{project_id}",
             json={"thesis": "Updated thesis", "progress_value": 55},
         )
         assert patch_resp.status_code == 200, patch_resp.text
         assert patch_resp.json()["thesis"] == "Updated thesis"
-        assert patch_resp.json()["progress_value"] == 55
+        assert patch_resp.json()["progress_value"] == 40
 
         # Member updates stages -> 200.
         stages_resp = await a_c.put(
@@ -1127,3 +1127,286 @@ async def test_direction_4000_char_description_promotes_and_remains_editable(
     )
     assert edited.status_code == 200, edited.text
     assert edited.json()["thesis"] == long_thesis
+
+
+@pytest.mark.asyncio
+async def test_stage_led_progress_auto_recomputes_on_stage_and_status_changes(
+    test_engine: AsyncEngine,
+    db_session: AsyncSession,
+):
+    from app.services.projects import compute_stage_progress
+
+    # Unit edge cases
+    assert compute_stage_progress([], ProjectStatus.ACTIVE) == 15
+    assert compute_stage_progress([], ProjectStatus.COMPLETED) == 100
+    assert (
+        compute_stage_progress(
+            [ProjectStage(project_id=uuid4(), position=0, name="Plan", status=StageStatus.PLANNED)],
+            ProjectStatus.ACTIVE,
+        )
+        == 12
+    )
+    assert (
+        compute_stage_progress(
+            [
+                ProjectStage(project_id=uuid4(), position=0, name="A", status=StageStatus.DONE),
+                ProjectStage(project_id=uuid4(), position=1, name="B", status=StageStatus.DONE),
+            ],
+            ProjectStatus.ACTIVE,
+        )
+        == 95
+    )
+
+    admin = await _seed_user(db_session, email="pi.stage@zjnu.edu.cn", name="Dr. Sun", role=UserRole.ADMIN)
+    student = await _seed_user(db_session, email="s.stage@zjnu.edu.cn", name="Lin Wei")
+
+    admin_c = await _open_client_for_user(test_engine, admin.email)
+    s_c = await _open_client_for_user(test_engine, student.email)
+    try:
+        # Creating project with default 1 ACTIVE stage computes baseline progress = 40 (ignores manual 88).
+        created = await s_c.post(
+            "/api/v1/projects",
+            json={"title": "Stage Led Project", "progress_value": 88},
+        )
+        assert created.status_code == 201, created.text
+        project_id = created.json()["id"]
+        assert created.json()["progress_value"] == 40
+
+        # Creating project with explicit 0 stages computes baseline progress = 15.
+        empty_proj = await s_c.post(
+            "/api/v1/projects",
+            json={"title": "Zero Stage Project", "stages": [], "progress_value": 75},
+        )
+        assert empty_proj.status_code == 201, empty_proj.text
+        assert empty_proj.json()["progress_value"] == 15
+
+        # Marking 2 of 4 stages DONE and 1 ACTIVE updates progress_value to 60.
+        put_stages = await s_c.put(
+            f"/api/v1/projects/{project_id}/stages",
+            json={
+                "stages": [
+                    {"name": "Lit Review", "status": "DONE"},
+                    {"name": "Protocol", "status": "DONE"},
+                    {"name": "Experiments", "status": "ACTIVE"},
+                    {"name": "Manuscript", "status": "PLANNED"},
+                ]
+            },
+        )
+        assert put_stages.status_code == 200, put_stages.text
+        detail = (await s_c.get(f"/api/v1/projects/{project_id}")).json()
+        assert detail["progress_value"] == 60
+
+        # Manual progress_value on PATCH cannot drift away from stages.
+        manual_patch = await s_c.patch(
+            f"/api/v1/projects/{project_id}",
+            json={"thesis": "Refined thesis", "progress_value": 12},
+        )
+        assert manual_patch.status_code == 200, manual_patch.text
+        assert manual_patch.json()["thesis"] == "Refined thesis"
+        assert manual_patch.json()["progress_value"] == 60
+
+        # Marking COMPLETED sets progress_value to 100.
+        completed = await admin_c.patch(
+            f"/api/v1/projects/{project_id}",
+            json={"status": "COMPLETED", "progress_value": 25},
+        )
+        assert completed.status_code == 200, completed.text
+        assert completed.json()["progress_value"] == 100
+
+        # Reopening to ACTIVE recomputes from stages -> 60.
+        reopened = await admin_c.patch(
+            f"/api/v1/projects/{project_id}",
+            json={"status": "ACTIVE"},
+        )
+        assert reopened.status_code == 200, reopened.text
+        assert reopened.json()["progress_value"] == 60
+
+        # Direction promotion auto-computes baseline progress from its default 1 ACTIVE stage.
+        d_resp = await admin_c.post(
+            "/api/v1/admin/directions",
+            json={"title": "Stage Led Direction", "visibility": "LAB"},
+        )
+        assert d_resp.status_code == 201
+        prom_resp = await admin_c.post(f"/api/v1/admin/directions/{d_resp.json()['id']}/promote")
+        assert prom_resp.status_code == 200, prom_resp.text
+        assert prom_resp.json()["project"]["progress_value"] == 40
+    finally:
+        for c in (admin_c, s_c):
+            await c.aclose()
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_team_notes_separates_explicit_and_general_and_deduplicates_same_text(
+    test_engine: AsyncEngine,
+    db_session: AsyncSession,
+):
+    admin = await _seed_user(db_session, email="pi.notes@zjnu.edu.cn", name="Dr. Sun", role=UserRole.ADMIN)
+    alice = await _seed_user(db_session, email="alice.notes@zjnu.edu.cn", name="Alice")
+    bob = await _seed_user(db_session, email="bob.notes@zjnu.edu.cn", name="Bob")
+    outsider = await _seed_user(db_session, email="carol.notes@zjnu.edu.cn", name="Carol")
+    alumni = await _seed_user(
+        db_session, email="dan.notes@zjnu.edu.cn", name="Dan Alumni", is_active=False
+    )
+
+    project = Project(
+        title="Team Notes Split",
+        thesis="Testing separated notes.",
+        status=ProjectStatus.ACTIVE,
+        created_by=alice.id,
+    )
+    db_session.add(project)
+    await db_session.flush()
+    stage = ProjectStage(
+        project_id=project.id,
+        position=0,
+        name="Analysis",
+        status=StageStatus.ACTIVE,
+    )
+    db_session.add_all(
+        [
+            stage,
+            ProjectMember(
+                project_id=project.id,
+                user_id=alice.id,
+                member_role=MemberRole.LEAD,
+                invited_by=alice.id,
+            ),
+            ProjectMember(
+                project_id=project.id,
+                user_id=bob.id,
+                member_role=MemberRole.COLLABORATOR,
+                invited_by=alice.id,
+            ),
+            ProjectMember(
+                project_id=project.id,
+                user_id=alumni.id,
+                member_role=MemberRole.COLLABORATOR,
+                invited_by=alice.id,
+            ),
+        ]
+    )
+    await db_session.commit()
+    await db_session.refresh(stage)
+
+    # Alice W51: identical trimmed text in Overall Progress and explicit update (must be deduped).
+    r_a51 = await _seed_report(
+        db_session,
+        user_id=alice.id,
+        week_key="2026-W51",
+        overall_text="   Matched exact update text   ",
+        share_with_teammates=True,
+    )
+    db_session.add(
+        ProjectUpdate(
+            report_id=r_a51.id,
+            project_id=project.id,
+            stage_id=stage.id,
+            stage_label="Analysis",
+            body_text="Matched exact update text",
+        )
+    )
+    # Alice W52: explicit update + distinct shared Overall Progress.
+    r_a52 = await _seed_report(
+        db_session,
+        user_id=alice.id,
+        week_key="2026-W52",
+        overall_text="Alice distinct overall W52",
+        share_with_teammates=True,
+    )
+    db_session.add(
+        ProjectUpdate(
+            report_id=r_a52.id,
+            project_id=project.id,
+            stage_id=stage.id,
+            stage_label="Analysis",
+            body_text="Alice explicit W52",
+        )
+    )
+    # Bob W50: unshared Overall Progress (admin sees, teammate does not).
+    await _seed_report(
+        db_session,
+        user_id=bob.id,
+        week_key="2026-W50",
+        overall_text="Bob unshared overall W50",
+        share_with_teammates=False,
+    )
+    # Alice W49: distinct shared Overall Progress (for pagination check).
+    await _seed_report(
+        db_session,
+        user_id=alice.id,
+        week_key="2026-W49",
+        overall_text="Alice shared overall W49",
+        share_with_teammates=True,
+    )
+    await db_session.commit()
+
+    admin_c = await _open_client_for_user(test_engine, admin.email)
+    bob_c = await _open_client_for_user(test_engine, bob.email)
+    outsider_c = await _open_client_for_user(test_engine, outsider.email)
+    alumni_c = await _open_client_for_user(test_engine, alumni.email)
+    try:
+        # Admin full view: 2 explicit updates, 3 non-duplicate general context items.
+        a_full = (await admin_c.get(f"/api/v1/projects/{project.id}")).json()
+        assert [u["body_text"] for u in a_full["explicit_updates"]] == [
+            "Alice explicit W52",
+            "Matched exact update text",
+        ]
+        assert a_full["explicit_updates"][0]["week_year"] == 2026
+        assert a_full["explicit_updates"][0]["author_name"] == "Alice"
+        assert a_full["explicit_updates"][0]["stage_label"] == "Analysis"
+        assert "week_start" in a_full["explicit_updates"][0]
+        assert "created_at" in a_full["explicit_updates"][0]
+        assert a_full["has_more_explicit"] is False
+
+        assert [g["body_text"] for g in a_full["general_context"]] == [
+            "Alice distinct overall W52",
+            "Bob unshared overall W50",
+            "Alice shared overall W49",
+        ]
+        assert all(g["week_year"] == 2026 for g in a_full["general_context"])
+        assert a_full["has_more_general"] is False
+        assert "Matched exact update text" not in [
+            g["body_text"].strip() for g in a_full["general_context"]
+        ]
+
+        # Bounded limit=1 still excludes W51 duplicate even though W51 explicit update is outside slice.
+        a_lim = (await admin_c.get(f"/api/v1/projects/{project.id}?notes_limit=1")).json()
+        assert [u["body_text"] for u in a_lim["explicit_updates"]] == ["Alice explicit W52"]
+        assert a_lim["has_more_explicit"] is True
+        assert [g["body_text"] for g in a_lim["general_context"]] == [
+            "Alice distinct overall W52"
+        ]
+        assert a_lim["has_more_general"] is True
+
+        a_lim2 = (await admin_c.get(f"/api/v1/projects/{project.id}?notes_limit=2")).json()
+        assert [g["body_text"] for g in a_lim2["general_context"]] == [
+            "Alice distinct overall W52",
+            "Bob unshared overall W50",
+        ]
+        assert a_lim2["has_more_general"] is True
+
+        # Teammate Bob sees shared non-duplicate general context only.
+        b_full = (await bob_c.get(f"/api/v1/projects/{project.id}")).json()
+        assert len(b_full["explicit_updates"]) == 2
+        assert [g["body_text"] for g in b_full["general_context"]] == [
+            "Alice distinct overall W52",
+            "Alice shared overall W49",
+        ]
+
+        # Alumni sees explicit updates only.
+        al_full = (await alumni_c.get(f"/api/v1/projects/{project.id}")).json()
+        assert len(al_full["explicit_updates"]) == 2
+        assert al_full["general_context"] == []
+        assert al_full["has_more_general"] is False
+
+        # Non-member sees empty lists.
+        o_full = (await outsider_c.get(f"/api/v1/projects/{project.id}")).json()
+        assert o_full["explicit_updates"] == []
+        assert o_full["general_context"] == []
+        assert o_full["has_more_explicit"] is False
+        assert o_full["has_more_general"] is False
+    finally:
+        for c in (admin_c, bob_c, outsider_c, alumni_c):
+            await c.aclose()
+        app.dependency_overrides.clear()

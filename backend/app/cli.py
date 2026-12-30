@@ -35,6 +35,7 @@ from app.models import (
 from app.services.audit import record_audit
 from app.services.auth import hash_password, normalize_email
 from app.services.calendar import now_shanghai, week_info_for_date
+from app.services.projects import compute_stage_progress
 from app.services.users import create_user_with_period, serialize_user_audit
 
 DEMO_PASSWORD = "LabDemo2026!"
@@ -168,12 +169,13 @@ async def _ensure_project(
     thesis: str,
     proposal_note: str,
     status: ProjectStatus,
-    progress_value: int,
+    progress_value: int | None = None,
     created_by: User,
     stages: list[tuple[str, str, StageStatus]],
     references: list[tuple[str, str | None]],
     members: list[tuple[User, MemberRole]],
 ) -> tuple[Project, dict[str, ProjectStage], bool]:
+    del progress_value  # Derived strictly from stages and status.
     existing = (
         await db.execute(select(Project).where(Project.title == title))
     ).scalar_one_or_none()
@@ -189,13 +191,14 @@ async def _ensure_project(
         proposal_note=proposal_note,
         status=status,
         completed_at=now_shanghai().date() if status == ProjectStatus.COMPLETED else None,
-        progress_value=100 if status == ProjectStatus.COMPLETED else progress_value,
+        progress_value=15,
         created_by=created_by.id,
     )
     db.add(project)
     await db.flush()
 
     stage_map: dict[str, ProjectStage] = {}
+    stage_objs: list[ProjectStage] = []
     for idx, (st_name, tf_label, st_status) in enumerate(stages):
         stage = ProjectStage(
             project_id=project.id,
@@ -206,6 +209,9 @@ async def _ensure_project(
         )
         db.add(stage)
         stage_map[st_name] = stage
+        stage_objs.append(stage)
+
+    project.progress_value = compute_stage_progress(stage_objs, status)
 
     for citation, url in references:
         db.add(
@@ -235,7 +241,11 @@ async def _ensure_project(
         entity_type="project",
         entity_id=project.id,
         before=None,
-        after={"title": project.title, "status": project.status.value},
+        after={
+            "title": project.title,
+            "status": project.status.value,
+            "progress_value": project.progress_value,
+        },
     )
     return project, stage_map, True
 

@@ -35,6 +35,7 @@ from app.schemas.admin import (
     AnalyticsMatrixRowOut,
     AnalyticsProjectRowOut,
     AnalyticsWeekHeaderOut,
+    EarlierOpenRequestOut,
     MemberUpdateRowOut,
     NeedsYourInputItemOut,
 )
@@ -73,6 +74,7 @@ from app.services.summary import (
     build_student_4w_strip,
     build_student_month_summary,
     format_month_label,
+    student_week_due_tag,
 )
 from app.services.users import expected_reporter_ids_for_week
 
@@ -623,6 +625,7 @@ async def build_student_timeline(
 
     reports_by_week: dict[str, WeeklyReport] = {}
     reminded_weeks: set[str] = set()
+    expected_by_week: dict[str, set[UUID]] = {}
     if week_keys:
         reports = (
             await db.execute(
@@ -645,6 +648,9 @@ async def build_student_timeline(
             .scalars()
             .all()
         )
+        expected_by_week = await expected_reporter_ids_by_week(
+            db, week_keys, restrict_user_ids={user.id}
+        )
 
     logged_weeks_total = int(
         (
@@ -655,10 +661,30 @@ async def build_student_timeline(
     )
     logged_weeks_year = len(reports_by_week)
 
+    default_week_key = current_week.week_key
+    if not user.is_active:
+        latest_wk = (
+            await db.execute(
+                select(WeeklyReport.week_key)
+                .where(WeeklyReport.user_id == user.id)
+                .order_by(WeeklyReport.week_start.desc(), WeeklyReport.submitted_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if latest_wk is not None:
+            default_week_key = latest_wk
+
+    tenure_end_year = (
+        user.deactivated_at.astimezone(TZ_SHANGHAI).year
+        if (not user.is_active and user.deactivated_at is not None)
+        else None
+    )
+
     months_map: dict[str, list[TimelineWeekItem]] = defaultdict(list)
     for wi in sorted(year_weeks, key=lambda w: w.week_start, reverse=True):
         report = reports_by_week.get(wi.week_key)
         submitted = report is not None
+        is_expected = user.id in expected_by_week.get(wi.week_key, set())
         months_map[wi.bucket_year_month].append(
             TimelineWeekItem(
                 week_key=wi.week_key,
@@ -666,8 +692,15 @@ async def build_student_timeline(
                 week_end=wi.week_end,
                 bucket_year_month=wi.bucket_year_month,
                 submitted=submitted,
+                expected=is_expected,
                 status=report.status if report else None,
-                due_tag=None if submitted else due_tag_for_week(wi.week_key, now_cst),
+                due_tag=student_week_due_tag(
+                    week_info=wi,
+                    submitted=submitted,
+                    expected=is_expected,
+                    current_week_start=current_week.week_start,
+                    now_dt=now_cst,
+                ),
                 has_reminder=(not submitted and wi.week_key in reminded_weeks),
                 seen_by_admin=bool(report.seen_by_admin) if report else False,
                 request_resolved=bool(report.request_resolved) if report else False,
@@ -694,6 +727,8 @@ async def build_student_timeline(
         year=target_year,
         available_years=available_years,
         current_week_key=current_week.week_key,
+        default_week_key=default_week_key,
+        tenure_end_year=tenure_end_year,
         months=month_groups,
         joined_at=user.joined_at,
         lab_tenure_months=tenure_months,
@@ -710,6 +745,7 @@ async def build_student_week_detail(
     week_info: WeekInfo,
 ) -> StudentWeekDetailOut:
     now_cst = now_shanghai()
+    current_week = week_info_for_date(now_cst.date())
     report = (
         await db.execute(
             select(WeeklyReport).where(
@@ -726,6 +762,10 @@ async def build_student_week_detail(
             )
         )
     ).scalar_one_or_none()
+    expected_by_week = await expected_reporter_ids_by_week(
+        db, [week_info.week_key], restrict_user_ids={user.id}
+    )
+    is_expected = user.id in expected_by_week.get(week_info.week_key, set())
 
     in_window = is_within_student_window(week_info.week_key, now_cst)
     report_out = await build_weekly_report_out(db, report) if report else None
@@ -735,7 +775,13 @@ async def build_student_week_detail(
         week_start=week_info.week_start,
         week_end=week_info.week_end,
         bucket_year_month=week_info.bucket_year_month,
-        due_tag=None if report else due_tag_for_week(week_info.week_key, now_cst),
+        due_tag=student_week_due_tag(
+            week_info=week_info,
+            submitted=report is not None,
+            expected=is_expected,
+            current_week_start=current_week.week_start,
+            now_dt=now_cst,
+        ),
         has_reminder=(reminder is not None and report is None),
         reminded_at=reminder.created_at if (reminder is not None and report is None) else None,
         can_edit=bool(user.is_active and in_window),
@@ -766,6 +812,7 @@ async def build_student_month_summary_view(
     reports_by_id = {r.id: r for r in reports}
 
     reminded_weeks: set[str] = set()
+    expected_weeks: set[str] = set()
     if week_keys:
         reminded_weeks = set(
             (
@@ -779,6 +826,10 @@ async def build_student_month_summary_view(
             .scalars()
             .all()
         )
+        expected_by_week = await expected_reporter_ids_by_week(
+            db, week_keys, restrict_user_ids={user.id}
+        )
+        expected_weeks = {wk for wk, uids in expected_by_week.items() if user.id in uids}
 
     project_updates_with_titles: list[tuple[ProjectUpdate, WeeklyReport, str]] = []
     feedback_with_authors: list[tuple[ReportFeedback, WeeklyReport, str]] = []
@@ -812,6 +863,8 @@ async def build_student_month_summary_view(
         feedback_with_authors=feedback_with_authors,
         now_dt=now_cst,
         reminded_weeks=reminded_weeks,
+        expected_weeks=expected_weeks,
+        user_name=user.name,
     )
     return StudentMonthSummaryOut(**payload)
 
@@ -1161,12 +1214,44 @@ async def build_admin_week_overview(
 
     member_rows.sort(key=_member_urgency_key)
 
+    earlier_rows = (
+        await db.execute(
+            select(
+                WeeklyReport.week_key,
+                WeeklyReport.week_start,
+                WeeklyReport.week_end,
+                User.name,
+            )
+            .join(User, User.id == WeeklyReport.user_id)
+            .where(
+                WeeklyReport.week_start < week_info.week_start,
+                WeeklyReport.status == ReportStatus.NEED_PI,
+                WeeklyReport.request_resolved.is_(False),
+            )
+            .order_by(WeeklyReport.week_start.desc(), User.name.asc(), User.id.asc())
+        )
+    ).all()
+    earlier_grouped: dict[tuple[str, Any, Any], list[str]] = defaultdict(list)
+    for e_wk, e_start, e_end, e_name in earlier_rows:
+        earlier_grouped[(e_wk, e_start, e_end)].append(e_name)
+    earlier_open_requests = [
+        EarlierOpenRequestOut(
+            week_key=e_wk,
+            week_start=e_start,
+            week_end=e_end,
+            open_count=len(names),
+            member_names=names,
+        )
+        for (e_wk, e_start, e_end), names in earlier_grouped.items()
+    ]
+
     return AdminWeekOverviewOut(
         week_key=wk,
         week_start=week_info.week_start,
         week_end=week_info.week_end,
         bucket_year_month=week_info.bucket_year_month,
         lab_summary=lab_summary,
+        earlier_open_requests=earlier_open_requests,
         needs_your_input=needs_your_input,
         member_updates=member_rows,
     )
@@ -1196,6 +1281,18 @@ async def build_admin_month_summary_view(
         reports_by_week[report.week_key].append(report)
         reports_by_id[report.id] = report
 
+    users_by_id: dict[UUID, User] = {}
+    report_user_ids = {r.user_id for r in reports}
+    if report_user_ids:
+        users_by_id = {
+            u.id: u
+            for u in (
+                await db.execute(select(User).where(User.id.in_(report_user_ids)))
+            )
+            .scalars()
+            .all()
+        }
+
     project_updates_with_context: list[tuple[ProjectUpdate, WeeklyReport, str, str]] = []
     if reports_by_id:
         pu_rows = (
@@ -1219,6 +1316,7 @@ async def build_admin_month_summary_view(
         reports_by_week=reports_by_week,
         project_updates_with_context=project_updates_with_context,
         now_dt=now_shanghai(),
+        users_by_id=users_by_id,
     )
     return AdminMonthSummaryOut(**payload)
 

@@ -81,6 +81,7 @@ class ProjectTeamNoteOut(BaseModel):
     report_id: UUID
     week_key: str
     week_start: date
+    week_year: int
     stage_id: UUID | None = None
     stage_label: str | None = None
     share_with_teammates: bool | None = None
@@ -112,6 +113,10 @@ class ProjectDetailOut(ProjectSummaryOut):
     stages: list[ProjectStageOut]
     references: list[ProjectReferenceOut]
     team_notes: list[ProjectTeamNoteOut]
+    explicit_updates: list[ProjectTeamNoteOut] = Field(default_factory=list)
+    general_context: list[ProjectTeamNoteOut] = Field(default_factory=list)
+    has_more_explicit: bool = False
+    has_more_general: bool = False
     recent_summary: ProjectRecentSummaryOut | None
 
 
@@ -151,7 +156,7 @@ class ProjectCreateRequest(BaseModel):
     title: str = Field(max_length=200)
     thesis: str = Field(default="", max_length=4000)
     proposal_note: str = Field(default="", max_length=4000)
-    progress_value: int = Field(default=15, ge=0, le=100)
+    progress_value: int | None = Field(default=None, ge=0, le=100)
     stages: list[ProjectStageInput] | None = Field(default=None, max_length=50)
 
     @field_validator("title")

@@ -4,7 +4,12 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 from app.models import ReportStatus
-from app.schemas.reports import MonthProjectMilestoneOut, StatusCountsOut, WeeklyReportOut
+from app.schemas.reports import (
+    MonthOverallUpdateOut,
+    MonthProjectMilestoneOut,
+    StatusCountsOut,
+    WeeklyReportOut,
+)
 
 
 class AdminSeenPatchRequest(BaseModel):
@@ -146,12 +151,21 @@ class MemberUpdateRowOut(BaseModel):
     four_week_strip: Student4wStripOut
 
 
+class EarlierOpenRequestOut(BaseModel):
+    week_key: str
+    week_start: date
+    week_end: date
+    open_count: int
+    member_names: list[str]
+
+
 class AdminWeekOverviewOut(BaseModel):
     week_key: str
     week_start: date
     week_end: date
     bucket_year_month: str
     lab_summary: LabWeekSummaryOut
+    earlier_open_requests: list[EarlierOpenRequestOut]
     needs_your_input: list[NeedsYourInputItemOut]
     member_updates: list[MemberUpdateRowOut]
 
@@ -175,6 +189,7 @@ class AdminMonthSummaryOut(BaseModel):
     average_expected: float
     counts: StatusCountsOut
     weeks: list[AdminMonthWeekStatOut]
+    overall_updates: list[MonthOverallUpdateOut] = Field(default_factory=list)
     project_updates: list[MonthProjectMilestoneOut]
 
 
