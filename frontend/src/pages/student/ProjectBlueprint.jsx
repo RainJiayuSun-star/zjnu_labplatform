@@ -34,7 +34,11 @@ export default function ProjectBlueprint() {
   const [savingRefs, setSavingRefs] = useState(false);
   const [notesLimit, setNotesLimit] = useState(DEFAULT_NOTES_LIMIT);
   const [loadingMoreNotes, setLoadingMoreNotes] = useState(false);
+  const [notesError, setNotesError] = useState('');
   const projectRef = useRef(null);
+  const routeIdRef = useRef(id);
+  const notesReqSeqRef = useRef(0);
+  routeIdRef.current = id;
 
   useEffect(() => {
     projectRef.current = project;
@@ -58,7 +62,10 @@ export default function ProjectBlueprint() {
     let active = true;
     setLoading(true);
     setError('');
+    notesReqSeqRef.current += 1;
     setNotesLimit(DEFAULT_NOTES_LIMIT);
+    setLoadingMoreNotes(false);
+    setNotesError('');
     setMetaEditKey(0);
 
     projectsApi
@@ -209,24 +216,51 @@ export default function ProjectBlueprint() {
   }
 
   async function handleLoadMoreNotes() {
-    const projectId = projectRef.current?.id || project.id;
+    const requestedProjectId = projectRef.current?.id || project.id;
+    const reqSeq = ++notesReqSeqRef.current;
     const nextLimit = notesLimit + 20;
     setLoadingMoreNotes(true);
+    setNotesError('');
     try {
-      const detail = await projectsApi.get(projectId, { notes_limit: nextLimit });
+      const detail = await projectsApi.get(requestedProjectId, { notes_limit: nextLimit });
+      if (
+        reqSeq !== notesReqSeqRef.current ||
+        routeIdRef.current !== requestedProjectId ||
+        projectRef.current?.id !== requestedProjectId ||
+        detail.id !== requestedProjectId
+      ) {
+        return;
+      }
       setNotesLimit(nextLimit);
-      commitProjectUpdate((prev) => ({
-        ...prev,
-        team_notes: detail.team_notes,
-        explicit_updates: detail.explicit_updates,
-        general_context: detail.general_context,
-        has_more_explicit: detail.has_more_explicit,
-        has_more_general: detail.has_more_general,
-      }));
+      commitProjectUpdate((prev) =>
+        prev.id === requestedProjectId
+          ? {
+              ...prev,
+              team_notes: detail.team_notes,
+              explicit_updates: detail.explicit_updates,
+              general_context: detail.general_context,
+              has_more_explicit: detail.has_more_explicit,
+              has_more_general: detail.has_more_general,
+            }
+          : prev,
+      );
     } catch (err) {
-      setError(err?.message || 'Unable to load older notes.');
+      if (
+        reqSeq !== notesReqSeqRef.current ||
+        routeIdRef.current !== requestedProjectId ||
+        projectRef.current?.id !== requestedProjectId
+      ) {
+        return;
+      }
+      setNotesError(err?.message || 'Unable to load older notes.');
     } finally {
-      setLoadingMoreNotes(false);
+      if (
+        reqSeq === notesReqSeqRef.current &&
+        routeIdRef.current === requestedProjectId &&
+        projectRef.current?.id === requestedProjectId
+      ) {
+        setLoadingMoreNotes(false);
+      }
     }
   }
 
@@ -308,6 +342,7 @@ export default function ProjectBlueprint() {
         hasMoreExplicit={Boolean(project.has_more_explicit)}
         hasMoreGeneral={Boolean(project.has_more_general)}
         loadingMoreNotes={loadingMoreNotes}
+        notesError={notesError}
         onLoadMoreNotes={handleLoadMoreNotes}
         noteWeekHrefBuilder={noteWeekHrefBuilder}
         canEdit={canEdit}

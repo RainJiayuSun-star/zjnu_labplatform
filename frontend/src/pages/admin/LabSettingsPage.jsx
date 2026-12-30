@@ -49,9 +49,11 @@ function TempPasswordModal({ info, onClose }) {
   const dialogRef = useRef(null);
   const primaryCopyRef = useRef(null);
   const restoreFocusRef = useRef(null);
+  const onCloseRef = useRef(onClose);
   const hasCopiedRef = useRef(hasCopied);
   const confirmingDismissRef = useRef(confirmingDismiss);
 
+  onCloseRef.current = onClose;
   hasCopiedRef.current = hasCopied;
   confirmingDismissRef.current = confirmingDismiss;
 
@@ -72,7 +74,7 @@ function TempPasswordModal({ info, onClose }) {
       if (event.key === 'Escape') {
         event.preventDefault();
         if (hasCopiedRef.current) {
-          onClose();
+          onCloseRef.current?.();
         } else if (confirmingDismissRef.current) {
           setConfirmingDismiss(false);
         } else {
@@ -116,7 +118,7 @@ function TempPasswordModal({ info, onClose }) {
         prev.focus();
       }
     };
-  }, [onClose]);
+  }, []);
 
   async function handleCopy(text, key) {
     setCopyError('');
@@ -616,6 +618,10 @@ export default function LabSettingsPage() {
     }
   }
 
+  const handleCloseTempPwModal = useCallback(() => {
+    setTempPwModal(null);
+  }, []);
+
   function handleBack() {
     if (location.key !== 'default') {
       navigate(-1);
@@ -1108,7 +1114,7 @@ export default function LabSettingsPage() {
       />
 
       {tempPwModal && (
-        <TempPasswordModal info={tempPwModal} onClose={() => setTempPwModal(null)} />
+        <TempPasswordModal info={tempPwModal} onClose={handleCloseTempPwModal} />
       )}
     </main>
   );

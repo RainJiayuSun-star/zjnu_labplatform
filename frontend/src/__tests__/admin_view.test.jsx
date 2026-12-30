@@ -2470,4 +2470,203 @@ describe('Admin View', () => {
       await within(reloadedMain).findByRole('heading', { name: 'Sleep Deprivation & Empathy Study' }),
     ).toBeInTheDocument();
   });
+
+  it('keeps TempPasswordModal focus stable when async roster refresh settles and restores focus to opener on close', async () => {
+    let getUsersCalls = 0;
+    let resolveRefresh;
+    const refreshPromise = new Promise((resolve) => {
+      resolveRefresh = resolve;
+    });
+    const refreshedUsers = [
+      ...ROSTER_USERS,
+      {
+        id: 'stu-new',
+        email: 'song.mei@zjnu.edu.cn',
+        name: 'Song Mei',
+        avatar_url: null,
+        role: 'STUDENT',
+        is_active: true,
+        participates_in_reports: true,
+        enrolled_year: 2026,
+        cohort_year: 2030,
+        degree_track: 'PhD',
+        must_change_password: true,
+        password_updated_at: null,
+        joined_at: '2026-12-30T00:00:00Z',
+        deactivated_at: null,
+      },
+    ];
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init.method || 'GET').toUpperCase();
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/users' && method === 'GET') {
+        getUsersCalls += 1;
+        if (getUsersCalls === 1) return jsonResponse(ROSTER_USERS);
+        await refreshPromise;
+        return jsonResponse(refreshedUsers);
+      }
+      if (url.pathname === '/api/v1/admin/users' && method === 'POST') {
+        return jsonResponse({ user: refreshedUsers[4], temp_password: 'TempFocus!88' }, { status: 201 });
+      }
+      if (url.pathname === '/api/v1/admin/users/stu-zhao/reset-password' && method === 'POST') {
+        return jsonResponse({ user_id: 'stu-zhao', temp_password: 'TempRestore!77', must_change_password: true });
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/settings']);
+
+    expect(await screen.findByText('Zhao Lei')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '+ Add Member' }));
+    await user.type(screen.getByLabelText('Full Name'), 'Song Mei');
+    await user.type(screen.getByLabelText('School Email'), 'song.mei@zjnu.edu.cn');
+    await user.click(screen.getByRole('button', { name: 'Create Member' }));
+
+    const modal = await screen.findByRole('dialog');
+    const copyMsgBtn = within(modal).getByRole('button', { name: 'Copy login message' });
+    copyMsgBtn.focus();
+    expect(copyMsgBtn).toHaveFocus();
+
+    // Settling async roster refresh re-renders LabSettingsPage; focus must NOT jump back to Copy
+    resolveRefresh();
+    expect(await screen.findByText('Song Mei')).toBeInTheDocument();
+    expect(copyMsgBtn).toHaveFocus();
+
+    await user.click(within(modal).getByRole('button', { name: 'Done' }));
+    await user.click(within(modal).getByRole('button', { name: 'Close Without Copying' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    // Closing TempPasswordModal opened via Reset Password restores focus to the opener button
+    const zhaoRow = document.getElementById('lab-member-stu-zhao');
+    const resetOpener = within(zhaoRow).getByRole('button', { name: 'Reset Password' });
+    resetOpener.focus();
+    await user.click(resetOpener);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reset Password' }));
+    const resetModal = await screen.findByRole('dialog');
+    expect(within(resetModal).getByText('TempRestore!77')).toBeInTheDocument();
+    await user.click(within(resetModal).getByRole('button', { name: 'Done' }));
+    await user.click(within(resetModal).getByRole('button', { name: 'Close Without Copying' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(resetOpener).toHaveFocus();
+  });
+
+  it('keeps ProjectsManager detail intact on inline load-more notes error and ignores stale responses after switching projects', async () => {
+    const proj1More = {
+      ...ACTIVE_PROJ_1,
+      explicit_updates: [
+        {
+          id: 'exp-p1',
+          kind: 'project_update',
+          label: '3. Experiments',
+          body_text: 'Initial proj-1 update.',
+          author_id: 'stu-chen',
+          author_name: 'Chen Yu',
+          author_avatar_url: null,
+          report_id: 'rep-1',
+          week_key: '2026-W51',
+          week_start: '2026-12-14',
+          week_year: 2026,
+          stage_id: 'st-1',
+          stage_label: '3. Experiments',
+          share_with_teammates: null,
+          created_at: '2026-12-19T08:00:00Z',
+        },
+      ],
+      general_context: [],
+      has_more_explicit: true,
+      has_more_general: false,
+    };
+    const proj2Notes = {
+      ...ACTIVE_PROJ_EMPTY,
+      explicit_updates: [
+        {
+          id: 'exp-p2',
+          kind: 'project_update',
+          label: '1. Proposal',
+          body_text: 'Proj 2 explicit note.',
+          author_id: 'admin-1',
+          author_name: 'Dr. Sun',
+          author_avatar_url: null,
+          report_id: 'rep-2',
+          week_key: '2026-W51',
+          week_start: '2026-12-14',
+          week_year: 2026,
+          stage_id: 'st-1',
+          stage_label: '1. Proposal',
+          share_with_teammates: null,
+          created_at: '2026-12-19T09:00:00Z',
+        },
+      ],
+      general_context: [],
+      has_more_explicit: false,
+      has_more_general: false,
+    };
+
+    let proj1LoadMoreAttempt = 0;
+    let resolveStaleProj1;
+    const stalePromise = new Promise((resolve) => {
+      resolveStaleProj1 = resolve;
+    });
+
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/users') return jsonResponse(ROSTER_USERS.filter((u) => u.is_active));
+      if (url.pathname === '/api/v1/projects') return jsonResponse([proj1More, proj2Notes]);
+      if (url.pathname === '/api/v1/directions') return jsonResponse([]);
+      if (url.pathname === '/api/v1/projects/proj-1') {
+        if (url.searchParams.get('notes_limit') === '40') {
+          proj1LoadMoreAttempt += 1;
+          if (proj1LoadMoreAttempt === 1) {
+            return jsonResponse({ detail: 'Notes service temporarily down' }, { status: 500 });
+          }
+          await stalePromise;
+          return jsonResponse({
+            ...proj1More,
+            explicit_updates: [
+              ...proj1More.explicit_updates,
+              {
+                ...proj1More.explicit_updates[0],
+                id: 'exp-stale',
+                body_text: 'Stale note from proj-1',
+              },
+            ],
+            has_more_explicit: false,
+          });
+        }
+        return jsonResponse(proj1More);
+      }
+      if (url.pathname === '/api/v1/projects/proj-empty') return jsonResponse(proj2Notes);
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/projects/proj-1']);
+
+    const main = await screen.findByRole('main');
+    expect(await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+
+    // First load-more fails: inline error inside Team & Recent Notes, project detail stays intact
+    await user.click(within(main).getByRole('button', { name: 'Load older notes' }));
+    const teamCard = within(main).getByRole('heading', { name: 'Team & Recent Notes' }).closest('section');
+    expect(await within(teamCard).findByRole('alert')).toHaveTextContent('Notes service temporarily down');
+    expect(within(main).getByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+    expect(within(teamCard).getByRole('button', { name: 'Load older notes' })).toBeEnabled();
+
+    // Start second load-more, switch to proj-empty before it resolves, then resolve stale response
+    await user.click(within(teamCard).getByRole('button', { name: 'Load older notes' }));
+    await user.click(screen.getByRole('button', { name: /Classroom Prosody Pilot/i }));
+    expect(await within(main).findByRole('heading', { name: 'Classroom Prosody Pilot' })).toBeInTheDocument();
+    expect(within(main).getByText('Proj 2 explicit note.')).toBeInTheDocument();
+
+    resolveStaleProj1();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(within(main).getByRole('heading', { name: 'Classroom Prosody Pilot' })).toBeInTheDocument();
+    expect(within(main).getByText('Proj 2 explicit note.')).toBeInTheDocument();
+    expect(within(main).queryByText('Stale note from proj-1')).not.toBeInTheDocument();
+  });
 });

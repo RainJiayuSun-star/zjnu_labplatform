@@ -74,6 +74,11 @@ export function ProjectMetaCard({
   const [localError, setLocalError] = useState('');
   const titleInputRef = useRef(null);
   const lastEditReqRef = useRef(editRequestKey);
+  const editingRef = useRef(editing);
+  const projectRef = useRef(project);
+
+  editingRef.current = editing;
+  projectRef.current = project;
 
   useEffect(() => {
     if (!canEdit && editing) {
@@ -85,13 +90,18 @@ export function ProjectMetaCard({
   useEffect(() => {
     if (editRequestKey > 0 && editRequestKey !== lastEditReqRef.current && canEdit) {
       lastEditReqRef.current = editRequestKey;
-      setTitleDraft(project?.title || '');
-      setThesisDraft(project?.thesis || '');
-      setProposalDraft(project?.proposal_note || '');
-      setLocalError('');
-      setEditing(true);
+      if (!editingRef.current) {
+        const cur = projectRef.current;
+        setTitleDraft(cur?.title || '');
+        setThesisDraft(cur?.thesis || '');
+        setProposalDraft(cur?.proposal_note || '');
+        setLocalError('');
+        setEditing(true);
+      } else {
+        titleInputRef.current?.focus();
+      }
     }
-  }, [editRequestKey, canEdit, project?.title, project?.thesis, project?.proposal_note]);
+  }, [editRequestKey, canEdit]);
 
   useEffect(() => {
     if (editing) {
@@ -945,6 +955,7 @@ export function ProjectCollaborationSection({
   hasMoreExplicit = false,
   hasMoreGeneral = false,
   loadingMoreNotes = false,
+  notesError = '',
   onLoadMoreNotes,
   noteWeekHrefBuilder,
   canEdit = false,
@@ -1259,16 +1270,23 @@ export function ProjectCollaborationSection({
         </div>
       )}
 
-      {hasMore && onLoadMoreNotes && (
-        <div className="px-5 py-3 border-t border-[#eef0f5] bg-[#fcfcfd] flex justify-center">
-          <button
-            type="button"
-            disabled={loadingMoreNotes}
-            onClick={onLoadMoreNotes}
-            className="px-3.5 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#376593] hover:border-[#194d79] hover:text-[#194d79] disabled:opacity-60 cursor-pointer transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
-          >
-            {loadingMoreNotes ? 'Loading older notes...' : 'Load older notes'}
-          </button>
+      {((hasMore && onLoadMoreNotes) || notesError) && (
+        <div className="px-5 py-3 border-t border-[#eef0f5] bg-[#fcfcfd] flex flex-col items-center gap-2">
+          {notesError && (
+            <p role="alert" className="text-xs text-[#b42318]">
+              {notesError}
+            </p>
+          )}
+          {hasMore && onLoadMoreNotes && (
+            <button
+              type="button"
+              disabled={loadingMoreNotes}
+              onClick={onLoadMoreNotes}
+              className="px-3.5 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#376593] hover:border-[#194d79] hover:text-[#194d79] disabled:opacity-60 cursor-pointer transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+            >
+              {loadingMoreNotes ? 'Loading older notes...' : 'Load older notes'}
+            </button>
+          )}
         </div>
       )}
     </section>

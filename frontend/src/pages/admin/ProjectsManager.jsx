@@ -112,6 +112,7 @@ function ProjectDetailPane({
   project,
   directoryUsers,
   loadingMoreNotes,
+  notesError,
   onLoadMoreNotes,
   onReplaceProject,
   onDemoted,
@@ -389,6 +390,7 @@ function ProjectDetailPane({
         hasMoreExplicit={Boolean(project.has_more_explicit)}
         hasMoreGeneral={Boolean(project.has_more_general)}
         loadingMoreNotes={loadingMoreNotes}
+        notesError={notesError}
         onLoadMoreNotes={onLoadMoreNotes}
         noteWeekHrefBuilder={adminNoteWeekHref}
         canEdit={canEdit}
@@ -949,11 +951,15 @@ export default function ProjectsManager() {
   const [tab, setTab] = useState(() => normalizedTabParam || 'active');
 
   const [selectedProjectId, setSelectedProjectId] = useState(id || null);
+  const selectedProjectIdRef = useRef(selectedProjectId);
+  const notesReqSeqRef = useRef(0);
+  selectedProjectIdRef.current = selectedProjectId;
   const [selectedProject, setSelectedProject] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [notesLimit, setNotesLimit] = useState(DEFAULT_NOTES_LIMIT);
   const [loadingMoreNotes, setLoadingMoreNotes] = useState(false);
+  const [notesError, setNotesError] = useState('');
 
   const [selectedDirectionId, setSelectedDirectionId] = useState(() => directionParam || null);
   const [showNewDirectionForm, setShowNewDirectionForm] = useState(false);
@@ -1119,7 +1125,10 @@ export default function ProjectsManager() {
     let active = true;
     setLoadingDetail(true);
     setDetailError('');
+    notesReqSeqRef.current += 1;
     setNotesLimit(DEFAULT_NOTES_LIMIT);
+    setLoadingMoreNotes(false);
+    setNotesError('');
     projectsApi
       .get(selectedProjectId)
       .then((detail) => {
@@ -1167,14 +1176,24 @@ export default function ProjectsManager() {
     null;
 
   const handleLoadMoreNotes = useCallback(async () => {
-    if (!selectedProjectId) return;
+    const requestedProjectId = selectedProjectIdRef.current;
+    if (!requestedProjectId) return;
+    const reqSeq = ++notesReqSeqRef.current;
     const nextLimit = notesLimit + 20;
     setLoadingMoreNotes(true);
+    setNotesError('');
     try {
-      const detail = await projectsApi.get(selectedProjectId, { notes_limit: nextLimit });
+      const detail = await projectsApi.get(requestedProjectId, { notes_limit: nextLimit });
+      if (
+        reqSeq !== notesReqSeqRef.current ||
+        selectedProjectIdRef.current !== requestedProjectId ||
+        detail.id !== requestedProjectId
+      ) {
+        return;
+      }
       setNotesLimit(nextLimit);
       setSelectedProject((prev) =>
-        prev && prev.id === detail.id
+        prev && prev.id === requestedProjectId && prev.id === detail.id
           ? {
               ...prev,
               team_notes: detail.team_notes,
@@ -1186,11 +1205,22 @@ export default function ProjectsManager() {
           : prev,
       );
     } catch (err) {
-      setDetailError(err?.message || 'Unable to load older notes.');
+      if (
+        reqSeq !== notesReqSeqRef.current ||
+        selectedProjectIdRef.current !== requestedProjectId
+      ) {
+        return;
+      }
+      setNotesError(err?.message || 'Unable to load older notes.');
     } finally {
-      setLoadingMoreNotes(false);
+      if (
+        reqSeq === notesReqSeqRef.current &&
+        selectedProjectIdRef.current === requestedProjectId
+      ) {
+        setLoadingMoreNotes(false);
+      }
     }
-  }, [selectedProjectId, notesLimit]);
+  }, [notesLimit]);
 
   const handleReplaceProject = useCallback((updated) => {
     setSelectedProject(updated);
@@ -1744,6 +1774,7 @@ export default function ProjectsManager() {
             project={selectedProject}
             directoryUsers={directoryUsers}
             loadingMoreNotes={loadingMoreNotes}
+            notesError={notesError}
             onLoadMoreNotes={handleLoadMoreNotes}
             onReplaceProject={handleReplaceProject}
             onDemoted={handleDemoted}

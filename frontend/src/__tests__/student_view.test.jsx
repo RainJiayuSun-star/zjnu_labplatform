@@ -1814,4 +1814,151 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(within(main).getByText('Completed lab ethics refresher.')).toBeInTheDocument();
     expect(within(main).getByText('Dec 2026 · W52')).toBeInTheDocument();
   });
+
+  it('preserves unsaved ProjectMetaCard drafts when clicking Edit details while already editing', async () => {
+    const user = userEvent.setup();
+    setupDefaultMocks();
+    renderApp(['/student/projects/proj-own-1']);
+
+    const main = await screen.findByRole('main');
+    expect(
+      await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
+    ).toBeInTheDocument();
+
+    const editDetailsBtn = within(main).getByRole('button', { name: 'Edit details' });
+    await user.click(editDetailsBtn);
+    const titleInput = within(main).getByLabelText('Project Title');
+    const thesisInput = within(main).getByLabelText('Research Question / Thesis');
+    expect(titleInput).toHaveFocus();
+
+    await user.clear(titleInput);
+    await user.type(titleInput, 'Draft Title In Progress');
+    await user.clear(thesisInput);
+    await user.type(thesisInput, 'Draft thesis text');
+
+    // Clicking Edit details again preserves in-progress edits and focuses title input
+    await user.click(editDetailsBtn);
+    expect(titleInput).toHaveFocus();
+    expect(titleInput).toHaveValue('Draft Title In Progress');
+    expect(thesisInput).toHaveValue('Draft thesis text');
+  });
+
+  it('renders ProjectBlueprint load-more notes errors inline without replacing blueprint and ignores stale responses after switching projects', async () => {
+    const user = userEvent.setup();
+    const ownWithMore = {
+      ...OWN_PROJECT,
+      explicit_updates: [
+        {
+          id: 'exp-own',
+          kind: 'project_update',
+          label: '3. Experiments',
+          body_text: 'Initial own update.',
+          author_id: '11111111-1111-1111-1111-111111111111',
+          author_name: 'Lin Wei',
+          author_avatar_url: null,
+          report_id: 'rep-50',
+          week_key: '2026-W50',
+          week_start: '2026-12-07',
+          week_year: 2026,
+          stage_id: 'stage-2',
+          stage_label: '3. Experiments',
+          share_with_teammates: null,
+          created_at: '2026-12-10T08:00:00Z',
+        },
+      ],
+      general_context: [],
+      has_more_explicit: true,
+      has_more_general: false,
+    };
+    const otherWithNotes = {
+      ...OTHER_PROJECT,
+      explicit_updates: [
+        {
+          id: 'exp-other',
+          kind: 'project_update',
+          label: '2. Data Collection',
+          body_text: 'Other project explicit update.',
+          author_id: '33333333-3333-3333-3333-333333333333',
+          author_name: 'Zhou Min',
+          author_avatar_url: null,
+          report_id: 'rep-other',
+          week_key: '2026-W51',
+          week_start: '2026-12-14',
+          week_year: 2026,
+          stage_id: 'stage-other-1',
+          stage_label: '2. Data Collection',
+          share_with_teammates: null,
+          created_at: '2026-12-16T08:00:00Z',
+        },
+      ],
+      general_context: [],
+      has_more_explicit: false,
+      has_more_general: false,
+    };
+
+    setupDefaultMocks({ myProjects: [ownWithMore], otherProjects: [otherWithNotes] });
+    const baseFetch = fetch.getMockImplementation();
+    let loadMoreAttempt = 0;
+    let resolveStaleOwn;
+    const staleOwnPromise = new Promise((resolve) => {
+      resolveStaleOwn = resolve;
+    });
+
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      if (
+        parsed.pathname === '/api/v1/projects/proj-own-1' &&
+        parsed.searchParams.get('notes_limit') === '40'
+      ) {
+        loadMoreAttempt += 1;
+        if (loadMoreAttempt === 1) {
+          return jsonResponse({ detail: 'Notes load failed' }, { status: 500 });
+        }
+        await staleOwnPromise;
+        return jsonResponse({
+          ...ownWithMore,
+          explicit_updates: [
+            ...ownWithMore.explicit_updates,
+            {
+              ...ownWithMore.explicit_updates[0],
+              id: 'exp-stale-own',
+              body_text: 'Stale proj-own-1 note',
+            },
+          ],
+          has_more_explicit: false,
+        });
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/projects/proj-own-1']);
+
+    const main = await screen.findByRole('main');
+    expect(
+      await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
+    ).toBeInTheDocument();
+
+    // Error shows inline inside collaboration section without replacing the page
+    await user.click(within(main).getByRole('button', { name: 'Load older notes' }));
+    const collabCard = within(main)
+      .getByRole('heading', { name: /Collaboration & Team Activity/i })
+      .closest('section');
+    expect(await within(collabCard).findByRole('alert')).toHaveTextContent('Notes load failed');
+    expect(within(main).getByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+    expect(within(collabCard).getByRole('button', { name: 'Load older notes' })).toBeEnabled();
+
+    // Start second load-more, switch to other project, then settle stale response
+    await user.click(within(collabCard).getByRole('button', { name: 'Load older notes' }));
+    await user.click(screen.getByRole('button', { name: /other lab projects/i }));
+    await user.click(await screen.findByRole('link', { name: /Metacognition Eye-Tracking/i }));
+    expect(await within(main).findByRole('heading', { name: 'Metacognition Eye-Tracking' })).toBeInTheDocument();
+    expect(within(main).getByText('Other project explicit update.')).toBeInTheDocument();
+
+    resolveStaleOwn();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(within(main).getByRole('heading', { name: 'Metacognition Eye-Tracking' })).toBeInTheDocument();
+    expect(within(main).getByText('Other project explicit update.')).toBeInTheDocument();
+    expect(within(main).queryByText('Stale proj-own-1 note')).not.toBeInTheDocument();
+  });
 });
