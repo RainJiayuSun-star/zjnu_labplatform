@@ -85,6 +85,7 @@ export default function AccountMenu() {
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
+        aria-label={`Account menu for ${user.name}`}
         className="flex items-center gap-2.5 text-xs rounded-full pl-2.5 pr-1 py-1 hover:bg-[#eef4f9] transition cursor-pointer"
         aria-haspopup="menu"
         aria-expanded={open}

@@ -39,6 +39,7 @@ from app.services.calendar import now_shanghai, week_info_for_date
 
 DEFAULT_INITIAL_STAGE_NAME = "Literature Review"
 DEFAULT_NOTES_LIMIT = 20
+MAX_NOTES_LIMIT = 500
 
 
 def compute_stage_progress(

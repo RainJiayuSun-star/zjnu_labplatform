@@ -41,6 +41,7 @@ from app.services.calendar import now_shanghai
 from app.services.directions import build_direction_out
 from app.services.projects import (
     DEFAULT_NOTES_LIMIT,
+    MAX_NOTES_LIMIT,
     build_project_detail,
     build_project_summaries,
     build_project_summary_for_viewer,
@@ -156,7 +157,7 @@ async def create_project(
 @router.get("/api/v1/projects/{project_id}", response_model=ProjectDetailOut)
 async def get_project_detail(
     project_id: UUID,
-    notes_limit: int = Query(default=DEFAULT_NOTES_LIMIT, ge=1, le=100),
+    notes_limit: int = Query(default=DEFAULT_NOTES_LIMIT, ge=1, le=MAX_NOTES_LIMIT),
     user: User = Depends(allow_password_change_only_if_forced),
     db: AsyncSession = Depends(get_db),
 ) -> ProjectDetailOut:

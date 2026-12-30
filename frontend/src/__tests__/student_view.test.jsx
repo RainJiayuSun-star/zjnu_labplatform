@@ -320,6 +320,7 @@ function renderApp(initialEntries = ['/student/weeks/2026-W52']) {
 
 describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & Open Directions', () => {
   beforeEach(() => {
+    window.sessionStorage.clear();
     vi.stubGlobal('fetch', vi.fn());
   });
 
@@ -529,8 +530,14 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
 
     // Initially Admins only (share_with_teammates: false)
-    const shareToggle = screen.getByRole('switch', { name: /admins only/i });
-    expect(shareToggle).toHaveAttribute('aria-checked', 'false');
+    const visibilityGroup = await screen.findByRole('radiogroup', {
+      name: /overall progress visibility/i,
+    });
+    expect(visibilityGroup).toBeInTheDocument();
+    const adminsOnlyBtn = screen.getByRole('radio', { name: /admins only/i });
+    const teammatesBtn = screen.getByRole('radio', { name: /project teammates/i });
+    expect(adminsOnlyBtn).toHaveAttribute('aria-checked', 'true');
+    expect(teammatesBtn).toHaveAttribute('aria-checked', 'false');
 
     await user.click(screen.getByRole('button', { name: /need pi/i }));
 
@@ -543,10 +550,9 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
       'Finished artifact rejection on Subjects 14–19.',
     );
     await user.type(blockerInput, 'Confirm FDR threshold before finalizing Fig. 3.');
-    await user.click(shareToggle);
-    expect(
-      screen.getByRole('switch', { name: /share with project teammates/i }),
-    ).toHaveAttribute('aria-checked', 'true');
+    await user.click(teammatesBtn);
+    expect(adminsOnlyBtn).toHaveAttribute('aria-checked', 'false');
+    expect(teammatesBtn).toHaveAttribute('aria-checked', 'true');
 
     await user.click(screen.getByRole('button', { name: /save w52 update/i }));
 
@@ -618,12 +624,9 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(banner.textContent).toMatch(/reminder/i);
   });
 
-  it('renders Other Lab Projects read-only without edit controls and own ProjectBlueprint with manual progress slider and zero % text', async () => {
+  it('renders Other Lab Projects read-only without edit controls and own ProjectBlueprint with stage-led progress, no slider, and zero % text', async () => {
     const user = userEvent.setup();
-    const patched = [];
-    setupDefaultMocks({
-      onPatchProject: (id, body) => patched.push({ id, body }),
-    });
+    setupDefaultMocks();
 
     const { container } = renderApp(['/student/weeks/2026-W52']);
     expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
@@ -636,28 +639,28 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(await screen.findByRole('heading', { name: 'Metacognition Eye-Tracking' })).toBeInTheDocument();
     expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /invite collaborator/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /edit stages/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add stage/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /reorder /i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add reference/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument();
     expect(container.textContent).not.toMatch(/\d+\s*%/);
 
     // Now navigate to own project
     await user.click(screen.getByRole('link', { name: /Teacher Empathy Hyperscanning/i }));
-    expect(await screen.findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+    const main = screen.getByRole('main');
+    expect(await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
 
-    const slider = screen.getByRole('slider', { name: /project progress/i });
-    expect(slider).toHaveValue('65');
-    expect(screen.getByRole('button', { name: /invite collaborator/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /\+ add stage/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /\+ add reference/i })).toBeInTheDocument();
+    expect(within(main).queryByRole('slider')).not.toBeInTheDocument();
+    expect(within(main).getByRole('progressbar', { name: /Teacher Empathy Hyperscanning progress/i })).toHaveAttribute(
+      'aria-valuenow',
+      '65',
+    );
+    expect(within(main).getByRole('button', { name: /invite collaborator/i })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: /\+ add stage/i })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: /reorder 1\. literature review/i })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: /\+ add reference/i })).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/%/);
-
-    fireEvent.change(slider, { target: { value: '80' } });
-    await user.click(screen.getByRole('button', { name: /save progress/i }));
-
-    await waitFor(() => {
-      expect(patched).toEqual([{ id: 'proj-own-1', body: { progress_value: 80 } }]);
-    });
   });
 
   it('keeps Alumni WeekWorkspace read-only without Save and hides Other Lab Projects and Open Directions in StudentRightRail', async () => {
@@ -1046,17 +1049,19 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
       await screen.findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
     ).toBeInTheDocument();
 
-    // Delete reference error shows inline without unhandled rejection
+    // Delete reference error shows inline after inline confirmation without unhandled rejection
     const litSection = screen.getByRole('heading', { name: 'Literature Reviewed' }).closest('section');
     await user.click(within(litSection).getByRole('button', { name: 'Remove' }));
+    await user.click(within(litSection).getByRole('button', { name: 'Confirm Remove' }));
     expect(await within(litSection).findByText('Cannot delete reference right now')).toBeInTheDocument();
 
-    // Remove member error shows inline without unhandled rejection
+    // Remove member error shows inline after inline confirmation without unhandled rejection
     await user.click(screen.getByRole('button', { name: 'Remove Chen Yu' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm Remove' }));
     expect(await screen.findByText('Cannot remove member right now')).toBeInTheDocument();
 
     // Start overlapping stage add + reference add
-    await user.click(screen.getByRole('button', { name: /\+ Add Stage \/ Loop/i }));
+    await user.click(screen.getByRole('button', { name: '+ Add stage' }));
     await user.type(screen.getByLabelText('New stage name'), '4. Manuscript Draft');
     await user.click(screen.getByRole('button', { name: /^Add Stage$/i }));
 
@@ -1069,5 +1074,1059 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
 
     expect(await screen.findByText('4. Manuscript Draft')).toBeInTheDocument();
     expect(await screen.findByText('Zheng et al. (2024) — Wavelet fNIRS')).toBeInTheDocument();
+  });
+
+  it('protects unsaved drafts in sessionStorage, shows In draft vs Saved truthfully, warns on beforeunload, and clears drafts on sign out', async () => {
+    const user = userEvent.setup();
+    const savedPayloads = [];
+    setupDefaultMocks({ savedPayloads });
+    const baseFetch = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      if (parsed.pathname === '/api/v1/auth/logout' && (options.method || 'GET') === 'POST') {
+        return jsonResponse(null, { status: 204 });
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/weeks/2026-W52']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
+
+    const overallInput = await screen.findByLabelText('Overall Progress');
+    await user.type(overallInput, 'Drafting fNIRS GLM script.');
+
+    // Add project update directly from WeekWorkspace button (no right-rail hunt)
+    await user.click(screen.getByRole('button', { name: /\+ add project update/i }));
+
+    // Truthful unsaved / draft states
+    expect(await screen.findByText(/unsaved changes/i)).toBeInTheDocument();
+    const rightRail = screen.getByRole('complementary', { name: /projects and directions/i });
+    const inDraftBtn = await within(rightRail).findByRole('button', { name: /^in draft$/i });
+    expect(inDraftBtn).toBeInTheDocument();
+    expect(rightRail.textContent).not.toMatch(/✓\s*Logged/i);
+    expect(rightRail.textContent).not.toMatch(/✓\s*Saved/i);
+
+    const projectNotes = screen.getByLabelText(/Notes for Teacher Empathy Hyperscanning/i);
+    await user.type(projectNotes, 'Ran batch QA on 4 dyads.');
+
+    // Clicking "In draft" focuses the block textarea and applies .row-highlight
+    overallInput.focus();
+    await user.click(inDraftBtn);
+    expect(projectNotes).toHaveFocus();
+    expect(projectNotes.closest('section')).toHaveClass('row-highlight');
+
+    // Draft exists under account-scoped key
+    const draftKey = 'labplatform_draft:11111111-1111-1111-1111-111111111111:2026-W52';
+    expect(window.sessionStorage.getItem(draftKey)).not.toBeNull();
+
+    // beforeunload warns when dirty
+    const unloadEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unloadEvent);
+    expect(unloadEvent.defaultPrevented).toBe(true);
+
+    // Navigate to project blueprint and return — draft restores
+    await user.click(within(rightRail).getByRole('link', { name: /Teacher Empathy Hyperscanning/i }));
+    expect(await screen.findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: /back to/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('Drafting fNIRS GLM script.')).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('Ran batch QA on 4 dyads.')).toBeInTheDocument();
+    expect(screen.getByText(/unsaved changes/i)).toBeInTheDocument();
+    expect(within(screen.getByRole('complementary', { name: /projects and directions/i })).getByRole('button', { name: /^in draft$/i })).toBeInTheDocument();
+
+    // Save switches to Saved and clears draft
+    await user.click(screen.getByRole('button', { name: /save w52 update/i }));
+    await waitFor(() => {
+      expect(savedPayloads).toHaveLength(1);
+    });
+    expect(await screen.findByRole('button', { name: /✓ W52 Saved/i })).toBeInTheDocument();
+    expect(screen.queryByText(/unsaved changes/i)).not.toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('complementary', { name: /projects and directions/i })).findByRole(
+        'button',
+        { name: /✓ saved in w52/i },
+      ),
+    ).toBeInTheDocument();
+    expect(window.sessionStorage.getItem(draftKey)).toBeNull();
+
+    // Create a new draft, then sign out — drafts must be cleared for that user
+    await user.type(screen.getByLabelText('Overall Progress'), ' Extra unsaved note.');
+    await waitFor(() => {
+      expect(window.sessionStorage.getItem(draftKey)).not.toBeNull();
+    });
+    await user.click(screen.getByRole('button', { name: /account menu/i }));
+    await user.click(await screen.findByRole('menuitem', { name: /sign out/i }));
+    await waitFor(() => {
+      expect(window.sessionStorage.getItem(draftKey)).toBeNull();
+    });
+  });
+
+  it('redirects Alumni to default_week_key, hides post-departure Due Fri/Missing tags, auto-expands Completed Projects, hides empty Active Projects, and shows tenure end year', async () => {
+    const alumni = makeUser({
+      is_active: false,
+      participates_in_reports: false,
+      joined_at: '2024-09-01T08:00:00Z',
+      deactivated_at: '2026-06-30T10:00:00Z',
+    });
+    const completedProject = {
+      ...OWN_PROJECT,
+      id: 'proj-done-1',
+      title: 'Finished EEG Empathy Study',
+      status: 'COMPLETED',
+      progress_value: 100,
+      completed_at: '2026-06-15',
+      active_stage_label: null,
+    };
+    const alumniTimeline = makeTimeline({
+      year: 2026,
+      current_week_key: '2026-W52',
+      default_week_key: '2026-W26',
+      tenure_end_year: 2026,
+      joined_at: '2024-09-01T08:00:00Z',
+      is_read_only: true,
+      months: [
+        {
+          year_month: '2026-12',
+          label: 'December 2026',
+          weeks: [
+            {
+              week_key: '2026-W52',
+              week_start: '2026-12-21',
+              week_end: '2026-12-27',
+              bucket_year_month: '2026-12',
+              submitted: false,
+              expected: false,
+              status: null,
+              due_tag: 'Due Fri',
+              has_reminder: false,
+              seen_by_admin: false,
+              request_resolved: false,
+              edited_after_seen: false,
+            },
+            {
+              week_key: '2026-W51',
+              week_start: '2026-12-14',
+              week_end: '2026-12-20',
+              bucket_year_month: '2026-12',
+              submitted: false,
+              expected: false,
+              status: null,
+              due_tag: 'Missing',
+              has_reminder: false,
+              seen_by_admin: false,
+              request_resolved: false,
+              edited_after_seen: false,
+            },
+          ],
+        },
+        {
+          year_month: '2026-06',
+          label: 'June 2026',
+          weeks: [
+            {
+              week_key: '2026-W26',
+              week_start: '2026-06-22',
+              week_end: '2026-06-28',
+              bucket_year_month: '2026-06',
+              submitted: true,
+              expected: true,
+              status: 'NEED_PI',
+              due_tag: null,
+              has_reminder: false,
+              seen_by_admin: true,
+              request_resolved: true,
+              edited_after_seen: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    setupDefaultMocks({
+      user: alumni,
+      timeline: alumniTimeline,
+      myProjects: [completedProject],
+      reports: {
+        '2026-W26': {
+          week_key: '2026-W26',
+          week_start: '2026-06-22',
+          week_end: '2026-06-28',
+          bucket_year_month: '2026-06',
+          due_tag: null,
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: false,
+          is_within_window: false,
+          report: {
+            id: 'rep-26',
+            user_id: alumni.id,
+            week_key: '2026-W26',
+            week_start: '2026-06-22',
+            week_end: '2026-06-28',
+            bucket_year_month: '2026-06',
+            overall_text: 'Submitted final thesis archive.',
+            share_with_teammates: false,
+            next_goal_text: null,
+            status: 'NEED_PI',
+            blocker_text: 'Final sign-off on archive drive.',
+            request_resolved: true,
+            request_resolved_at: '2026-06-29T08:00:00Z',
+            resolved_by_id: '99999999-9999-9999-9999-999999999999',
+            resolved_by_name: 'Prof. Wang',
+            seen_by_admin: true,
+            seen_at: '2026-06-29T08:00:00Z',
+            seen_by_id: '99999999-9999-9999-9999-999999999999',
+            seen_by_name: 'Prof. Wang',
+            edited_after_seen: false,
+            submitted_at: '2026-06-26T10:00:00Z',
+            updated_at: '2026-06-26T10:00:00Z',
+            project_updates: [],
+            feedback: [],
+          },
+        },
+      },
+    });
+
+    renderApp(['/student/weeks']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 26' })).toBeInTheDocument();
+    expect(await screen.findByText('Submitted final thesis archive.')).toBeInTheDocument();
+    // Single Resolved badge on read-only resolved NEED_PI (no duplicate)
+    const mainEl = screen.getByRole('main');
+    expect(within(mainEl).getAllByText('Resolved')).toHaveLength(1);
+
+    // No Due Fri / Missing tags on post-departure non-expected weeks
+    const timelineNav = screen.getByRole('navigation', { name: /timeline months and weeks/i });
+    expect(within(timelineNav).queryByText('Due Fri')).not.toBeInTheDocument();
+    expect(within(timelineNav).queryByText('Missing')).not.toBeInTheDocument();
+
+    // Footer shows 2024 – 2026 (never Present)
+    expect(screen.getByText('2024 – 2026')).toBeInTheDocument();
+    expect(screen.queryByText(/2024\s*–\s*Present/i)).not.toBeInTheDocument();
+
+    // Empty Active Projects hidden; Completed Projects auto-expanded
+    expect(screen.queryByText(/Active Projects/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Completed Projects \(1\)/i })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(screen.getByRole('link', { name: /Finished EEG Empathy Study/i })).toBeInTheDocument();
+  });
+
+  it('prioritizes unresolved NEED_PI ahead of Seen in the Student Timeline', async () => {
+    setupDefaultMocks({
+      timeline: makeTimeline({
+        months: [
+          {
+            year_month: '2026-12',
+            label: 'December 2026',
+            weeks: [
+              {
+                week_key: '2026-W50',
+                week_start: '2026-12-07',
+                week_end: '2026-12-13',
+                bucket_year_month: '2026-12',
+                submitted: true,
+                expected: true,
+                status: 'NEED_PI',
+                due_tag: null,
+                has_reminder: false,
+                seen_by_admin: true,
+                request_resolved: false,
+                edited_after_seen: true,
+              },
+            ],
+          },
+        ],
+      }),
+    });
+
+    renderApp(['/student/weeks/2026-W50']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 50' })).toBeInTheDocument();
+    const timelineNav = screen.getByRole('navigation', { name: /timeline months and weeks/i });
+    const w50Btn = await within(timelineNav).findByRole('button', { name: /W50/i });
+    expect(within(w50Btn).getByText('Need PI')).toBeInTheDocument();
+    expect(within(w50Btn).queryByText('Seen')).not.toBeInTheDocument();
+    expect(within(w50Btn).queryByText('Edited')).not.toBeInTheDocument();
+  });
+
+  it('renders StudentMonthlySummary chronological Overall Progress when project_updates is empty and guards zero/excess total_weeks', async () => {
+    setupDefaultMocks({
+      monthSummaries: {
+        '2026-12': {
+          year_month: '2026-12',
+          label: 'December 2026',
+          total_weeks: 0,
+          submitted_weeks: 2,
+          counts: { on_track: 1, slow: 1, need_pi: 0, missing: 0 },
+          submitted_week_keys: ['2026-W49', '2026-W50'],
+          weeks: [],
+          overall_updates: [
+            {
+              report_id: 'rep-50',
+              week_key: '2026-W50',
+              week_start: '2026-12-07',
+              week_end: '2026-12-13',
+              user_id: '11111111-1111-1111-1111-111111111111',
+              user_name: 'Lin Wei',
+              status: 'SLOW',
+              request_resolved: false,
+              overall_text: 'Recalibrated optode caps after pilot drift.',
+            },
+            {
+              report_id: 'rep-49',
+              week_key: '2026-W49',
+              week_start: '2026-11-30',
+              week_end: '2026-12-06',
+              user_id: '11111111-1111-1111-1111-111111111111',
+              user_name: 'Lin Wei',
+              status: 'ON_TRACK',
+              request_resolved: false,
+              overall_text: 'Finalized consent script and booking calendar.',
+            },
+          ],
+          project_updates: [],
+          feedback: [],
+        },
+      },
+    });
+
+    const { container } = renderApp(['/student/months/2026-12']);
+
+    expect(await screen.findByRole('heading', { name: 'December 2026' })).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/0\/0|0 of 0|NaN/i);
+    expect(screen.getByRole('heading', { name: 'Overall Progress' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Project Updates' })).toBeInTheDocument();
+    expect(screen.getByText('No project updates recorded for this month.')).toBeInTheDocument();
+
+    const firstIdx = container.textContent.indexOf('Finalized consent script and booking calendar.');
+    const secondIdx = container.textContent.indexOf('Recalibrated optode caps after pilot drift.');
+    expect(firstIdx).toBeGreaterThan(-1);
+    expect(secondIdx).toBeGreaterThan(firstIdx);
+  });
+
+  it('shows persistent privacy scope caption, persistent Need PI blocker label, and clears inline field errors on edit', async () => {
+    const user = userEvent.setup();
+    setupDefaultMocks();
+
+    renderApp(['/student/weeks/2026-W52']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
+
+    // Persistent privacy scope caption explains overall, project-tagged, and PI blocker audiences
+    expect(await screen.findByText(/Admins only for this overall update/i)).toBeInTheDocument();
+    expect(screen.getByText(/Project-tagged notes are visible to that project's team/i)).toBeInTheDocument();
+    expect(screen.getByText(/PI blocker notes and feedback stay strictly private/i)).toBeInTheDocument();
+
+    // Select Need PI and verify persistent visible label above 2-row textarea
+    await user.click(screen.getByRole('button', { name: /need pi/i }));
+    const blockerField = screen.getByLabelText(/Decision or help needed from PI \/ lab admins/i);
+    expect(blockerField.tagName).toBe('TEXTAREA');
+    expect(blockerField).toHaveAttribute('rows', '2');
+
+    // Submit empty to trigger inline field errors, then clear each on edit
+    await user.click(screen.getByRole('button', { name: /save w52 update/i }));
+    expect(
+      await screen.findByText('Please enter your overall progress before saving.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Please describe the decision or help you need from the PI / lab admins.'),
+    ).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Overall Progress'), 'Finished preprocessing.');
+    expect(
+      screen.queryByText('Please enter your overall progress before saving.'),
+    ).not.toBeInTheDocument();
+
+    await user.type(blockerField, 'Need approval on channel exclusion rule.');
+    expect(
+      screen.queryByText('Please describe the decision or help you need from the PI / lab admins.'),
+    ).not.toBeInTheDocument();
+
+    // Selecting visibility button updates scope caption audience and radio state
+    const adminsOnlyRadio = screen.getByRole('radio', { name: /admins only/i });
+    const teammatesRadio = screen.getByRole('radio', { name: /project teammates/i });
+    expect(adminsOnlyRadio).toHaveAttribute('aria-checked', 'true');
+    expect(teammatesRadio).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(teammatesRadio);
+    expect(adminsOnlyRadio).toHaveAttribute('aria-checked', 'false');
+    expect(teammatesRadio).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText(/Lab admins and your project teammates can read this overall update/i)).toBeInTheDocument();
+
+    await user.click(adminsOnlyRadio);
+    expect(adminsOnlyRadio).toHaveAttribute('aria-checked', 'true');
+    expect(teammatesRadio).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(/Admins only for this overall update/i)).toBeInTheDocument();
+  });
+
+  it('uses placeholder instead of default initial stage and omits progress_value in NewProjectForm', async () => {
+    const user = userEvent.setup();
+    let createdPayload = null;
+    setupDefaultMocks();
+    const baseFetch = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      if (parsed.pathname === '/api/v1/projects' && (options.method || 'GET') === 'POST') {
+        createdPayload = JSON.parse(options.body);
+        return jsonResponse(
+          {
+            ...OWN_PROJECT,
+            id: 'proj-created-1',
+            title: createdPayload.title,
+            progress_value: 0,
+            stages: [
+              {
+                id: 'stage-c1',
+                project_id: 'proj-created-1',
+                position: 0,
+                name: 'Design & Proposal',
+                timeframe_label: '',
+                status: 'ACTIVE',
+              },
+            ],
+          },
+          { status: 201 },
+        );
+      }
+      if (parsed.pathname === '/api/v1/projects/proj-created-1' && (options.method || 'GET') === 'GET') {
+        return jsonResponse({
+          ...OWN_PROJECT,
+          id: 'proj-created-1',
+          title: createdPayload?.title || 'New Study',
+          progress_value: 0,
+        });
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/projects/new']);
+
+    const stageInput = await screen.findByLabelText('Initial Stage');
+    expect(stageInput).toHaveValue('');
+    expect(stageInput).toHaveAttribute('placeholder', 'e.g., Literature Review');
+
+    await user.type(screen.getByLabelText('Project Title'), 'Dyadic Listening Pilot');
+    await user.click(screen.getByRole('button', { name: /create project/i }));
+
+    await waitFor(() => {
+      expect(createdPayload).not.toBeNull();
+    });
+    expect(createdPayload).not.toHaveProperty('progress_value');
+  });
+
+  it('merges duplicate green notices in OpenDirectionDetail and clears notice on edit', async () => {
+    const user = userEvent.setup();
+    setupDefaultMocks({
+      directions: [
+        {
+          ...OPEN_DIRECTION,
+          my_interest: true,
+          my_interest_note: 'Interested in pilot coding.',
+        },
+      ],
+    });
+
+    renderApp(['/student/directions/dir-1']);
+
+    const noteInput = await screen.findByLabelText('Interest note');
+    await screen.findByText('Prof. Wang');
+    await user.clear(noteInput);
+    await user.type(noteInput, 'Available next semester.');
+    await user.click(screen.getByRole('button', { name: /update note/i }));
+
+    expect(
+      await screen.findByText(/interest note updated and shared with Prof\. Wang/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/your interest has been shared/i)).not.toBeInTheDocument();
+
+    await user.type(noteInput, ' Also happy to help with IRB.');
+    expect(
+      screen.queryByText(/interest note updated and shared/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it('fetches getReport only once on cold load even when getTimeline settles with is_read_only: false', async () => {
+    let resolveTimeline;
+    const timelinePromise = new Promise((resolve) => {
+      resolveTimeline = resolve;
+    });
+    const reportCalls = [];
+
+    setupDefaultMocks();
+    const baseFetch = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      const method = options.method || 'GET';
+      if (parsed.pathname === '/api/v1/me/timeline' && method === 'GET') {
+        await timelinePromise;
+      }
+      if (parsed.pathname === '/api/v1/me/reports/2026-W52' && method === 'GET') {
+        reportCalls.push(parsed.pathname);
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/weeks/2026-W52']);
+
+    expect(await screen.findByLabelText('Overall Progress')).toBeInTheDocument();
+    expect(reportCalls).toHaveLength(1);
+
+    resolveTimeline();
+    expect(await screen.findByText('December 2026')).toBeInTheDocument();
+    expect(reportCalls).toHaveLength(1);
+  });
+
+  it('clears stale Saved/In draft right-rail badges while switching to another loading week', async () => {
+    const user = userEvent.setup();
+    let resolveW51;
+    const w51Promise = new Promise((resolve) => {
+      resolveW51 = resolve;
+    });
+
+    setupDefaultMocks({
+      reports: {
+        '2026-W52': {
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_end: '2026-12-27',
+          bucket_year_month: '2026-12',
+          due_tag: null,
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: true,
+          is_within_window: true,
+          report: {
+            id: 'rep-52',
+            user_id: '11111111-1111-1111-1111-111111111111',
+            week_key: '2026-W52',
+            week_start: '2026-12-21',
+            week_end: '2026-12-27',
+            bucket_year_month: '2026-12',
+            overall_text: 'Saved W52 progress.',
+            share_with_teammates: false,
+            next_goal_text: null,
+            status: 'ON_TRACK',
+            blocker_text: null,
+            request_resolved: false,
+            request_resolved_at: null,
+            resolved_by_id: null,
+            resolved_by_name: null,
+            seen_by_admin: false,
+            seen_at: null,
+            seen_by_id: null,
+            seen_by_name: null,
+            edited_after_seen: false,
+            submitted_at: '2026-12-22T10:00:00Z',
+            updated_at: '2026-12-22T10:00:00Z',
+            project_updates: [
+              {
+                id: 'pu-52',
+                report_id: 'rep-52',
+                project_id: 'proj-own-1',
+                project_title: 'Teacher Empathy Hyperscanning',
+                stage_id: 'stage-2',
+                stage_label: '3. Experiments',
+                body_text: 'Collected two more dyads.',
+                created_at: '2026-12-22T10:00:00Z',
+                updated_at: '2026-12-22T10:00:00Z',
+              },
+            ],
+            feedback: [],
+          },
+        },
+      },
+    });
+    const baseFetch = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      if (parsed.pathname === '/api/v1/me/reports/2026-W51' && (options.method || 'GET') === 'GET') {
+        await w51Promise;
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/weeks/2026-W52']);
+
+    const rightRail = await screen.findByRole('complementary', { name: /projects and directions/i });
+    expect(
+      await within(rightRail).findByRole('button', { name: /✓ saved in w52/i }),
+    ).toBeInTheDocument();
+
+    // Switch to W51 while its report fetch is still pending
+    const timelineNav = screen.getByRole('navigation', { name: /timeline months and weeks/i });
+    await user.click(await within(timelineNav).findByRole('button', { name: /W51/i }));
+
+    expect(await screen.findByText('Loading Week 51...')).toBeInTheDocument();
+    expect(within(rightRail).queryByRole('button', { name: /saved in w51/i })).not.toBeInTheDocument();
+    expect(within(rightRail).queryByRole('button', { name: /saved in w52/i })).not.toBeInTheDocument();
+    expect(within(rightRail).queryByRole('button', { name: /^in draft$/i })).not.toBeInTheDocument();
+    expect(within(rightRail).getByRole('button', { name: /\+ Log in W51/i })).toBeInTheDocument();
+
+    resolveW51();
+    expect(await screen.findByLabelText('Overall Progress')).toBeInTheDocument();
+    expect(within(rightRail).getByRole('button', { name: /\+ Log in W51/i })).toBeInTheDocument();
+  });
+
+  it('recomputes AutoGrowTextarea height on ResizeObserver width change and window resize fallback', async () => {
+    const originalRO = globalThis.ResizeObserver;
+    const observers = [];
+
+    class MockResizeObserver {
+      constructor(cb) {
+        this.cb = cb;
+        this.targets = [];
+        observers.push(this);
+      }
+      observe(target) {
+        this.targets.push(target);
+      }
+      disconnect() {}
+    }
+
+    setupDefaultMocks();
+
+    try {
+      vi.stubGlobal('ResizeObserver', MockResizeObserver);
+      const { unmount } = renderApp(['/student/weeks/2026-W52']);
+
+      const textarea = await screen.findByLabelText('Overall Progress');
+      let mockScrollHeight = 72;
+      Object.defineProperty(textarea, 'scrollHeight', {
+        configurable: true,
+        get: () => mockScrollHeight,
+      });
+
+      const roInstance = await waitFor(() => {
+        const found = observers.find((obs) => obs.targets.includes(textarea));
+        expect(found).toBeTruthy();
+        return found;
+      });
+
+      mockScrollHeight = 144;
+      roInstance.cb([{ contentRect: { width: 320 } }]);
+      expect(textarea.style.height).toBe('144px');
+      unmount();
+
+      // Fallback to window resize listener when ResizeObserver is unavailable
+      vi.stubGlobal('ResizeObserver', undefined);
+      renderApp(['/student/weeks/2026-W52']);
+
+      const fallbackTextarea = await screen.findByLabelText('Overall Progress');
+      let fallbackHeight = 80;
+      Object.defineProperty(fallbackTextarea, 'scrollHeight', {
+        configurable: true,
+        get: () => fallbackHeight,
+      });
+
+      fallbackHeight = 180;
+      await waitFor(() => {
+        window.dispatchEvent(new Event('resize'));
+        expect(fallbackTextarea.style.height).toBe('180px');
+      });
+    } finally {
+      vi.stubGlobal('ResizeObserver', originalRO);
+    }
+  });
+
+  it('renders stage-led progress without slider, direct-manipulation stage cards, grouped Team & Recent Notes with year/links, and 2-row citation textarea (R10, R11, R18)', async () => {
+    const user = userEvent.setup();
+    const projectWithNotes = {
+      ...OWN_PROJECT,
+      progress_value: 70,
+      explicit_updates: [
+        {
+          id: 'exp-chen',
+          kind: 'project_update',
+          label: '3. Experiments',
+          body_text: 'Ran dyadic sync check across cohort B.',
+          author_id: '22222222-2222-2222-2222-222222222222',
+          author_name: 'Chen Yu',
+          author_avatar_url: null,
+          report_id: 'rep-chen',
+          week_key: '2026-W53',
+          week_start: '2026-12-28',
+          week_year: 2026,
+          stage_id: 'stage-2',
+          stage_label: '3. Experiments',
+          share_with_teammates: null,
+          created_at: '2026-12-30T08:00:00Z',
+        },
+        {
+          id: 'exp-self',
+          kind: 'project_update',
+          label: '1. Literature Review',
+          body_text: 'Updated citation matrix.',
+          author_id: '11111111-1111-1111-1111-111111111111',
+          author_name: 'Lin Wei',
+          author_avatar_url: null,
+          report_id: 'rep-50',
+          week_key: '2026-W50',
+          week_start: '2026-12-07',
+          week_year: 2026,
+          stage_id: 'stage-1',
+          stage_label: '1. Literature Review',
+          share_with_teammates: null,
+          created_at: '2026-12-10T08:00:00Z',
+        },
+      ],
+      general_context: [
+        {
+          id: 'gen-chen',
+          kind: 'overall_progress',
+          label: 'Overall Progress',
+          body_text: 'Completed lab ethics refresher.',
+          author_id: '22222222-2222-2222-2222-222222222222',
+          author_name: 'Chen Yu',
+          author_avatar_url: null,
+          report_id: 'rep-52',
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_year: 2026,
+          stage_id: null,
+          stage_label: null,
+          share_with_teammates: true,
+          created_at: '2026-12-24T08:00:00Z',
+        },
+      ],
+      has_more_explicit: false,
+      has_more_general: false,
+    };
+
+    setupDefaultMocks({ myProjects: [projectWithNotes] });
+    renderApp(['/student/projects/proj-own-1']);
+
+    const main = await screen.findByRole('main');
+    expect(
+      await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
+    ).toBeInTheDocument();
+
+    // No manual range slider
+    expect(within(main).queryByRole('slider')).not.toBeInTheDocument();
+
+    // Direct-manipulation stages without "Edit stages" toggle
+    expect(within(main).queryByRole('button', { name: 'Edit stages' })).not.toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: '1. Literature Review' })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: 'Reorder 1. Literature Review' })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: '+ Add stage' })).toBeInTheDocument();
+
+    // Reference external link includes ↗ icon and + Add Reference uses a 2-row textarea
+    const refLink = within(main).getByRole('link', { name: /Pan et al\. \(2023\)/i });
+    expect(refLink.textContent).toContain('↗');
+    await user.click(within(main).getByRole('button', { name: /\+ Add Reference/i }));
+    const citationField = within(main).getByLabelText('Citation text');
+    expect(citationField.tagName).toBe('TEXTAREA');
+    expect(citationField).toHaveAttribute('rows', '2');
+
+    // Team & Recent Notes shows explicit project updates only (no general context or member-count note)
+    expect(within(main).getByText('Ran dyadic sync check across cohort B.')).toBeInTheDocument();
+    expect(within(main).getByText('Dec 2026 · W53')).toBeInTheDocument();
+    expect(within(main).getByRole('link', { name: /Dec 2026 · W50/i })).toHaveAttribute(
+      'href',
+      '/student/weeks/2026-W50',
+    );
+    expect(within(main).queryByText(/General Context/i)).not.toBeInTheDocument();
+    expect(within(main).queryByText('Completed lab ethics refresher.')).not.toBeInTheDocument();
+    expect(within(main).queryByText(/lab members? on this project/i)).not.toBeInTheDocument();
+  });
+
+  it('preserves unsaved ProjectMetaCard drafts when clicking Edit details while already editing', async () => {
+    const user = userEvent.setup();
+    setupDefaultMocks();
+    renderApp(['/student/projects/proj-own-1']);
+
+    const main = await screen.findByRole('main');
+    expect(
+      await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
+    ).toBeInTheDocument();
+
+    const editDetailsBtn = within(main).getByRole('button', { name: 'Edit details' });
+    await user.click(editDetailsBtn);
+    const titleInput = within(main).getByLabelText('Project Title');
+    const thesisInput = within(main).getByLabelText('Research Question / Thesis');
+    expect(titleInput).toHaveFocus();
+
+    await user.clear(titleInput);
+    await user.type(titleInput, 'Draft Title In Progress');
+    await user.clear(thesisInput);
+    await user.type(thesisInput, 'Draft thesis text');
+
+    // Clicking Edit details again preserves in-progress edits and focuses title input
+    await user.click(editDetailsBtn);
+    expect(titleInput).toHaveFocus();
+    expect(titleInput).toHaveValue('Draft Title In Progress');
+    expect(thesisInput).toHaveValue('Draft thesis text');
+  });
+
+  it('renders ProjectBlueprint load-more notes errors inline without replacing blueprint and ignores stale responses after switching projects', async () => {
+    const user = userEvent.setup();
+    const ownWithMore = {
+      ...OWN_PROJECT,
+      explicit_updates: [
+        {
+          id: 'exp-own',
+          kind: 'project_update',
+          label: '3. Experiments',
+          body_text: 'Initial own update.',
+          author_id: '11111111-1111-1111-1111-111111111111',
+          author_name: 'Lin Wei',
+          author_avatar_url: null,
+          report_id: 'rep-50',
+          week_key: '2026-W50',
+          week_start: '2026-12-07',
+          week_year: 2026,
+          stage_id: 'stage-2',
+          stage_label: '3. Experiments',
+          share_with_teammates: null,
+          created_at: '2026-12-10T08:00:00Z',
+        },
+      ],
+      general_context: [],
+      has_more_explicit: true,
+      has_more_general: false,
+    };
+    const otherWithNotes = {
+      ...OTHER_PROJECT,
+      explicit_updates: [
+        {
+          id: 'exp-other',
+          kind: 'project_update',
+          label: '2. Data Collection',
+          body_text: 'Other project explicit update.',
+          author_id: '33333333-3333-3333-3333-333333333333',
+          author_name: 'Zhou Min',
+          author_avatar_url: null,
+          report_id: 'rep-other',
+          week_key: '2026-W51',
+          week_start: '2026-12-14',
+          week_year: 2026,
+          stage_id: 'stage-other-1',
+          stage_label: '2. Data Collection',
+          share_with_teammates: null,
+          created_at: '2026-12-16T08:00:00Z',
+        },
+      ],
+      general_context: [],
+      has_more_explicit: false,
+      has_more_general: false,
+    };
+
+    setupDefaultMocks({ myProjects: [ownWithMore], otherProjects: [otherWithNotes] });
+    const baseFetch = fetch.getMockImplementation();
+    let loadMoreAttempt = 0;
+    let resolveStaleOwn;
+    const staleOwnPromise = new Promise((resolve) => {
+      resolveStaleOwn = resolve;
+    });
+
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      if (
+        parsed.pathname === '/api/v1/projects/proj-own-1' &&
+        parsed.searchParams.get('notes_limit') === '40'
+      ) {
+        loadMoreAttempt += 1;
+        if (loadMoreAttempt === 1) {
+          return jsonResponse({ detail: 'Notes load failed' }, { status: 500 });
+        }
+        await staleOwnPromise;
+        return jsonResponse({
+          ...ownWithMore,
+          explicit_updates: [
+            ...ownWithMore.explicit_updates,
+            {
+              ...ownWithMore.explicit_updates[0],
+              id: 'exp-stale-own',
+              body_text: 'Stale proj-own-1 note',
+            },
+          ],
+          has_more_explicit: false,
+        });
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/projects/proj-own-1']);
+
+    const main = await screen.findByRole('main');
+    expect(
+      await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
+    ).toBeInTheDocument();
+
+    // Error shows inline inside collaboration section without replacing the page
+    await user.click(within(main).getByRole('button', { name: 'Load older notes' }));
+    const collabCard = within(main)
+      .getByRole('heading', { name: /Collaboration & Team Activity/i })
+      .closest('section');
+    expect(await within(collabCard).findByRole('alert')).toHaveTextContent('Notes load failed');
+    expect(within(main).getByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+    expect(within(collabCard).getByRole('button', { name: 'Load older notes' })).toBeEnabled();
+
+    // Start second load-more, switch to other project, then settle stale response
+    await user.click(within(collabCard).getByRole('button', { name: 'Load older notes' }));
+    await user.click(screen.getByRole('button', { name: /other lab projects/i }));
+    await user.click(await screen.findByRole('link', { name: /Metacognition Eye-Tracking/i }));
+    expect(await within(main).findByRole('heading', { name: 'Metacognition Eye-Tracking' })).toBeInTheDocument();
+    expect(within(main).getByText('Other project explicit update.')).toBeInTheDocument();
+
+    resolveStaleOwn();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(within(main).getByRole('heading', { name: 'Metacognition Eye-Tracking' })).toBeInTheDocument();
+    expect(within(main).getByText('Other project explicit update.')).toBeInTheDocument();
+    expect(within(main).queryByText('Stale proj-own-1 note')).not.toBeInTheDocument();
+  });
+
+  it('clamps ProjectBlueprint notes pagination at 500 and hides Load older notes with a quiet cap notice', async () => {
+    const user = userEvent.setup();
+    const ownWithMany = {
+      ...OWN_PROJECT,
+      explicit_updates: [
+        {
+          id: 'exp-many-1',
+          kind: 'project_update',
+          label: '3. Experiments',
+          body_text: 'Latest project note.',
+          author_id: '11111111-1111-1111-1111-111111111111',
+          author_name: 'Lin Wei',
+          author_avatar_url: null,
+          report_id: 'rep-50',
+          week_key: '2026-W50',
+          week_start: '2026-12-07',
+          week_year: 2026,
+          stage_id: 'stage-2',
+          stage_label: '3. Experiments',
+          share_with_teammates: null,
+          created_at: '2026-12-10T08:00:00Z',
+        },
+      ],
+      general_context: [],
+      has_more_explicit: true,
+      has_more_general: false,
+    };
+
+    setupDefaultMocks({ myProjects: [ownWithMany] });
+    const baseFetch = fetch.getMockImplementation();
+    const requestedLimits = [];
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      if (parsed.pathname === '/api/v1/projects/proj-own-1' && parsed.searchParams.get('notes_limit')) {
+        requestedLimits.push(Number(parsed.searchParams.get('notes_limit')));
+        return jsonResponse(ownWithMany);
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/projects/proj-own-1']);
+
+    const main = await screen.findByRole('main');
+    expect(
+      await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
+    ).toBeInTheDocument();
+
+    for (let expected = 40; expected <= 500; expected += 20) {
+      await user.click(within(main).getByRole('button', { name: 'Load older notes' }));
+      await waitFor(() => expect(requestedLimits).toContain(expected));
+    }
+
+    expect(requestedLimits).toContain(120);
+    expect(requestedLimits[requestedLimits.length - 1]).toBe(500);
+    expect(within(main).queryByRole('button', { name: 'Load older notes' })).not.toBeInTheDocument();
+    expect(within(main).getByText('Showing the latest 500 notes')).toBeInTheDocument();
+  });
+
+  it('hides + Log in Wxx on read-only weeks while keeping Saved status and restoring + Log on editable weeks', async () => {
+    const user = userEvent.setup();
+    const secondOwnProject = {
+      ...OWN_PROJECT,
+      id: 'proj-own-2',
+      title: 'Classroom Discourse Coding',
+    };
+
+    setupDefaultMocks({
+      myProjects: [OWN_PROJECT, secondOwnProject],
+      reports: {
+        '2026-W50': {
+          week_key: '2026-W50',
+          week_start: '2026-12-07',
+          week_end: '2026-12-13',
+          bucket_year_month: '2026-12',
+          due_tag: null,
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: false,
+          is_within_window: false,
+          report: {
+            id: 'rep-50',
+            user_id: '11111111-1111-1111-1111-111111111111',
+            week_key: '2026-W50',
+            week_start: '2026-12-07',
+            week_end: '2026-12-13',
+            bucket_year_month: '2026-12',
+            overall_text: 'Completed literature coding.',
+            share_with_teammates: false,
+            next_goal_text: null,
+            status: 'ON_TRACK',
+            blocker_text: null,
+            request_resolved: false,
+            request_resolved_at: null,
+            resolved_by_id: null,
+            resolved_by_name: null,
+            seen_by_admin: true,
+            seen_at: '2026-12-14T08:00:00Z',
+            seen_by_id: 'admin-1',
+            seen_by_name: 'Dr. Sun',
+            edited_after_seen: false,
+            submitted_at: '2026-12-12T10:00:00Z',
+            updated_at: '2026-12-12T10:00:00Z',
+            project_updates: [
+              {
+                id: 'pu-2',
+                project_id: 'proj-own-2',
+                project_title: 'Classroom Discourse Coding',
+                stage_id: 'stage-2',
+                stage_label: '3. Experiments',
+                body_text: 'Finished coding batch.',
+                created_at: '2026-12-12T10:00:00Z',
+                updated_at: '2026-12-12T10:00:00Z',
+              },
+            ],
+            feedback: [],
+          },
+        },
+        '2026-W52': {
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_end: '2026-12-27',
+          bucket_year_month: '2026-12',
+          due_tag: 'Due Fri',
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: true,
+          is_within_window: true,
+          report: null,
+        },
+      },
+    });
+
+    renderApp(['/student/weeks/2026-W50']);
+
+    const rightRail = await screen.findByRole('complementary', { name: /projects and directions/i });
+    expect(await screen.findByText('Completed literature coding.')).toBeInTheDocument();
+
+    // Saved project still shows "✓ Saved in W50" as non-interactive text
+    expect(await within(rightRail).findByText('✓ Saved in W50')).toBeInTheDocument();
+    expect(within(rightRail).queryByRole('button', { name: /✓ Saved in W50/i })).not.toBeInTheDocument();
+    // Unlogged project has no dead "+ Log in W50" button on a read-only week
+    expect(within(rightRail).queryByRole('button', { name: /\+ Log in W50/i })).not.toBeInTheDocument();
+
+    // Switching to an editable week restores "+ Log in W52"
+    const timelineNav = screen.getByRole('navigation', { name: /timeline months and weeks/i });
+    await user.click(await within(timelineNav).findByRole('button', { name: /W52/i }));
+    expect(await screen.findByLabelText('Overall Progress')).toBeInTheDocument();
+    expect(await within(rightRail).findAllByRole('button', { name: /\+ Log in W52/i })).toHaveLength(2);
   });
 });

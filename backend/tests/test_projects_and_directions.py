@@ -1410,3 +1410,40 @@ async def test_team_notes_separates_explicit_and_general_and_deduplicates_same_t
         for c in (admin_c, bob_c, outsider_c, alumni_c):
             await c.aclose()
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_project_detail_notes_limit_bounds(
+    db_session: AsyncSession,
+    test_engine: AsyncEngine,
+) -> None:
+    admin = await _seed_user(
+        db_session,
+        email="limit-admin@zjnu.edu.cn",
+        name="Limit Admin",
+        role=UserRole.ADMIN,
+    )
+    project = Project(
+        title="Long Running Project",
+        thesis="Multi-year notes pagination check",
+        status=ProjectStatus.ACTIVE,
+        progress_value=30,
+        created_by=admin.id,
+    )
+    db_session.add(project)
+    await db_session.commit()
+    await db_session.refresh(project)
+
+    admin_c = await _open_client_for_user(test_engine, admin.email)
+    try:
+        r_120 = await admin_c.get(f"/api/v1/projects/{project.id}?notes_limit=120")
+        assert r_120.status_code == 200, r_120.text
+
+        r_500 = await admin_c.get(f"/api/v1/projects/{project.id}?notes_limit=500")
+        assert r_500.status_code == 200, r_500.text
+
+        r_501 = await admin_c.get(f"/api/v1/projects/{project.id}?notes_limit=501")
+        assert r_501.status_code == 422, r_501.text
+    finally:
+        await admin_c.aclose()
+        app.dependency_overrides.clear()
