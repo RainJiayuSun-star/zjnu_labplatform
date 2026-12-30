@@ -197,7 +197,8 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
   });
 
   it('displays Alumni · Read-Only banner, Download my history action, and disables edit controls when is_active is false', async () => {
-    const user = userEvent.setup();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const alumniUser = makeUser({
       name: 'Wu Jing',
       email: 'wu.jing@zjnu.edu.cn',
@@ -255,6 +256,49 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
       );
       expect(clickSpy).toHaveBeenCalled();
     });
+
+    vi.advanceTimersByTime(1500);
+    expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:mock-history');
+  });
+
+  it('guards URL.revokeObjectURL timer when revokeObjectURL is unavailable during export cleanup', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const alumniUser = makeUser({
+      name: 'Wu Jing',
+      email: 'wu.jing@zjnu.edu.cn',
+      is_active: false,
+      participates_in_reports: false,
+      deactivated_at: '2026-06-30T10:00:00Z',
+    });
+
+    const createObjectUrlSpy = vi.fn(() => 'blob:mock-no-revoke');
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: createObjectUrlSpy,
+      revokeObjectURL: undefined,
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    fetch.mockImplementation(async (url) => {
+      if (url === '/api/v1/auth/me') return jsonResponse(alumniUser);
+      if (url.startsWith('/api/v1/me/export')) {
+        return new Response('# Lab History\n', {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/markdown; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="lab-history.md"',
+          },
+        });
+      }
+      return jsonResponse({ detail: 'Not Found' }, { status: 404 });
+    });
+
+    renderApp(['/account']);
+    await user.click(await screen.findByRole('button', { name: /download my history/i }));
+    await waitFor(() => expect(createObjectUrlSpy).toHaveBeenCalledTimes(1));
+
+    expect(() => vi.advanceTimersByTime(1500)).not.toThrow();
   });
 
   it('sends credentials: include and parses FastAPI error details in apiRequest', async () => {

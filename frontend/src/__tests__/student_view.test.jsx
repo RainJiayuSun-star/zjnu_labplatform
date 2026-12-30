@@ -1961,4 +1961,154 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(within(main).getByText('Other project explicit update.')).toBeInTheDocument();
     expect(within(main).queryByText('Stale proj-own-1 note')).not.toBeInTheDocument();
   });
+
+  it('clamps ProjectBlueprint notes pagination at 500 and hides Load older notes with a quiet cap notice', async () => {
+    const user = userEvent.setup();
+    const ownWithMany = {
+      ...OWN_PROJECT,
+      explicit_updates: [
+        {
+          id: 'exp-many-1',
+          kind: 'project_update',
+          label: '3. Experiments',
+          body_text: 'Latest project note.',
+          author_id: '11111111-1111-1111-1111-111111111111',
+          author_name: 'Lin Wei',
+          author_avatar_url: null,
+          report_id: 'rep-50',
+          week_key: '2026-W50',
+          week_start: '2026-12-07',
+          week_year: 2026,
+          stage_id: 'stage-2',
+          stage_label: '3. Experiments',
+          share_with_teammates: null,
+          created_at: '2026-12-10T08:00:00Z',
+        },
+      ],
+      general_context: [],
+      has_more_explicit: true,
+      has_more_general: false,
+    };
+
+    setupDefaultMocks({ myProjects: [ownWithMany] });
+    const baseFetch = fetch.getMockImplementation();
+    const requestedLimits = [];
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      if (parsed.pathname === '/api/v1/projects/proj-own-1' && parsed.searchParams.get('notes_limit')) {
+        requestedLimits.push(Number(parsed.searchParams.get('notes_limit')));
+        return jsonResponse(ownWithMany);
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/projects/proj-own-1']);
+
+    const main = await screen.findByRole('main');
+    expect(
+      await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
+    ).toBeInTheDocument();
+
+    for (let expected = 40; expected <= 500; expected += 20) {
+      await user.click(within(main).getByRole('button', { name: 'Load older notes' }));
+      await waitFor(() => expect(requestedLimits).toContain(expected));
+    }
+
+    expect(requestedLimits).toContain(120);
+    expect(requestedLimits[requestedLimits.length - 1]).toBe(500);
+    expect(within(main).queryByRole('button', { name: 'Load older notes' })).not.toBeInTheDocument();
+    expect(within(main).getByText('Showing the latest 500 notes')).toBeInTheDocument();
+  });
+
+  it('hides + Log in Wxx on read-only weeks while keeping Saved status and restoring + Log on editable weeks', async () => {
+    const user = userEvent.setup();
+    const secondOwnProject = {
+      ...OWN_PROJECT,
+      id: 'proj-own-2',
+      title: 'Classroom Discourse Coding',
+    };
+
+    setupDefaultMocks({
+      myProjects: [OWN_PROJECT, secondOwnProject],
+      reports: {
+        '2026-W50': {
+          week_key: '2026-W50',
+          week_start: '2026-12-07',
+          week_end: '2026-12-13',
+          bucket_year_month: '2026-12',
+          due_tag: null,
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: false,
+          is_within_window: false,
+          report: {
+            id: 'rep-50',
+            user_id: '11111111-1111-1111-1111-111111111111',
+            week_key: '2026-W50',
+            week_start: '2026-12-07',
+            week_end: '2026-12-13',
+            bucket_year_month: '2026-12',
+            overall_text: 'Completed literature coding.',
+            share_with_teammates: false,
+            next_goal_text: null,
+            status: 'ON_TRACK',
+            blocker_text: null,
+            request_resolved: false,
+            request_resolved_at: null,
+            resolved_by_id: null,
+            resolved_by_name: null,
+            seen_by_admin: true,
+            seen_at: '2026-12-14T08:00:00Z',
+            seen_by_id: 'admin-1',
+            seen_by_name: 'Dr. Sun',
+            edited_after_seen: false,
+            submitted_at: '2026-12-12T10:00:00Z',
+            updated_at: '2026-12-12T10:00:00Z',
+            project_updates: [
+              {
+                id: 'pu-2',
+                project_id: 'proj-own-2',
+                project_title: 'Classroom Discourse Coding',
+                stage_id: 'stage-2',
+                stage_label: '3. Experiments',
+                body_text: 'Finished coding batch.',
+                created_at: '2026-12-12T10:00:00Z',
+                updated_at: '2026-12-12T10:00:00Z',
+              },
+            ],
+            feedback: [],
+          },
+        },
+        '2026-W52': {
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_end: '2026-12-27',
+          bucket_year_month: '2026-12',
+          due_tag: 'Due Fri',
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: true,
+          is_within_window: true,
+          report: null,
+        },
+      },
+    });
+
+    renderApp(['/student/weeks/2026-W50']);
+
+    const rightRail = await screen.findByRole('complementary', { name: /projects and directions/i });
+    expect(await screen.findByText('Completed literature coding.')).toBeInTheDocument();
+
+    // Saved project still shows "✓ Saved in W50" as non-interactive text
+    expect(await within(rightRail).findByText('✓ Saved in W50')).toBeInTheDocument();
+    expect(within(rightRail).queryByRole('button', { name: /✓ Saved in W50/i })).not.toBeInTheDocument();
+    // Unlogged project has no dead "+ Log in W50" button on a read-only week
+    expect(within(rightRail).queryByRole('button', { name: /\+ Log in W50/i })).not.toBeInTheDocument();
+
+    // Switching to an editable week restores "+ Log in W52"
+    const timelineNav = screen.getByRole('navigation', { name: /timeline months and weeks/i });
+    await user.click(await within(timelineNav).findByRole('button', { name: /W52/i }));
+    expect(await screen.findByLabelText('Overall Progress')).toBeInTheDocument();
+    expect(await within(rightRail).findAllByRole('button', { name: /\+ Log in W52/i })).toHaveLength(2);
+  });
 });

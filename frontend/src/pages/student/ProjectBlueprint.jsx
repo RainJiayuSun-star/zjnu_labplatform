@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { projectsApi } from '../../api/projects.js';
 import {
+  MAX_PROJECT_NOTES_LIMIT,
   ProjectCollaborationSection,
   ProjectMetaCard,
   ProjectReferencesSection,
@@ -216,9 +217,10 @@ export default function ProjectBlueprint() {
   }
 
   async function handleLoadMoreNotes() {
+    if (notesLimit >= MAX_PROJECT_NOTES_LIMIT) return;
     const requestedProjectId = projectRef.current?.id || project.id;
     const reqSeq = ++notesReqSeqRef.current;
-    const nextLimit = notesLimit + 20;
+    const nextLimit = Math.min(notesLimit + 20, MAX_PROJECT_NOTES_LIMIT);
     setLoadingMoreNotes(true);
     setNotesError('');
     try {
@@ -341,6 +343,7 @@ export default function ProjectBlueprint() {
         generalContext={project.general_context}
         hasMoreExplicit={Boolean(project.has_more_explicit)}
         hasMoreGeneral={Boolean(project.has_more_general)}
+        atNotesLimit={notesLimit >= MAX_PROJECT_NOTES_LIMIT}
         loadingMoreNotes={loadingMoreNotes}
         notesError={notesError}
         onLoadMoreNotes={handleLoadMoreNotes}

@@ -907,7 +907,9 @@ export default function ReportsOverview() {
                       }
                       className="font-medium text-[#194d79] hover:underline underline-offset-2 whitespace-nowrap"
                     >
-                      {weekShortLabel(req.week_key)} →
+                      {req.week_key.slice(0, 4) !== overview.week_key.slice(0, 4)
+                        ? `${weekShortLabel(req.week_key)} (${req.week_key.slice(0, 4)}) →`
+                        : `${weekShortLabel(req.week_key)} →`}
                     </Link>
                     {idx < earlierOpenRequests.length - 1 && (
                       <span className="text-[#8a96a8]">,</span>

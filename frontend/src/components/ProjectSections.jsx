@@ -4,6 +4,8 @@ import { UserAvatar } from './AccountMenu.jsx';
 import StatusPill from './StatusPill.jsx';
 import { formatWeekWithYear } from '../utils/dates.js';
 
+export const MAX_PROJECT_NOTES_LIMIT = 500;
+
 export function computeStageProgress(stages = [], status = 'ACTIVE') {
   if (status === 'COMPLETED') return 100;
   const total = stages.length;
@@ -954,6 +956,7 @@ export function ProjectCollaborationSection({
   generalContext,
   hasMoreExplicit = false,
   hasMoreGeneral = false,
+  atNotesLimit = false,
   loadingMoreNotes = false,
   notesError = '',
   onLoadMoreNotes,
@@ -1270,22 +1273,29 @@ export function ProjectCollaborationSection({
         </div>
       )}
 
-      {((hasMore && onLoadMoreNotes) || notesError) && (
+      {((hasMore && (atNotesLimit || onLoadMoreNotes)) || notesError) && (
         <div className="px-5 py-3 border-t border-[#eef0f5] bg-[#fcfcfd] flex flex-col items-center gap-2">
           {notesError && (
             <p role="alert" className="text-xs text-[#b42318]">
               {notesError}
             </p>
           )}
-          {hasMore && onLoadMoreNotes && (
-            <button
-              type="button"
-              disabled={loadingMoreNotes}
-              onClick={onLoadMoreNotes}
-              className="px-3.5 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#376593] hover:border-[#194d79] hover:text-[#194d79] disabled:opacity-60 cursor-pointer transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
-            >
-              {loadingMoreNotes ? 'Loading older notes...' : 'Load older notes'}
-            </button>
+          {hasMore && atNotesLimit ? (
+            <p className="text-xs text-[#8a96a8]">
+              Showing the latest {MAX_PROJECT_NOTES_LIMIT} notes
+            </p>
+          ) : (
+            hasMore &&
+            onLoadMoreNotes && (
+              <button
+                type="button"
+                disabled={loadingMoreNotes}
+                onClick={onLoadMoreNotes}
+                className="px-3.5 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#376593] hover:border-[#194d79] hover:text-[#194d79] disabled:opacity-60 cursor-pointer transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+              >
+                {loadingMoreNotes ? 'Loading older notes...' : 'Load older notes'}
+              </button>
+            )
           )}
         </div>
       )}

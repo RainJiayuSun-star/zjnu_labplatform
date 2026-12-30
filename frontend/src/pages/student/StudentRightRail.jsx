@@ -23,6 +23,7 @@ export default function StudentRightRail({
   onRetryProjects,
   onRetryDirections,
   targetWeekKey = null,
+  canLogInTargetWeek = true,
   draftProjectIds,
   savedProjectIds,
   selectedProjectId = null,
@@ -104,26 +105,40 @@ export default function StudentRightRail({
                     to={`/student/projects/${project.id}`}
                     selected={selectedProjectId === project.id}
                     action={
-                      !isAlumni && weekTag ? (
-                        <button
-                          type="button"
-                          onClick={() => onLogProjectInWeek?.(project.id)}
-                          title={`Jump to ${project.title} in ${weekTag}`}
-                          className={`font-medium cursor-pointer transition ${
-                            isDraft
-                              ? 'text-[#9a5b08] hover:text-[#7a4606]'
-                              : isSaved
-                                ? 'text-[#1f6b3b] hover:text-[#17512d]'
-                                : 'text-[#376593] hover:text-[#194d79]'
-                          }`}
-                        >
-                          {isDraft
-                            ? 'In draft'
+                      !isAlumni && weekTag
+                        ? canLogInTargetWeek
+                          ? (
+                              <button
+                                type="button"
+                                onClick={() => onLogProjectInWeek?.(project.id)}
+                                title={`Jump to ${project.title} in ${weekTag}`}
+                                className={`font-medium cursor-pointer transition ${
+                                  isDraft
+                                    ? 'text-[#9a5b08] hover:text-[#7a4606]'
+                                    : isSaved
+                                      ? 'text-[#1f6b3b] hover:text-[#17512d]'
+                                      : 'text-[#376593] hover:text-[#194d79]'
+                                }`}
+                              >
+                                {isDraft
+                                  ? 'In draft'
+                                  : isSaved
+                                    ? `✓ Saved in ${weekTag}`
+                                    : `+ Log in ${weekTag}`}
+                              </button>
+                            )
+                          : isDraft
+                            ? (
+                                <span className="font-medium text-[#9a5b08]">In draft</span>
+                              )
                             : isSaved
-                              ? `✓ Saved in ${weekTag}`
-                              : `+ Log in ${weekTag}`}
-                        </button>
-                      ) : null
+                              ? (
+                                  <span className="font-medium text-[#1f6b3b]">
+                                    ✓ Saved in {weekTag}
+                                  </span>
+                                )
+                              : null
+                        : null
                     }
                   />
                 );

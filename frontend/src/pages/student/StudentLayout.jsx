@@ -95,11 +95,18 @@ export default function StudentLayout() {
   const [pendingProjectBlock, setPendingProjectBlock] = useState(null);
   const [currentWeekDraftProjectIds, setCurrentWeekDraftProjectIds] = useState(() => new Set());
   const [currentWeekSavedProjectIds, setCurrentWeekSavedProjectIds] = useState(() => new Set());
+  const [currentWeekEditable, setCurrentWeekEditable] = useState(true);
   const blockSeqRef = useRef(0);
   const pendingNavYearRef = useRef(null);
   const timelineReqSeqRef = useRef(0);
 
   const isWeekRoute = location.pathname.startsWith('/student/weeks');
+
+  useEffect(() => {
+    if (!isWeekRoute) {
+      setCurrentWeekEditable(true);
+    }
+  }, [isWeekRoute]);
   const isMonthRoute = location.pathname.startsWith('/student/months/');
   const isProjectRoute = location.pathname.startsWith('/student/projects/');
   const isDirectionRoute = location.pathname.startsWith('/student/directions/');
@@ -418,6 +425,7 @@ export default function StudentLayout() {
       pendingProjectBlock,
       clearPendingProjectBlock,
       setCurrentWeekProjectStates,
+      setCurrentWeekEditable,
       backLink,
     }),
     [
@@ -444,6 +452,7 @@ export default function StudentLayout() {
       pendingProjectBlock,
       clearPendingProjectBlock,
       setCurrentWeekProjectStates,
+      setCurrentWeekEditable,
       backLink,
     ],
   );
@@ -489,6 +498,7 @@ export default function StudentLayout() {
         onRetryProjects={refreshProjects}
         onRetryDirections={refreshDirections}
         targetWeekKey={activeWeekKey}
+        canLogInTargetWeek={!isAlumni && !timeline?.is_read_only && currentWeekEditable}
         draftProjectIds={currentWeekDraftProjectIds}
         savedProjectIds={currentWeekSavedProjectIds}
         selectedProjectId={selectedProjectId}

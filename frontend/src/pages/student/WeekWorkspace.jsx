@@ -175,6 +175,7 @@ export default function WeekWorkspace() {
     pendingProjectBlock,
     clearPendingProjectBlock,
     setCurrentWeekProjectStates,
+    setCurrentWeekEditable,
   } = useOutletContext();
 
   const defaultWeekKey = timeline?.default_week_key || timeline?.current_week_key || null;
@@ -398,6 +399,24 @@ export default function WeekWorkspace() {
     () => () => setCurrentWeekProjectStates({ draftIds: new Set(), savedIds: new Set() }),
     [setCurrentWeekProjectStates],
   );
+
+  // Sync week editability to StudentLayout so StudentRightRail hides dead "+ Log in Wxx" actions
+  useEffect(() => {
+    if (hydratedWeekKey !== resolvedWeekKey) {
+      setCurrentWeekEditable(!isAlumni && !timelineReadOnly);
+      return;
+    }
+    setCurrentWeekEditable(!readOnly);
+  }, [
+    hydratedWeekKey,
+    resolvedWeekKey,
+    isAlumni,
+    timelineReadOnly,
+    readOnly,
+    setCurrentWeekEditable,
+  ]);
+
+  useEffect(() => () => setCurrentWeekEditable(true), [setCurrentWeekEditable]);
 
   function requestFocusProjectBlock(projectId) {
     focusSeqRef.current += 1;
