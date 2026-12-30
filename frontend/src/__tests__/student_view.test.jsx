@@ -641,6 +641,7 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(screen.queryByRole('button', { name: /invite collaborator/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /edit stages/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add stage/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /reorder /i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add reference/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument();
     expect(container.textContent).not.toMatch(/\d+\s*%/);
@@ -656,7 +657,8 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
       '65',
     );
     expect(within(main).getByRole('button', { name: /invite collaborator/i })).toBeInTheDocument();
-    expect(within(main).getByRole('button', { name: /edit stages/i })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: /\+ add stage/i })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: /reorder 1\. literature review/i })).toBeInTheDocument();
     expect(within(main).getByRole('button', { name: /\+ add reference/i })).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/%/);
   });
@@ -1059,8 +1061,7 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(await screen.findByText('Cannot remove member right now')).toBeInTheDocument();
 
     // Start overlapping stage add + reference add
-    await user.click(screen.getByRole('button', { name: 'Edit stages' }));
-    await user.click(screen.getByRole('button', { name: /\+ Add Stage \/ Loop/i }));
+    await user.click(screen.getByRole('button', { name: '+ Add stage' }));
     await user.type(screen.getByLabelText('New stage name'), '4. Manuscript Draft');
     await user.click(screen.getByRole('button', { name: /^Add Stage$/i }));
 
@@ -1731,7 +1732,7 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     }
   });
 
-  it('renders stage-led progress without slider, calm Edit stages mode, grouped Team & Recent Notes with year/links, and 2-row citation textarea (R10, R11, R18)', async () => {
+  it('renders stage-led progress without slider, direct-manipulation stage cards, grouped Team & Recent Notes with year/links, and 2-row citation textarea (R10, R11, R18)', async () => {
     const user = userEvent.setup();
     const projectWithNotes = {
       ...OWN_PROJECT,
@@ -1806,11 +1807,11 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     // No manual range slider
     expect(within(main).queryByRole('slider')).not.toBeInTheDocument();
 
-    // Calm read-only stages until "Edit stages" is clicked
-    expect(within(main).queryByRole('button', { name: /Move 1\. Literature Review/i })).not.toBeInTheDocument();
-    expect(within(main).queryByRole('button', { name: /\+ Add Stage \/ Loop/i })).not.toBeInTheDocument();
-    await user.click(within(main).getByRole('button', { name: 'Edit stages' }));
-    expect(within(main).getByRole('button', { name: /\+ Add Stage \/ Loop/i })).toBeInTheDocument();
+    // Direct-manipulation stages without "Edit stages" toggle
+    expect(within(main).queryByRole('button', { name: 'Edit stages' })).not.toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: '1. Literature Review' })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: 'Reorder 1. Literature Review' })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: '+ Add stage' })).toBeInTheDocument();
 
     // Reference external link includes ↗ icon and + Add Reference uses a 2-row textarea
     const refLink = within(main).getByRole('link', { name: /Pan et al\. \(2023\)/i });
@@ -1820,16 +1821,16 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(citationField.tagName).toBe('TEXTAREA');
     expect(citationField).toHaveAttribute('rows', '2');
 
-    // Grouped Team & Recent Notes: explicit updates separate from general context
+    // Team & Recent Notes shows explicit project updates only (no general context or member-count note)
     expect(within(main).getByText('Ran dyadic sync check across cohort B.')).toBeInTheDocument();
     expect(within(main).getByText('Dec 2026 · W53')).toBeInTheDocument();
     expect(within(main).getByRole('link', { name: /Dec 2026 · W50/i })).toHaveAttribute(
       'href',
       '/student/weeks/2026-W50',
     );
-    expect(within(main).getByText(/General Context/i)).toBeInTheDocument();
-    expect(within(main).getByText('Completed lab ethics refresher.')).toBeInTheDocument();
-    expect(within(main).getByText('Dec 2026 · W52')).toBeInTheDocument();
+    expect(within(main).queryByText(/General Context/i)).not.toBeInTheDocument();
+    expect(within(main).queryByText('Completed lab ethics refresher.')).not.toBeInTheDocument();
+    expect(within(main).queryByText(/lab members? on this project/i)).not.toBeInTheDocument();
   });
 
   it('preserves unsaved ProjectMetaCard drafts when clicking Edit details while already editing', async () => {

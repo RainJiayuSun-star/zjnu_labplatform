@@ -11,6 +11,10 @@
 }
 
 @layer base {
+  html {
+    scrollbar-gutter: stable;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #f9f9fd;
@@ -29,6 +33,10 @@
 
 .academic-blue:hover:not(:disabled) {
   background-color: #143e63;
+}
+
+[data-resizing="true"] > * {
+  transition: none !important;
 }
 
 .row-highlight {

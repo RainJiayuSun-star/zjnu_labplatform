@@ -39,7 +39,7 @@ export default function AnalyticsPage() {
 
   return (
     <main className="p-6 sm:p-8 bg-[#f9f9fd] min-w-0">
-      <div className="max-w-5xl mx-auto space-y-6">
+      <div className="max-w-5xl mx-auto w-full space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
             Analytics

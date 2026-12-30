@@ -5,7 +5,12 @@ import { directionsApi } from '../../api/directions.js';
 import { projectsApi } from '../../api/projects.js';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import ProjectCard from '../../components/ProjectCard.jsx';
-import StatusPill from '../../components/StatusPill.jsx';
+import {
+  SidebarResizeHandle,
+  SidebarToggleButton,
+  useSidebarFocusHandoff,
+  useSidebarState,
+} from '../../components/SidebarControls.jsx';
 import { ChevronIcon } from '../../components/Timeline.jsx';
 import {
   MAX_PROJECT_NOTES_LIMIT,
@@ -122,7 +127,6 @@ function ProjectDetailPane({
   onDirtyChange,
 }) {
   const [savingMeta, setSavingMeta] = useState(false);
-  const [metaEditKey, setMetaEditKey] = useState(0);
   const [savingStages, setSavingStages] = useState(false);
   const [savingRefs, setSavingRefs] = useState(false);
 
@@ -154,18 +158,6 @@ function ProjectDetailPane({
   const hasDirectUpdates =
     (project.explicit_updates || []).length > 0 ||
     (project.team_notes || []).some((n) => n.kind === 'project_update');
-  const rs = project.recent_summary;
-  const freshness =
-    project.status === 'COMPLETED'
-      ? { label: project.completed_at ? `Completed ${project.completed_at}` : 'Completed', warn: false }
-      : project.status === 'ARCHIVED'
-        ? { label: 'Archived', warn: false }
-        : rs?.direct_update_count_4w > 0
-          ? {
-              label: rs.latest_week_key ? `Updated ${weekShortLabel(rs.latest_week_key)}` : 'Updated recently',
-              warn: false,
-            }
-          : { label: 'No direct log (4w)', warn: true };
 
   async function handleSaveMeta(payload) {
     setSavingMeta(true);
@@ -288,43 +280,16 @@ function ProjectDetailPane({
   }
 
   return (
-    <div className="max-w-3xl space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1 min-w-0">
-          <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
-            {project.title}
-          </h2>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[#515f74]">
-            <StatusPill status={project.status} variant="badge" />
-            {isReadOnly && (
-              <span className="px-2 py-0.5 rounded-full bg-[#f1f3f7] text-[#515f74] border border-[#dce2ec]">
-                Read-only
-              </span>
-            )}
-            {project.active_stage_label && <span>{project.active_stage_label}</span>}
-            {project.lead_names && <span>· Lead: {project.lead_names}</span>}
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <span
-            className={`px-2.5 py-1 rounded-full text-xs font-medium shrink-0 ${
-              freshness.warn
-                ? 'bg-[#fef6e7] text-[#9a5b08]'
-                : 'bg-[#eef4f9] text-[#376593]'
-            }`}
-          >
-            {freshness.label}
+    <div className="max-w-5xl w-full space-y-6">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
+          {project.title}
+        </h2>
+        {isReadOnly && (
+          <span className="px-2 py-0.5 rounded-full text-xs bg-[#f1f3f7] text-[#515f74] border border-[#dce2ec]">
+            Read-only
           </span>
-          {canEdit && (
-            <button
-              type="button"
-              onClick={() => setMetaEditKey((n) => n + 1)}
-              className="px-3 py-1 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#194d79] hover:border-[#194d79] transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
-            >
-              Edit details
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
       {error && (
@@ -354,7 +319,6 @@ function ProjectDetailPane({
         project={project}
         canEdit={canEdit}
         saving={savingMeta}
-        editRequestKey={metaEditKey}
         onDirtyChange={setMetaDirty}
         onSave={handleSaveMeta}
       />
@@ -706,7 +670,7 @@ function DirectionDetailPane({
   }
 
   return (
-    <div className="max-w-3xl space-y-5">
+    <div className="max-w-5xl w-full space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
           {direction.title}
@@ -981,6 +945,23 @@ export default function ProjectsManager() {
   const [showNewDirectionForm, setShowNewDirectionForm] = useState(false);
   const [showArchivedDirections, setShowArchivedDirections] = useState(false);
   const [showArchivedProjects, setShowArchivedProjects] = useState(false);
+  const sidebar = useSidebarState();
+  const collapseBtnRef = useRef(null);
+  const expandBtnRef = useRef(null);
+  const sidebarShellRef = useRef(null);
+  useSidebarFocusHandoff(sidebar.collapsed, collapseBtnRef, expandBtnRef);
+  const [expandedSections, setExpandedSections] = useState(() => {
+    const initialTab = normalizedTabParam || 'active';
+    return {
+      active: initialTab === 'active',
+      directions: initialTab === 'directions',
+      completed: initialTab === 'completed',
+    };
+  });
+
+  useEffect(() => {
+    setExpandedSections((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+  }, [tab]);
 
   const loadedListRef = useRef(false);
   const projectsRef = useRef(projects);
@@ -1392,11 +1373,13 @@ export default function ProjectsManager() {
     if (projectId === selectedProjectId && tab !== 'directions') return;
     runWithDirtyGuard(() => {
       setDetailDirty(false);
+      setShowNewDirectionForm(false);
       setSelectedProjectId(projectId);
       const found = projects.find((p) => p.id === projectId);
       if (found) {
-        lastSelectedByTabRef.current[found.status === 'ACTIVE' ? 'active' : 'completed'] =
-          projectId;
+        const nextTab = found.status === 'ACTIVE' ? 'active' : 'completed';
+        setTab(nextTab);
+        lastSelectedByTabRef.current[nextTab] = projectId;
       }
       navigate(`/admin/projects/${projectId}`);
     });
@@ -1407,10 +1390,23 @@ export default function ProjectsManager() {
     runWithDirtyGuard(() => {
       setDetailDirty(false);
       setShowNewDirectionForm(false);
+      setTab('directions');
       setSelectedDirectionId(dirId);
       lastSelectedByTabRef.current.directions = dirId;
       navigate(`/admin/projects?tab=directions&direction=${encodeURIComponent(dirId)}`);
     });
+  }
+
+  function toggleSection(sectionKey) {
+    if (expandedSections[sectionKey]) {
+      setExpandedSections((prev) => ({ ...prev, [sectionKey]: false }));
+      return;
+    }
+    if (sectionKey === tab) {
+      setExpandedSections((prev) => ({ ...prev, [sectionKey]: true }));
+      return;
+    }
+    handleTabSwitch(sectionKey);
   }
 
   function handleTabSwitch(nextTab) {
@@ -1454,43 +1450,52 @@ export default function ProjectsManager() {
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-4rem)]">
-      {/* Left column: 3-way toggle + list */}
-      <aside className="lg:col-span-4 xl:col-span-3 bg-white border-b lg:border-b-0 lg:border-r border-[#e2e6ee] p-4 space-y-3">
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#f3f5f8] text-xs">
-          <button
-            type="button"
-            onClick={() => handleTabSwitch('active')}
-            className={`py-1.5 rounded-md font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#194d79] ${
-              tab === 'active' ? 'bg-white text-[#194d79] shadow-xs' : 'text-[#515f74]'
-            }`}
-          >
-            Active ({activeProjects.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => handleTabSwitch('directions')}
-            className={`py-1.5 rounded-md font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#194d79] ${
-              tab === 'directions' ? 'bg-white text-[#194d79] shadow-xs' : 'text-[#515f74]'
-            }`}
-          >
-            Directions ({openDirections.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => handleTabSwitch('completed')}
-            className={`py-1.5 rounded-md font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#194d79] ${
-              tab === 'completed' ? 'bg-white text-[#194d79] shadow-xs' : 'text-[#515f74]'
-            }`}
-          >
-            Done ({completedProjects.length})
-          </button>
+    <div
+      ref={sidebarShellRef}
+      data-sidebar-shell=""
+      style={{
+        '--sidebar-w': `${sidebar.effectiveWidth}px`,
+        '--sidebar-panel-w': `${sidebar.width}px`,
+      }}
+      className="relative flex flex-col lg:flex-row min-h-[calc(100vh-4rem)]"
+    >
+      {sidebar.collapsed && (
+        <SidebarToggleButton
+          ref={expandBtnRef}
+          collapsed
+          onClick={sidebar.toggleCollapsed}
+          className="hidden lg:inline-flex lg:absolute lg:top-4 lg:left-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs"
+        />
+      )}
+
+      {/* Left column: foldable sections matching Reports Timeline */}
+      <aside
+        aria-label="Projects and directions"
+        className={`bg-white border-b lg:border-b-0 border-[#e2e6ee] min-w-0 lg:overflow-hidden transition-[width,opacity,visibility] duration-200 ease-out lg:shrink-0 ${
+          sidebar.collapsed
+            ? 'lg:w-0 lg:opacity-0 lg:invisible'
+            : 'lg:w-[var(--sidebar-w)] lg:opacity-100'
+        }`}
+      >
+        <div className="p-3 space-y-1.5 lg:border-r border-[#e2e6ee] h-full lg:w-[var(--sidebar-panel-w)]">
+        <div className="flex items-center justify-between gap-2 px-1.5 pb-2 border-b border-[#eef0f5] min-h-[2rem]">
+          <span className="text-xs uppercase tracking-wider font-semibold text-[#515f74]">
+            Projects
+          </span>
+          {!sidebar.collapsed && (
+            <SidebarToggleButton
+              ref={collapseBtnRef}
+              collapsed={false}
+              onClick={sidebar.toggleCollapsed}
+              className="hidden lg:inline-flex"
+            />
+          )}
         </div>
 
         {loadingList ? (
-          <p className="text-xs text-[#515f74] py-2">Loading...</p>
+          <p className="text-xs text-[#515f74] py-2 px-1">Loading...</p>
         ) : listError ? (
-          <div role="alert" className="py-2 space-y-2 text-xs text-[#b42318]">
+          <div role="alert" className="py-2 px-1 space-y-2 text-xs text-[#b42318]">
             <p>{listError}</p>
             <button
               type="button"
@@ -1503,159 +1508,238 @@ export default function ProjectsManager() {
               Retry
             </button>
           </div>
-        ) : tab === 'directions' ? (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-xs text-[#515f74]">Proposed directions</span>
+        ) : (
+          <div className="divide-y divide-[#eef0f5] space-y-1">
+            {/* Active Projects */}
+            <div className="pb-3 space-y-2">
               <button
                 type="button"
-                onClick={() =>
-                  runWithDirtyGuard(() => {
-                    setDetailDirty(false);
-                    setShowNewDirectionForm(true);
-                    setCreateDirError('');
-                  })
-                }
-                className="text-xs font-medium text-[#194d79] hover:underline cursor-pointer"
+                aria-expanded={expandedSections.active}
+                onClick={() => toggleSection('active')}
+                className="w-full flex items-center justify-between px-1 py-1 text-[13px] font-semibold text-[#1c2430] hover:text-[#194d79] transition-colors cursor-pointer"
               >
-                + New Direction
-              </button>
-            </div>
-
-            {openDirections.length === 0 ? (
-              <p className="text-xs text-[#8a96a8] py-2">No active directions.</p>
-            ) : (
-              <div className="space-y-2">
-                {openDirections.map((d) => {
-                  const isSel = !showNewDirectionForm && selectedDirection?.id === d.id;
-                  const vis = visibilityMeta(d.visibility);
-                  return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() => handleSelectDirection(d.id)}
-                      className={`w-full text-left rounded-xl border p-3.5 space-y-2 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79] ${
-                        isSel
-                          ? 'border-[#194d79] bg-[#eef4f9]/40'
-                          : 'border-[#e2e6ee] bg-white hover:border-[#b5c2d4]'
-                      }`}
-                    >
-                      <div className="text-xs font-semibold text-[#194d79]">{d.title}</div>
-                      <div className="text-xs text-[#515f74]">{d.methods || 'TBD'}</div>
-                      <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
-                        <span className={`px-2 py-0.5 rounded-full font-medium ${vis.badgeClass}`}>
-                          {vis.badgeText}
-                        </span>
-                        <span className="text-[#515f74]">{d.interest_count ?? 0} interested</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {archivedDirections.length > 0 && (
-              <div className="pt-3 border-t border-[#eef0f5] space-y-2">
-                <button
-                  type="button"
-                  onClick={() => setShowArchivedDirections((prev) => !prev)}
-                  className="w-full flex items-center justify-between py-1 text-xs font-medium text-[#515f74] hover:text-[#194d79] cursor-pointer"
-                >
-                  <span>Archived ({archivedDirections.length})</span>
-                  <ChevronIcon
-                    open={showArchivedDirections}
-                    className="w-3.5 h-3.5 text-[#515f74] shrink-0"
-                  />
-                </button>
-                {showArchivedDirections && (
-                  <div className="space-y-2">
-                    {archivedDirections.map((d) => {
-                      const isSel = !showNewDirectionForm && selectedDirection?.id === d.id;
-                      return (
-                        <button
-                          key={d.id}
-                          type="button"
-                          onClick={() => handleSelectDirection(d.id)}
-                          className={`w-full text-left rounded-xl border p-3 space-y-1 transition cursor-pointer ${
-                            isSel
-                              ? 'border-[#194d79] bg-[#eef4f9]/40'
-                              : 'border-[#e2e6ee] bg-[#fcfcfd] hover:border-[#b5c2d4]'
-                          }`}
-                        >
-                          <div className="text-xs font-medium text-[#515f74]">{d.title}</div>
-                          <div className="text-xs text-[#8a96a8]">
-                            Archived · {d.methods || 'TBD'}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="space-y-2">
-              {(tab === 'active' ? activeProjects : completedProjects).map((p) => (
-                <ProjectCard
-                  key={p.id}
-                  project={p}
-                  selected={selectedProjectId === p.id}
-                  onClick={() => handleSelectProject(p.id)}
-                  meta={
-                    p.status === 'COMPLETED'
-                      ? p.completed_at
-                        ? `Completed: ${p.completed_at}`
-                        : 'Completed'
-                      : p.active_stage_label || 'In progress'
-                  }
+                <span>Active ({activeProjects.length})</span>
+                <ChevronIcon
+                  open={expandedSections.active}
+                  className="w-4 h-4 text-[#515f74] shrink-0"
                 />
-              ))}
-              {(tab === 'active' ? activeProjects : completedProjects).length === 0 && (
-                <p className="text-xs text-[#8a96a8] py-2">
-                  No {tab === 'active' ? 'active' : 'completed'} projects yet.
-                </p>
+              </button>
+              {expandedSections.active && (
+                <div className="space-y-2">
+                  {activeProjects.map((p) => (
+                    <ProjectCard
+                      key={p.id}
+                      project={p}
+                      selected={tab === 'active' && selectedProjectId === p.id}
+                      onClick={() => handleSelectProject(p.id)}
+                      meta={p.active_stage_label || 'In progress'}
+                    />
+                  ))}
+                  {activeProjects.length === 0 && (
+                    <p className="text-xs text-[#8a96a8] px-1 py-1">No active projects yet.</p>
+                  )}
+                </div>
               )}
             </div>
 
-            {tab === 'completed' && archivedProjects.length > 0 && (
-              <div className="pt-3 border-t border-[#eef0f5] space-y-2">
-                <button
-                  type="button"
-                  onClick={() => setShowArchivedProjects((prev) => !prev)}
-                  className="w-full flex items-center justify-between py-1 text-xs font-medium text-[#515f74] hover:text-[#194d79] cursor-pointer"
-                >
-                  <span>Archived ({archivedProjects.length})</span>
-                  <ChevronIcon
-                    open={showArchivedProjects}
-                    className="w-3.5 h-3.5 text-[#515f74] shrink-0"
-                  />
-                </button>
-                {showArchivedProjects && (
-                  <div className="space-y-2">
-                    {archivedProjects.map((p) => (
-                      <ProjectCard
-                        key={p.id}
-                        project={p}
-                        selected={selectedProjectId === p.id}
-                        onClick={() => handleSelectProject(p.id)}
-                        meta="Archived"
-                      />
-                    ))}
+            {/* Directions */}
+            <div className="py-3 space-y-2">
+              <button
+                type="button"
+                aria-expanded={expandedSections.directions}
+                onClick={() => toggleSection('directions')}
+                className="w-full flex items-center justify-between px-1 py-1 text-[13px] font-semibold text-[#1c2430] hover:text-[#194d79] transition-colors cursor-pointer"
+              >
+                <span>Directions ({openDirections.length})</span>
+                <ChevronIcon
+                  open={expandedSections.directions}
+                  className="w-4 h-4 text-[#515f74] shrink-0"
+                />
+              </button>
+              {expandedSections.directions && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-xs text-[#515f74]">Proposed directions</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        runWithDirtyGuard(() => {
+                          setDetailDirty(false);
+                          setTab('directions');
+                          setShowNewDirectionForm(true);
+                          setCreateDirError('');
+                        })
+                      }
+                      className="text-xs font-medium text-[#194d79] hover:underline cursor-pointer"
+                    >
+                      + New Direction
+                    </button>
                   </div>
-                )}
-              </div>
-            )}
+
+                  {openDirections.length === 0 ? (
+                    <p className="text-xs text-[#8a96a8] px-1 py-1">No active directions.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {openDirections.map((d) => {
+                        const isSel =
+                          tab === 'directions' &&
+                          !showNewDirectionForm &&
+                          selectedDirection?.id === d.id;
+                        const vis = visibilityMeta(d.visibility);
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => handleSelectDirection(d.id)}
+                            className={`w-full text-left rounded-xl border p-3.5 space-y-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79] ${
+                              isSel
+                                ? 'border-[#194d79] bg-[#eef4f9]/40'
+                                : 'border-[#e2e6ee] bg-white hover:border-[#b5c2d4]'
+                            }`}
+                          >
+                            <div className="text-xs font-semibold text-[#194d79]">{d.title}</div>
+                            <div className="text-xs text-[#515f74]">{d.methods || 'TBD'}</div>
+                            <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
+                              <span
+                                className={`px-2 py-0.5 rounded-full font-medium ${vis.badgeClass}`}
+                              >
+                                {vis.badgeText}
+                              </span>
+                              <span className="text-[#515f74]">
+                                {d.interest_count ?? 0} interested
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {archivedDirections.length > 0 && (
+                    <div className="pt-2 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowArchivedDirections((prev) => !prev)}
+                        className="w-full flex items-center justify-between px-1 py-1 text-xs font-medium text-[#515f74] hover:text-[#194d79] cursor-pointer"
+                      >
+                        <span>Archived ({archivedDirections.length})</span>
+                        <ChevronIcon
+                          open={showArchivedDirections}
+                          className="w-3.5 h-3.5 text-[#515f74] shrink-0"
+                        />
+                      </button>
+                      {showArchivedDirections && (
+                        <div className="space-y-2">
+                          {archivedDirections.map((d) => {
+                            const isSel =
+                              tab === 'directions' &&
+                              !showNewDirectionForm &&
+                              selectedDirection?.id === d.id;
+                            return (
+                              <button
+                                key={d.id}
+                                type="button"
+                                onClick={() => handleSelectDirection(d.id)}
+                                className={`w-full text-left rounded-xl border p-3 space-y-1 transition-colors cursor-pointer ${
+                                  isSel
+                                    ? 'border-[#194d79] bg-[#eef4f9]/40'
+                                    : 'border-[#e2e6ee] bg-[#fcfcfd] hover:border-[#b5c2d4]'
+                                }`}
+                              >
+                                <div className="text-xs font-medium text-[#515f74]">{d.title}</div>
+                                <div className="text-xs text-[#8a96a8]">
+                                  Archived · {d.methods || 'TBD'}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Done / Completed Projects */}
+            <div className="pt-3 space-y-2">
+              <button
+                type="button"
+                aria-expanded={expandedSections.completed}
+                onClick={() => toggleSection('completed')}
+                className="w-full flex items-center justify-between px-1 py-1 text-[13px] font-semibold text-[#1c2430] hover:text-[#194d79] transition-colors cursor-pointer"
+              >
+                <span>Done ({completedProjects.length})</span>
+                <ChevronIcon
+                  open={expandedSections.completed}
+                  className="w-4 h-4 text-[#515f74] shrink-0"
+                />
+              </button>
+              {expandedSections.completed && (
+                <div className="space-y-2">
+                  {completedProjects.map((p) => (
+                    <ProjectCard
+                      key={p.id}
+                      project={p}
+                      selected={tab === 'completed' && selectedProjectId === p.id}
+                      onClick={() => handleSelectProject(p.id)}
+                      meta={p.completed_at ? `Completed: ${p.completed_at}` : 'Completed'}
+                    />
+                  ))}
+                  {completedProjects.length === 0 && (
+                    <p className="text-xs text-[#8a96a8] px-1 py-1">No completed projects yet.</p>
+                  )}
+
+                  {archivedProjects.length > 0 && (
+                    <div className="pt-2 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowArchivedProjects((prev) => !prev)}
+                        className="w-full flex items-center justify-between px-1 py-1 text-xs font-medium text-[#515f74] hover:text-[#194d79] cursor-pointer"
+                      >
+                        <span>Archived ({archivedProjects.length})</span>
+                        <ChevronIcon
+                          open={showArchivedProjects}
+                          className="w-3.5 h-3.5 text-[#515f74] shrink-0"
+                        />
+                      </button>
+                      {showArchivedProjects && (
+                        <div className="space-y-2">
+                          {archivedProjects.map((p) => (
+                            <ProjectCard
+                              key={p.id}
+                              project={p}
+                              selected={tab === 'completed' && selectedProjectId === p.id}
+                              onClick={() => handleSelectProject(p.id)}
+                              meta="Archived"
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
+        </div>
       </aside>
 
+      {!sidebar.collapsed && (
+        <SidebarResizeHandle
+          width={sidebar.width}
+          onResizeEnd={sidebar.setWidth}
+          onReset={sidebar.resetWidth}
+          containerRef={sidebarShellRef}
+        />
+      )}
+
       {/* Main detail pane */}
-      <main className="lg:col-span-8 xl:col-span-9 p-6 sm:p-8 bg-[#f9f9fd] min-w-0">
+      <main className="flex-1 min-w-0 bg-[#f9f9fd] p-6 sm:p-8 lg:pl-[max(3.5rem,calc(50vw-32rem-var(--sidebar-w)))] lg:pr-8 transition-[padding] duration-200 ease-out">
         {tab === 'directions' ? (
           showNewDirectionForm ? (
-            <div className="max-w-3xl space-y-5">
+            <div className="max-w-5xl w-full space-y-6">
               <button
                 type="button"
                 onClick={() =>
@@ -1773,16 +1857,16 @@ export default function ProjectsManager() {
               onDirtyChange={setDetailDirty}
             />
           ) : (
-            <section className="max-w-3xl bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
+            <section className="max-w-5xl w-full bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
               Select or create a research direction to manage visibility and interest.
             </section>
           )
         ) : loadingDetail ? (
-          <div className="py-12 text-sm text-[#515f74]">Loading project...</div>
+          <div className="max-w-5xl w-full py-12 text-sm text-[#515f74]">Loading project...</div>
         ) : detailError ? (
           <section
             role="alert"
-            className="max-w-3xl bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318] flex flex-wrap items-center justify-between gap-3"
+            className="max-w-5xl w-full bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318] flex flex-wrap items-center justify-between gap-3"
           >
             <span>{detailError}</span>
             <button
@@ -1808,7 +1892,7 @@ export default function ProjectsManager() {
             onDirtyChange={setDetailDirty}
           />
         ) : (
-          <section className="max-w-3xl bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
+          <section className="max-w-5xl w-full bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
             No project selected.
           </section>
         )}

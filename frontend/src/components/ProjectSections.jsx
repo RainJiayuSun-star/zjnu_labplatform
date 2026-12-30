@@ -48,16 +48,6 @@ function formatRoleLabel(role) {
   return 'Collaborator';
 }
 
-function formatStageSummary(stages = [], status = 'ACTIVE') {
-  if (status === 'COMPLETED') return 'Completed';
-  if (stages.length === 0) return 'No stages yet';
-  const done = stages.filter((s) => s.status === 'DONE').length;
-  const active = stages.filter((s) => s.status === 'ACTIVE').length;
-  const parts = [`${done} of ${stages.length} ${stages.length === 1 ? 'stage' : 'stages'} done`];
-  if (active > 0) parts.push(`${active} active`);
-  return parts.join(' · ');
-}
-
 export function ProjectMetaCard({
   heading = 'Research Question',
   thesisLabel = 'Research Question / Thesis',
@@ -245,6 +235,140 @@ export function ProjectMetaCard({
   );
 }
 
+const STAGE_STATUS_ORDER = ['PLANNED', 'ACTIVE', 'DONE'];
+
+const STAGE_STATUS_META = {
+  PLANNED: {
+    label: 'Planned',
+    pillClass: 'bg-[#e8ecf2] text-[#515f74] hover:bg-[#dce2ec]',
+  },
+  ACTIVE: {
+    label: 'Active',
+    pillClass: 'bg-[#e6f0fa] text-[#194d79] hover:bg-[#d6e5f5]',
+  },
+  DONE: {
+    label: 'Done',
+    pillClass: 'bg-[#e5f3ea] text-[#1f6b3b] hover:bg-[#d4ebd9]',
+  },
+};
+
+function DragGripIcon() {
+  return (
+    <svg
+      viewBox="0 0 12 16"
+      className="w-3 h-4"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <circle cx="3.5" cy="3" r="1.25" />
+      <circle cx="8.5" cy="3" r="1.25" />
+      <circle cx="3.5" cy="8" r="1.25" />
+      <circle cx="8.5" cy="8" r="1.25" />
+      <circle cx="3.5" cy="13" r="1.25" />
+      <circle cx="8.5" cy="13" r="1.25" />
+    </svg>
+  );
+}
+
+function ChevronDownIcon({ className = '' }) {
+  return (
+    <svg
+      viewBox="0 0 12 12"
+      className={`w-3 h-3 shrink-0 ${className}`.trim()}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 4.5L6 7.5L9 4.5" />
+    </svg>
+  );
+}
+
+function StageStatusDropdown({ value, ariaLabel, disabled = false, onChange }) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
+  const current = STAGE_STATUS_META[value] ? value : 'PLANNED';
+  const meta = STAGE_STATUS_META[current];
+
+  useEffect(() => {
+    if (!open) return undefined;
+    function handleOutside(e) {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    }
+    function handleEscape(e) {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className="relative inline-flex">
+      <button
+        type="button"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        onClick={() => setOpen((cur) => !cur)}
+        className={`inline-flex items-center justify-center gap-1.5 min-w-[6.25rem] h-9 px-4 rounded-full text-xs font-medium whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79] ${meta.pillClass}`}
+      >
+        <span>{meta.label}</span>
+        <ChevronDownIcon className={open ? 'rotate-180 transition-transform' : 'transition-transform'} />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-label={ariaLabel}
+          className="absolute right-0 top-full mt-1.5 min-w-[7rem] rounded-xl border border-[#e2e6ee] bg-white p-1 shadow-lg z-30"
+        >
+          {STAGE_STATUS_ORDER.map((statusKey) => {
+            const optionMeta = STAGE_STATUS_META[statusKey];
+            const selected = statusKey === current;
+            return (
+              <button
+                key={statusKey}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  setOpen(false);
+                  if (statusKey !== current) onChange(statusKey);
+                }}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors cursor-pointer ${
+                  selected
+                    ? 'bg-[#f5f7fb] text-[#1c2430]'
+                    : 'text-[#515f74] hover:bg-[#f5f7fb] hover:text-[#1c2430]'
+                }`}
+              >
+                <span>{optionMeta.label}</span>
+                {selected && (
+                  <span className="text-[#194d79]" aria-hidden="true">
+                    ✓
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ProjectStagesSection({
   title = '',
   status = 'ACTIVE',
@@ -255,28 +379,58 @@ export function ProjectStagesSection({
   onDirtyChange,
   onSaveStages,
 }) {
-  const [editMode, setEditMode] = useState(false);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
   const [newTimeframe, setNewTimeframe] = useState('');
   const [newStatus, setNewStatus] = useState('PLANNED');
-  const [editingIndex, setEditingIndex] = useState(null);
+  const [editingField, setEditingField] = useState(null); // { idx, field: 'name' | 'timeframe' }
+  const [fieldDraft, setFieldDraft] = useState('');
   const [confirmRemoveIndex, setConfirmRemoveIndex] = useState(null);
-  const [editDraft, setEditDraft] = useState({ name: '', timeframe_label: '', status: 'PLANNED' });
+  const [draggingIndex, setDraggingIndex] = useState(null);
+  const [dropTargetIndex, setDropTargetIndex] = useState(null);
   const [error, setError] = useState('');
 
+  const inlineInputRef = useRef(null);
+  const newNameInputRef = useRef(null);
+  const handleRefs = useRef([]);
+  const pendingFocusHandleKeyRef = useRef(null);
+
   useEffect(() => {
-    if (!canEdit && editMode) {
-      setEditMode(false);
+    if (!canEdit) {
       setAdding(false);
-      setEditingIndex(null);
+      setEditingField(null);
       setConfirmRemoveIndex(null);
+      setDraggingIndex(null);
+      setDropTargetIndex(null);
       setError('');
     }
-  }, [canEdit, editMode]);
+  }, [canEdit]);
+
+  useEffect(() => {
+    if (editingField) {
+      inlineInputRef.current?.focus();
+      inlineInputRef.current?.select?.();
+    }
+  }, [editingField]);
+
+  useEffect(() => {
+    if (adding) {
+      newNameInputRef.current?.focus();
+    }
+  }, [adding]);
+
+  useEffect(() => {
+    const key = pendingFocusHandleKeyRef.current;
+    if (key === null) return;
+    const targetIdx = stages.findIndex((s, i) => (s.id || `idx-${i}`) === key);
+    if (targetIdx >= 0 && handleRefs.current[targetIdx]) {
+      handleRefs.current[targetIdx].focus();
+    }
+    pendingFocusHandleKeyRef.current = null;
+  }, [stages]);
 
   const hasUnsavedStageDraft =
-    (adding && (newName.trim() !== '' || newTimeframe.trim() !== '')) || editingIndex !== null;
+    (adding && (newName.trim() !== '' || newTimeframe.trim() !== '')) || editingField !== null;
 
   useEffect(() => {
     onDirtyChange?.(hasUnsavedStageDraft);
@@ -290,7 +444,6 @@ export function ProjectStagesSection({
       : computeStageProgress(stages, status);
   const clamped = Math.max(0, Math.min(100, Number.isFinite(derivedProgress) ? derivedProgress : 0));
   const isCompleted = status === 'COMPLETED';
-  const summaryLabel = formatStageSummary(stages, status);
 
   async function commitStages(nextStages) {
     setError('');
@@ -308,6 +461,62 @@ export function ProjectStagesSection({
       setError(err?.message || 'Unable to save stages.');
       return false;
     }
+  }
+
+  function startInlineEdit(idx, field) {
+    if (!canEdit || saving) return;
+    const stage = stages[idx];
+    if (!stage) return;
+    setConfirmRemoveIndex(null);
+    setAdding(false);
+    setError('');
+    setFieldDraft(field === 'name' ? stage.name || '' : stage.timeframe_label || '');
+    setEditingField({ idx, field });
+  }
+
+  function cancelInlineEdit() {
+    setEditingField(null);
+    setFieldDraft('');
+    setError('');
+  }
+
+  async function saveInlineEdit(idx, field) {
+    const stage = stages[idx];
+    if (!stage) {
+      cancelInlineEdit();
+      return;
+    }
+    const cleaned = fieldDraft.trim();
+    if (field === 'name') {
+      if (!cleaned) {
+        setError('Stage name is required.');
+        return;
+      }
+      if (cleaned === (stage.name || '')) {
+        cancelInlineEdit();
+        return;
+      }
+      const next = stages.map((s, i) => (i === idx ? { ...s, name: cleaned } : s));
+      const ok = await commitStages(next);
+      if (ok) cancelInlineEdit();
+      return;
+    }
+    if (cleaned === (stage.timeframe_label || '')) {
+      cancelInlineEdit();
+      return;
+    }
+    const next = stages.map((s, i) => (i === idx ? { ...s, timeframe_label: cleaned } : s));
+    const ok = await commitStages(next);
+    if (ok) cancelInlineEdit();
+  }
+
+  async function handleChangeStatus(idx, nextStatus) {
+    if (!canEdit || saving) return;
+    const stage = stages[idx];
+    if (!stage || stage.status === nextStatus) return;
+    setConfirmRemoveIndex(null);
+    const next = stages.map((s, i) => (i === idx ? { ...s, status: nextStatus } : s));
+    await commitStages(next);
   }
 
   async function handleAdd(e) {
@@ -329,26 +538,6 @@ export function ProjectStagesSection({
     }
   }
 
-  async function handleSaveEdit(idx) {
-    const name = editDraft.name.trim();
-    if (!name) {
-      setError('Stage name is required.');
-      return;
-    }
-    const next = stages.map((s, i) =>
-      i === idx
-        ? {
-            ...s,
-            name,
-            timeframe_label: editDraft.timeframe_label.trim(),
-            status: editDraft.status,
-          }
-        : s,
-    );
-    const ok = await commitStages(next);
-    if (ok) setEditingIndex(null);
-  }
-
   async function handleConfirmDelete(idx) {
     const next = stages.filter((_, i) => i !== idx);
     const ok = await commitStages(next);
@@ -358,91 +547,71 @@ export function ProjectStagesSection({
   async function handleMove(idx, delta) {
     const target = idx + delta;
     if (target < 0 || target >= stages.length) return;
+    const moved = stages[idx];
+    pendingFocusHandleKeyRef.current = moved?.id || `idx-${target}`;
     const next = [...stages];
     const [item] = next.splice(idx, 1);
     next.splice(target, 0, item);
     await commitStages(next);
   }
 
-  function handleExitEditMode() {
-    setEditMode(false);
-    setAdding(false);
-    setEditingIndex(null);
-    setConfirmRemoveIndex(null);
-    setError('');
+  async function handleReorderDrop(fromIdx, toIdx) {
+    setDraggingIndex(null);
+    setDropTargetIndex(null);
+    if (fromIdx === null || fromIdx === undefined || fromIdx === toIdx) return;
+    if (fromIdx < 0 || fromIdx >= stages.length || toIdx < 0 || toIdx >= stages.length) return;
+    const next = [...stages];
+    const [item] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, item);
+    await commitStages(next);
   }
-
-  const siblingLocked = editingIndex !== null || confirmRemoveIndex !== null;
 
   return (
     <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3 text-xs">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex flex-wrap items-baseline gap-2.5">
-          <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-            Procedures &amp; Stages
-          </h3>
-          <span className="text-xs text-[#515f74]">{summaryLabel}</span>
-        </div>
-
-        {canEdit && (
-          <div className="flex items-center gap-3">
-            {editMode && !adding && (
-              <button
-                type="button"
-                disabled={saving || siblingLocked}
-                onClick={() => {
-                  setAdding(true);
-                  setConfirmRemoveIndex(null);
-                  setError('');
-                }}
-                className="text-[#194d79] font-medium hover:underline cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79] rounded"
-              >
-                + Add Stage / Loop
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                if (editMode) {
-                  handleExitEditMode();
-                } else {
-                  setEditMode(true);
-                  setError('');
-                }
-              }}
-              className={`px-2.5 py-1 rounded-lg border font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79] ${
-                editMode
-                  ? 'border-[#194d79] bg-[#eef4f9] text-[#194d79]'
-                  : 'border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79]'
-              }`}
-            >
-              {editMode ? 'Done' : 'Edit stages'}
-            </button>
-          </div>
-        )}
+        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+          Procedures &amp; Stages
+        </h3>
       </div>
 
-      {/* Stage-led read-only progress bar */}
-      <div className="space-y-1">
-        <div
-          className="w-full h-1.5 rounded-full bg-[#e8ecf2] overflow-hidden"
-          role="progressbar"
-          aria-valuenow={clamped}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label={title ? `${title} progress` : 'Project progress'}
-        >
-          <div
-            className={`h-full rounded-full transition-all duration-200 ${
-              isCompleted ? 'bg-[#1f6b3b]' : 'bg-[#376593]'
-            }`}
-            style={{ width: `${clamped}%` }}
-          />
-        </div>
-        {editMode && (
-          <p className="text-xs text-[#8a96a8]">
-            Progress updates automatically when stage statuses change.
-          </p>
+      {/* Segmented stage-led progress bar (one segment per stage) */}
+      <div
+        className="flex items-center gap-1.5 w-full"
+        role="progressbar"
+        aria-valuenow={clamped}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={title ? `${title} progress` : 'Project progress'}
+      >
+        {stages.length === 0 ? (
+          <div className="h-2 flex-1 rounded-full bg-[#e8ecf2]" />
+        ) : (
+          stages.map((s, idx) => {
+            const segStatus = STAGE_STATUS_META[s.status] ? s.status : 'PLANNED';
+            const segMeta = STAGE_STATUS_META[segStatus];
+            const isDone = isCompleted || segStatus === 'DONE';
+            const isActive = !isCompleted && segStatus === 'ACTIVE';
+            return (
+              <div
+                key={s.id || idx}
+                data-stage-segment
+                data-stage-status={isCompleted ? 'DONE' : segStatus}
+                title={`${s.name} · ${isCompleted ? 'Done' : segMeta.label}`}
+                className="relative h-2 flex-1 rounded-full bg-[#e8ecf2] overflow-hidden"
+              >
+                {isDone && (
+                  <div
+                    className={`h-full w-full rounded-full transition-colors duration-200 ${
+                      isCompleted ? 'bg-[#1f6b3b]' : 'bg-[#376593]'
+                    }`}
+                  />
+                )}
+                {isActive && (
+                  <div className="h-full w-1/2 rounded-full bg-[#376593]/60 transition-all duration-200" />
+                )}
+              </div>
+            );
+          })
         )}
       </div>
 
@@ -452,166 +621,227 @@ export function ProjectStagesSection({
         </p>
       )}
 
-      {stages.length === 0 ? (
+      {stages.length === 0 && !adding ? (
         <p className="text-xs text-[#8a96a8]">No stages defined yet.</p>
       ) : (
-        <div className="divide-y divide-[#eef0f5] -my-2">
+        <div className="space-y-2">
           {stages.map((s, idx) => {
-            if (canEdit && editMode && editingIndex === idx) {
-              return (
-                <div key={s.id || idx} className="py-3 space-y-2">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div className="space-y-1">
-                      <label htmlFor={`stage-edit-name-${idx}`} className="block font-medium text-[#515f74]">
-                        Stage Name
-                      </label>
-                      <input
-                        id={`stage-edit-name-${idx}`}
-                        type="text"
-                        aria-label="Stage name"
-                        value={editDraft.name}
-                        onChange={(e) => setEditDraft((d) => ({ ...d, name: e.target.value }))}
-                        className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor={`stage-edit-time-${idx}`} className="block font-medium text-[#515f74]">
-                        Timeframe
-                      </label>
-                      <input
-                        id={`stage-edit-time-${idx}`}
-                        type="text"
-                        aria-label="Stage timeframe"
-                        value={editDraft.timeframe_label}
-                        onChange={(e) =>
-                          setEditDraft((d) => ({ ...d, timeframe_label: e.target.value }))
-                        }
-                        placeholder="e.g., Sep – Dec 2026"
-                        className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor={`stage-edit-status-${idx}`} className="block font-medium text-[#515f74]">
-                        Status
-                      </label>
-                      <select
-                        id={`stage-edit-status-${idx}`}
-                        aria-label="Stage status"
-                        value={editDraft.status}
-                        onChange={(e) => setEditDraft((d) => ({ ...d, status: e.target.value }))}
-                        className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
-                      >
-                        <option value="PLANNED">Planned</option>
-                        <option value="ACTIVE">Active</option>
-                        <option value="DONE">Done</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingIndex(null)}
-                      className="px-2.5 py-1 rounded-lg border border-[#d6dce6] text-[#515f74] cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => handleSaveEdit(idx)}
-                      className="academic-blue px-3 py-1 rounded-lg font-medium cursor-pointer disabled:opacity-60"
-                    >
-                      Save Stage
-                    </button>
-                  </div>
-                </div>
-              );
-            }
-
-            if (canEdit && editMode && confirmRemoveIndex === idx) {
-              return (
-                <div
-                  key={s.id || idx}
-                  className="py-2.5 px-3 -mx-3 rounded-lg bg-[#fffaf8] flex flex-wrap items-center justify-between gap-2"
-                >
-                  <span className="text-[#b42318]">
-                    Remove stage <span className="font-semibold">{s.name}</span>?
-                  </span>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => setConfirmRemoveIndex(null)}
-                      className="px-2.5 py-1 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => handleConfirmDelete(idx)}
-                      className="px-2.5 py-1 rounded-lg bg-[#b42318] text-white font-medium hover:bg-[#912018] cursor-pointer disabled:opacity-60"
-                    >
-                      {saving ? 'Removing...' : 'Confirm Remove'}
-                    </button>
-                  </div>
-                </div>
-              );
-            }
+            const stageStatus = STAGE_STATUS_META[s.status] ? s.status : 'PLANNED';
+            const statusMeta = STAGE_STATUS_META[stageStatus];
+            const isActiveStage = stageStatus === 'ACTIVE';
+            const isEditingName = editingField?.idx === idx && editingField?.field === 'name';
+            const isEditingTime = editingField?.idx === idx && editingField?.field === 'timeframe';
+            const isDragging = draggingIndex === idx;
+            const isDropTarget =
+              dropTargetIndex === idx && draggingIndex !== null && draggingIndex !== idx;
+            const isConfirmingRemove = canEdit && confirmRemoveIndex === idx;
 
             return (
-              <div key={s.id || idx} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium text-[#1c2430]">{s.name}</span>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {s.timeframe_label && (
-                    <span className="font-mono text-[#515f74]">{s.timeframe_label}</span>
-                  )}
-                  <StatusPill status={s.status} variant="badge" />
-                  {canEdit && editMode && (
-                    <div className="flex items-center gap-1 ml-1 text-[#8a96a8]">
-                      <button
-                        type="button"
-                        disabled={idx === 0 || saving || siblingLocked}
-                        onClick={() => handleMove(idx, -1)}
-                        aria-label={`Move ${s.name} up`}
-                        className="hover:text-[#194d79] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer px-1 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === stages.length - 1 || saving || siblingLocked}
-                        onClick={() => handleMove(idx, 1)}
-                        aria-label={`Move ${s.name} down`}
-                        className="hover:text-[#194d79] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer px-1 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
-                      >
-                        ↓
-                      </button>
-                      <button
-                        type="button"
-                        disabled={saving || siblingLocked}
-                        onClick={() => {
-                          setConfirmRemoveIndex(null);
-                          setEditingIndex(idx);
-                          setEditDraft({
-                            name: s.name,
-                            timeframe_label: s.timeframe_label || '',
-                            status: s.status || 'PLANNED',
-                          });
-                        }}
-                        className="hover:text-[#194d79] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer px-1 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        disabled={saving || siblingLocked}
-                        onClick={() => setConfirmRemoveIndex(idx)}
-                        className="hover:text-[#b42318] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer px-1 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
-                      >
-                        Remove
-                      </button>
+              <div
+                key={s.id || idx}
+                onDragOver={(e) => {
+                  if (!canEdit || draggingIndex === null || draggingIndex === idx) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  setDropTargetIndex(idx);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget) && dropTargetIndex === idx) {
+                    setDropTargetIndex(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  if (!canEdit) return;
+                  e.preventDefault();
+                  const raw = e.dataTransfer?.getData?.('text/plain');
+                  const parsedFrom =
+                    raw !== undefined && raw !== '' && Number.isFinite(Number(raw))
+                      ? Number(raw)
+                      : draggingIndex;
+                  handleReorderDrop(parsedFrom, idx);
+                }}
+                className={`rounded-xl bg-[#f5f7fb] px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 transition-opacity ${
+                  isDragging ? 'opacity-50' : ''
+                } ${isDropTarget ? 'outline-2 outline-[#194d79] outline-offset-1' : ''}`}
+              >
+                <div className="flex-1 min-w-[10rem] space-y-0.5">
+                  {canEdit && isEditingName ? (
+                    <input
+                      ref={inlineInputRef}
+                      type="text"
+                      aria-label="Stage name"
+                      value={fieldDraft}
+                      onChange={(e) => setFieldDraft(e.target.value)}
+                      onBlur={() => saveInlineEdit(idx, 'name')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          saveInlineEdit(idx, 'name');
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          cancelInlineEdit();
+                        }
+                      }}
+                      className={`block w-full rounded-md border border-[#194d79] bg-white px-2 py-0.5 -mx-2 text-[13px] leading-snug text-[#1c2430] focus:outline-none ${
+                        isActiveStage ? 'font-bold' : stageStatus === 'DONE' ? 'font-normal' : 'font-medium'
+                      }`}
+                    />
+                  ) : canEdit ? (
+                    <button
+                      type="button"
+                      onClick={() => startInlineEdit(idx, 'name')}
+                      title="Click to edit stage name"
+                      className={`block w-full max-w-full text-left rounded-md border border-transparent px-2 py-0.5 -mx-2 text-[13px] leading-snug hover:text-[#194d79] cursor-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#194d79] ${
+                        isActiveStage
+                          ? 'font-bold text-[#1c2430]'
+                          : stageStatus === 'DONE'
+                            ? 'font-normal text-[#515f74]'
+                            : 'font-medium text-[#1c2430]'
+                      }`}
+                    >
+                      {s.name}
+                    </button>
+                  ) : (
+                    <div
+                      className={`px-2 py-0.5 -mx-2 border border-transparent text-[13px] leading-snug ${
+                        isActiveStage
+                          ? 'font-bold text-[#1c2430]'
+                          : stageStatus === 'DONE'
+                            ? 'font-normal text-[#515f74]'
+                            : 'font-medium text-[#1c2430]'
+                      }`}
+                    >
+                      {s.name}
                     </div>
+                  )}
+
+                  {canEdit && isEditingTime ? (
+                    <input
+                      ref={inlineInputRef}
+                      type="text"
+                      aria-label="Stage timeframe"
+                      value={fieldDraft}
+                      placeholder="e.g., Sep – Dec 2026"
+                      onChange={(e) => setFieldDraft(e.target.value)}
+                      onBlur={() => saveInlineEdit(idx, 'timeframe')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          saveInlineEdit(idx, 'timeframe');
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          cancelInlineEdit();
+                        }
+                      }}
+                      className="block w-full max-w-[14rem] rounded-md border border-[#194d79] bg-white px-2 py-0.5 -mx-2 text-xs leading-snug font-mono text-[#515f74] focus:outline-none"
+                    />
+                  ) : canEdit ? (
+                    <button
+                      type="button"
+                      onClick={() => startInlineEdit(idx, 'timeframe')}
+                      title="Click to edit timeframe"
+                      className={`block max-w-[14rem] text-left rounded-md border border-transparent px-2 py-0.5 -mx-2 text-xs leading-snug hover:text-[#194d79] cursor-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#194d79] ${
+                        s.timeframe_label
+                          ? 'font-mono text-[#515f74]'
+                          : 'text-[#8a96a8]'
+                      }`}
+                    >
+                      {s.timeframe_label || 'Add timeframe'}
+                    </button>
+                  ) : (
+                    s.timeframe_label && (
+                      <div className="px-2 py-0.5 -mx-2 border border-transparent text-xs leading-snug font-mono text-[#515f74]">
+                        {s.timeframe_label}
+                      </div>
+                    )
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {canEdit ? (
+                    <StageStatusDropdown
+                      value={stageStatus}
+                      disabled={saving}
+                      ariaLabel={`${s.name} status: ${statusMeta.label}`}
+                      onChange={(nextStatus) => handleChangeStatus(idx, nextStatus)}
+                    />
+                  ) : (
+                    <StatusPill status={stageStatus} variant="badge" />
+                  )}
+
+                  {canEdit && (
+                    <>
+                      {isConfirmingRemove ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => setConfirmRemoveIndex(null)}
+                            className="inline-flex items-center justify-center h-9 px-4 rounded-full border border-[#d6dce6] bg-white text-[#515f74] font-medium hover:bg-[#f9f9fd] cursor-pointer disabled:opacity-60"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => handleConfirmDelete(idx)}
+                            className="inline-flex items-center justify-center h-9 px-4 rounded-full bg-[#b42318] text-white font-medium hover:bg-[#912018] cursor-pointer disabled:opacity-60"
+                          >
+                            {saving ? 'Removing...' : 'Confirm Remove'}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => {
+                            cancelInlineEdit();
+                            setAdding(false);
+                            setConfirmRemoveIndex(idx);
+                          }}
+                          aria-label={`Remove ${s.name}`}
+                          className="inline-flex items-center justify-center h-9 px-4 rounded-full font-medium text-[#515f74] hover:bg-[#fdecea] hover:text-[#b42318] transition-colors cursor-pointer disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+                        >
+                          Remove
+                        </button>
+                      )}
+
+                      <button
+                        ref={(el) => {
+                          handleRefs.current[idx] = el;
+                        }}
+                        type="button"
+                        draggable={!saving}
+                        disabled={saving}
+                        aria-label={`Reorder ${s.name}`}
+                        title="Drag or use Up/Down arrows to reorder"
+                        onDragStart={(e) => {
+                          setConfirmRemoveIndex(null);
+                          cancelInlineEdit();
+                          setDraggingIndex(idx);
+                          if (e.dataTransfer) {
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', String(idx));
+                          }
+                        }}
+                        onDragEnd={() => {
+                          setDraggingIndex(null);
+                          setDropTargetIndex(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowUp' && idx > 0) {
+                            e.preventDefault();
+                            handleMove(idx, -1);
+                          } else if (e.key === 'ArrowDown' && idx < stages.length - 1) {
+                            e.preventDefault();
+                            handleMove(idx, 1);
+                          }
+                        }}
+                        className="p-1 rounded text-[#8a96a8] hover:text-[#1c2430] cursor-grab active:cursor-grabbing touch-none disabled:opacity-30 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+                      >
+                        <DragGripIcon />
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -620,75 +850,81 @@ export function ProjectStagesSection({
         </div>
       )}
 
-      {canEdit && editMode && adding && (
-        <form onSubmit={handleAdd} className="pt-3 border-t border-[#eef0f5] space-y-2.5">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <div className="space-y-1">
-              <label htmlFor="stage-new-name" className="block font-medium text-[#515f74]">
-                Stage Name
-              </label>
-              <input
-                id="stage-new-name"
-                type="text"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="e.g., Pilot Runs"
-                aria-label="New stage name"
-                className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="stage-new-time" className="block font-medium text-[#515f74]">
-                Timeframe
-              </label>
-              <input
-                id="stage-new-time"
-                type="text"
-                value={newTimeframe}
-                onChange={(e) => setNewTimeframe(e.target.value)}
-                placeholder="Optional (e.g., Jan 2027)"
-                aria-label="New stage timeframe"
-                className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="stage-new-status" className="block font-medium text-[#515f74]">
-                Status
-              </label>
-              <select
-                id="stage-new-status"
-                value={newStatus}
-                onChange={(e) => setNewStatus(e.target.value)}
-                aria-label="New stage status"
-                className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
-              >
-                <option value="PLANNED">Planned</option>
-                <option value="ACTIVE">Active</option>
-                <option value="DONE">Done</option>
-              </select>
-            </div>
+      {canEdit && (adding ? (
+        <form
+          onSubmit={handleAdd}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              setAdding(false);
+              setError('');
+            }
+          }}
+          className="rounded-xl bg-[#f5f7fb] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex-1 min-w-[12rem] space-y-1.5">
+            <input
+              ref={newNameInputRef}
+              id="stage-new-name"
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="Stage name (e.g., Pilot Runs)"
+              aria-label="New stage name"
+              className="w-full rounded-md border border-[#d6dce6] bg-white px-2.5 py-1 text-[13px] font-medium text-[#1c2430] focus:outline-none focus:border-[#194d79]"
+            />
+            <input
+              id="stage-new-time"
+              type="text"
+              value={newTimeframe}
+              onChange={(e) => setNewTimeframe(e.target.value)}
+              placeholder="Timeframe (optional, e.g., Jan 2027)"
+              aria-label="New stage timeframe"
+              className="w-full max-w-[16rem] rounded-md border border-[#d6dce6] bg-white px-2.5 py-1 text-xs font-mono text-[#515f74] focus:outline-none focus:border-[#194d79]"
+            />
           </div>
-          <div className="flex items-center justify-end gap-2">
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <StageStatusDropdown
+              value={newStatus}
+              disabled={saving}
+              ariaLabel={`New stage status: ${STAGE_STATUS_META[newStatus].label}`}
+              onChange={(nextStatus) => setNewStatus(nextStatus)}
+            />
             <button
               type="button"
               onClick={() => {
                 setAdding(false);
                 setError('');
               }}
-              className="px-3 py-1.5 rounded-lg border border-[#d6dce6] text-[#515f74] cursor-pointer"
+              className="inline-flex items-center justify-center h-9 px-4 rounded-full border border-[#d6dce6] bg-white text-[#515f74] font-medium hover:bg-[#f9f9fd] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="academic-blue px-3 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
+              className="academic-blue inline-flex items-center justify-center h-9 px-4 rounded-full font-medium cursor-pointer disabled:opacity-60"
             >
               Add Stage
             </button>
           </div>
         </form>
-      )}
+      ) : (
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => {
+            cancelInlineEdit();
+            setConfirmRemoveIndex(null);
+            setAdding(true);
+            setError('');
+          }}
+          className="w-full rounded-xl border border-dashed border-[#d6dce6] px-4 py-2.5 text-left text-xs font-medium text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] hover:bg-[#f5f7fb]/60 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+        >
+          + Add stage
+        </button>
+      ))}
     </section>
   );
 }
@@ -797,9 +1033,7 @@ export function ProjectReferencesSection({
             return (
               <li
                 key={ref.id}
-                className={`py-2.5 flex flex-wrap items-start justify-between gap-3 ${
-                  confirming ? 'bg-[#fffaf8] -mx-3 px-3 rounded-lg' : ''
-                }`}
+                className="py-2.5 flex items-start justify-between gap-3"
               >
                 <div className="text-[#515f74] leading-relaxed min-w-0 flex-1">
                   {href ? (
@@ -820,13 +1054,12 @@ export function ProjectReferencesSection({
                 </div>
                 {canEdit && onDeleteReference && (
                   confirming ? (
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[#b42318]">Remove?</span>
+                    <div className="inline-flex items-center gap-1.5 shrink-0 -my-0.5">
                       <button
                         type="button"
                         disabled={removingId === ref.id}
                         onClick={() => setConfirmRemoveId(null)}
-                        className="px-2 py-0.5 rounded border border-[#d6dce6] bg-white text-[#515f74] cursor-pointer"
+                        className="px-2 py-0.5 rounded border border-[#d6dce6] bg-white text-[#515f74] leading-tight cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -1013,30 +1246,12 @@ export function ProjectCollaborationSection({
   const studentCandidates = candidates.filter((u) => u.role !== 'ADMIN');
   const adminCandidates = candidates.filter((u) => u.role === 'ADMIN');
 
-  const hasStructuredNotes =
-    explicitUpdates !== undefined || generalContext !== undefined;
-  let explicitList = [];
-  let generalList = [];
-  if (hasStructuredNotes) {
-    explicitList = explicitUpdates || [];
-    generalList = generalContext || [];
-  } else {
-    explicitList = teamNotes.filter((n) => n.kind === 'project_update');
-    const explicitKeys = new Set(
-      explicitList.map(
-        (n) => `${n.author_id}|${n.week_key}|${String(n.body_text || '').trim()}`,
-      ),
-    );
-    generalList = teamNotes.filter(
-      (n) =>
-        n.kind === 'overall_progress' &&
-        !explicitKeys.has(
-          `${n.author_id}|${n.week_key}|${String(n.body_text || '').trim()}`,
-        ),
-    );
-  }
+  const hasStructuredNotes = explicitUpdates !== undefined;
+  const explicitList = hasStructuredNotes
+    ? explicitUpdates || []
+    : teamNotes.filter((n) => n.kind === 'project_update');
 
-  const hasMore = Boolean(hasMoreExplicit || hasMoreGeneral);
+  const hasMore = Boolean(hasMoreExplicit);
 
   async function handleInvite(e) {
     e.preventDefault();
@@ -1061,14 +1276,9 @@ export function ProjectCollaborationSection({
   return (
     <section className="bg-white rounded-xl border border-[#e2e6ee] overflow-hidden">
       <div className="px-6 py-4 border-b border-[#eef0f5] bg-[#fcfcfd] flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-            {title}
-          </h3>
-          <p className="text-xs text-[#515f74] mt-0.5">
-            {members.length} {members.length === 1 ? 'lab member' : 'lab members'} on this project
-          </p>
-        </div>
+        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+          {title}
+        </h3>
         {canEdit && !inviting && (
           <button
             type="button"
@@ -1237,9 +1447,7 @@ export function ProjectCollaborationSection({
         </div>
         {explicitList.length === 0 ? (
           <div className="px-5 py-4 text-xs text-[#8a96a8]">
-            {generalList.length > 0
-              ? 'No direct project updates logged yet.'
-              : 'No team updates shared yet.'}
+            No project updates logged yet.
           </div>
         ) : (
           explicitList.map((item) => (
@@ -1252,26 +1460,6 @@ export function ProjectCollaborationSection({
           ))
         )}
       </div>
-
-      {/* Secondary general collaborator context */}
-      {generalList.length > 0 && (
-        <div className="divide-y divide-[#eef0f5] border-t border-[#e2e6ee] bg-[#fafbfd]">
-          <div className="px-5 py-2 bg-[#f4f6fa]/80 flex flex-wrap items-baseline justify-between gap-2">
-            <h4 className="text-xs uppercase tracking-wider font-semibold text-[#8a96a8]">
-              Collaborator Overall Progress · General Context ({generalList.length})
-            </h4>
-            <span className="text-xs text-[#8a96a8]">Not directly tagged to this project</span>
-          </div>
-          {generalList.map((item) => (
-            <NoteRow
-              key={item.id}
-              item={item}
-              badgeText={overallLabel}
-              noteWeekHrefBuilder={noteWeekHrefBuilder}
-            />
-          ))}
-        </div>
-      )}
 
       {((hasMore && (atNotesLimit || onLoadMoreNotes)) || notesError) && (
         <div className="px-5 py-3 border-t border-[#eef0f5] bg-[#fcfcfd] flex flex-col items-center gap-2">

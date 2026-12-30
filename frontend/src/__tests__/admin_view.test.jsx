@@ -1,11 +1,17 @@
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 
 import App from '../App.jsx';
 import { AuthProvider } from '../context/AuthContext.jsx';
+import {
+  DEFAULT_SIDEBAR_WIDTH,
+  SIDEBAR_STORAGE_KEY,
+  clampSidebarWidth,
+  loadSidebarPrefs,
+} from '../utils/sidebar.js';
 
 function jsonResponse(body, { status = 200, headers = {} } = {}) {
   return new Response(body === null ? null : JSON.stringify(body), {
@@ -497,6 +503,7 @@ function renderApp(initialEntries = ['/admin/reports'], { strictMode = false } =
 describe('Admin View', () => {
   beforeEach(() => {
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    window.localStorage.clear();
   });
 
   it('renders fixed-format Lab Summary, scrolls/expands attention item, keeps Seen independent of Resolve, and handles Undo', async () => {
@@ -843,7 +850,8 @@ describe('Admin View', () => {
     expect(screen.getByRole('heading', { name: 'Literature Reviewed' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Team & Recent Notes' })).toBeInTheDocument();
     expect(screen.getByText('Cohort B video coding reached kappa = 0.86.')).toBeInTheDocument();
-    expect(screen.getByText('Preprocessed 6 classroom dyads.')).toBeInTheDocument();
+    expect(screen.queryByText('Preprocessed 6 classroom dyads.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/lab members? on this project/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '+ Invite Collaborator' })).toBeInTheDocument();
 
     // Admin-only lifecycle controls on proj-1 (has updates -> no Delete)
@@ -878,7 +886,8 @@ describe('Admin View', () => {
     await user.click(screen.getByRole('button', { name: 'Start Active Project' }));
     await waitFor(() => expect(calls).toContain('POST /api/v1/admin/directions/dir-1/promote'));
     expect(await screen.findByRole('button', { name: 'Active (2)' })).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Novice Teacher Emotional Regulation (fNIRS)' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Mark Completed' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Novice Teacher Emotional Regulation (fNIRS)' })).toBeInTheDocument();
   });
 
   it('supports Analytics range selector and clicking a matrix cell jumps to /admin/reports/:weekKey?expand=:userId', async () => {
@@ -1284,36 +1293,41 @@ describe('Admin View', () => {
     const main = await screen.findByRole('main');
     expect(await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
 
-    // Enter calm stage edit mode, then editing first stage disables sibling stage buttons
-    await user.click(within(main).getByRole('button', { name: 'Edit stages' }));
-    const editButtons = within(main).getAllByRole('button', { name: 'Edit' });
-    // index 0 is Research Question Edit; index 1 is Literature Edit; index 2 is Data Collection Edit
-    await user.click(editButtons[1]);
-    expect(within(main).getByRole('button', { name: 'Move Data Collection up' })).toBeDisabled();
-    expect(within(main).getByRole('button', { name: 'Move Data Collection down' })).toBeDisabled();
-
-    // Change Literature to ACTIVE (and save), verifying active_stage_label updates immediately
-    await user.selectOptions(within(main).getByLabelText('Stage status'), 'ACTIVE');
-    await user.click(within(main).getByRole('button', { name: 'Save Stage' }));
+    // Select Active directly from the status dropdown
+    const litStatusBtn = within(main).getByRole('button', { name: /Literature status:/i });
+    await user.click(litStatusBtn);
+    const statusMenu = within(main).getByRole('listbox', { name: /Literature status:/i });
+    await user.click(within(statusMenu).getByRole('option', { name: 'Active' }));
     await waitFor(() =>
       expect(within(main).getByText(/active stage: Literature/i)).toBeInTheDocument(),
     );
 
-    // Invite Li Tao as LEAD -> lead_names updates immediately
+    // Inline click-to-edit stage title + Escape cancels without saving
+    await user.click(within(main).getByRole('button', { name: 'Literature' }));
+    expect(within(main).getByLabelText('Stage name')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(within(main).queryByLabelText('Stage name')).not.toBeInTheDocument();
+
+    // Keyboard reorder handle is present directly without Edit stages mode
+    expect(within(main).getByRole('button', { name: 'Reorder Literature' })).toBeInTheDocument();
+
+    // Invite Li Tao as LEAD -> Team roster updates immediately (redundant header Lead line removed)
     await user.click(within(main).getByRole('button', { name: '+ Invite Collaborator' }));
     await user.selectOptions(within(main).getByLabelText('Select collaborator'), 'stu-li');
     await user.selectOptions(within(main).getByLabelText('Member role'), 'LEAD');
     await user.click(within(main).getByRole('button', { name: 'Invite' }));
-    await waitFor(() =>
-      expect(within(main).getByText(/Lead: Zhao Lei, Li Tao/i)).toBeInTheDocument(),
-    );
+    await waitFor(() => {
+      expect(within(main).getByText('Li Tao')).toBeInTheDocument();
+      expect(within(main).getByText('Zhao Lei')).toBeInTheDocument();
+    });
 
-    // Remove Zhao Lei (with inline confirmation) -> lead_names updates to Li Tao
+    // Remove Zhao Lei (with inline confirmation) -> roster shows only Li Tao
     await user.click(within(main).getByRole('button', { name: 'Remove Zhao Lei' }));
     await user.click(within(main).getByRole('button', { name: 'Confirm Remove' }));
-    await waitFor(() =>
-      expect(within(main).getByText(/Lead: Li Tao/i)).toBeInTheDocument(),
-    );
+    await waitFor(() => {
+      expect(within(main).queryByText('Zhao Lei')).not.toBeInTheDocument();
+      expect(within(main).getByText('Li Tao')).toBeInTheDocument();
+    });
   });
 
   it('completes initial load for ReportsOverview under React StrictMode (R01)', async () => {
@@ -1775,9 +1789,13 @@ describe('Admin View', () => {
     await user.click(await screen.findByRole('button', { name: /W51/i }));
     await screen.findByRole('heading', { name: 'Week 51' });
 
-    // Honest in-app reminder copy, disabled already-reminded row, Remind All counts only un-reminded members
-    expect(screen.getByText(/no email or WeChat/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remind All (1)' })).toBeInTheDocument();
+    // Honest in-app reminder copy lives in a hover/focus tooltip on Remind All, not cluttering the header
+    const remindAllBtn = screen.getByRole('button', { name: 'Remind All (1)' });
+    const tooltipId = remindAllBtn.getAttribute('aria-describedby');
+    expect(tooltipId).toBeTruthy();
+    const tooltipEl = document.getElementById(tooltipId);
+    expect(tooltipEl).toHaveAttribute('role', 'tooltip');
+    expect(tooltipEl).toHaveTextContent('In-app reminders only — no email or WeChat message is sent.');
     const liRow = document.getElementById('member-row-stu-li');
     expect(within(liRow).getByRole('button', { name: /In-app reminder sent/i })).toBeDisabled();
     const chenRow = document.getElementById('member-row-stu-chen');
@@ -2300,7 +2318,7 @@ describe('Admin View', () => {
     await waitFor(() => expect(patchCalls[1]).toEqual({ is_active: false }));
   });
 
-  it('uses stage-led progress without slider, calm Edit stages mode, read-only COMPLETED default, grouped Team & Recent Notes, and direction URLs (R10, R11, R18)', async () => {
+  it('uses stage-led progress without slider, direct-manipulation stage cards, read-only COMPLETED default, grouped Team & Recent Notes, and direction URLs (R10, R11, R18)', async () => {
     const richActive = {
       ...ACTIVE_PROJ_1,
       progress_value: 40,
@@ -2408,26 +2426,32 @@ describe('Admin View', () => {
     // No manual range slider (R10)
     expect(within(main).queryByRole('slider')).not.toBeInTheDocument();
 
-    // Calm read-only stages until "Edit stages" is clicked (R18)
-    expect(within(main).queryByRole('button', { name: /Move 1\. Lit Review/i })).not.toBeInTheDocument();
-    expect(within(main).queryByRole('button', { name: /\+ Add Stage \/ Loop/i })).not.toBeInTheDocument();
-    await user.click(within(main).getByRole('button', { name: 'Edit stages' }));
-    expect(within(main).getByRole('button', { name: /Move 1\. Lit Review up/i })).toBeInTheDocument();
-    expect(within(main).getByRole('button', { name: /\+ Add Stage \/ Loop/i })).toBeInTheDocument();
-    await user.click(within(main).getByRole('button', { name: 'Done' }));
-    expect(within(main).queryByRole('button', { name: /\+ Add Stage \/ Loop/i })).not.toBeInTheDocument();
+    // Segmented progress bar renders one segment per stage with matching status
+    const progressBar = within(main).getByRole('progressbar', { name: 'Teacher Empathy Hyperscanning progress' });
+    expect(
+      Array.from(progressBar.querySelectorAll('[data-stage-segment]')).map((el) => el.getAttribute('data-stage-status')),
+    ).toEqual(['DONE', 'PLANNED']);
 
-    // Grouped Team & Recent Notes with year labels, clickable links, and load-more (R11)
+    // Direct-manipulation stages without "Edit stages" toggle
+    expect(within(main).queryByRole('button', { name: 'Edit stages' })).not.toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: '1. Lit Review' })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: /1\. Lit Review status: Done/i })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: 'Reorder 1. Lit Review' })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: '+ Add stage' })).toBeInTheDocument();
+    // Clicking "+ Add stage" opens an inline editable row right at the bottom; Escape closes it
+    await user.click(within(main).getByRole('button', { name: '+ Add stage' }));
+    expect(within(main).getByLabelText('New stage name')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(within(main).getByRole('button', { name: '+ Add stage' })).toBeInTheDocument();
+
+    // Team & Recent Notes shows explicit project updates only (no general context or member-count note)
     const expSection = within(main).getByRole('heading', { name: /Project Updates/i }).closest('div').parentElement;
     expect(within(expSection).getByText('Finished PRISMA screening log.')).toBeInTheDocument();
     const expLink = within(expSection).getByRole('link', { name: /Dec 2026 · W53/i });
     expect(expLink).toHaveAttribute('href', '/admin/reports/2026-W53?expand=stu-chen');
-    const genHeader = within(main).getByText(/General Context/i).closest('div').parentElement;
-    expect(within(genHeader).getByText('Preprocessed general lab EEG queue.')).toBeInTheDocument();
-    expect(within(genHeader).getByRole('link', { name: /Dec 2026 · W52/i })).toHaveAttribute(
-      'href',
-      '/admin/reports/2026-W52?expand=stu-lin',
-    );
+    expect(within(main).queryByText(/General Context/i)).not.toBeInTheDocument();
+    expect(within(main).queryByText('Preprocessed general lab EEG queue.')).not.toBeInTheDocument();
+    expect(within(main).queryByText(/lab members? on this project/i)).not.toBeInTheDocument();
     await user.click(within(main).getByRole('button', { name: /Load older notes/i }));
     await waitFor(() => expect(getDetailCalls.some((q) => q.includes('notes_limit=40'))).toBe(true));
 
@@ -2450,7 +2474,8 @@ describe('Admin View', () => {
     expect(await within(main).findByRole('heading', { name: 'Preservice Empathy Meta-Analysis' })).toBeInTheDocument();
     expect(within(main).getByText('Read-only')).toBeInTheDocument();
     expect(within(main).getByRole('button', { name: 'Reopen' })).toBeInTheDocument();
-    expect(within(main).queryByRole('button', { name: 'Edit stages' })).not.toBeInTheDocument();
+    expect(within(main).queryByRole('button', { name: '+ Add stage' })).not.toBeInTheDocument();
+    expect(within(main).queryByRole('button', { name: /Reorder /i })).not.toBeInTheDocument();
     expect(within(main).queryByRole('button', { name: '+ Add Reference' })).not.toBeInTheDocument();
 
     // Directions tab encodes ?tab=directions&direction=<id>, groups Interested students first in Promote lead picker, and standardizes "Only me"
@@ -2849,5 +2874,177 @@ describe('Admin View', () => {
       'href',
       '/admin/reports/2025-W52',
     );
+  });
+
+  it('recovers from corrupted/empty localStorage and clamps sidebar widths safely', () => {
+    window.localStorage.clear();
+    expect(loadSidebarPrefs()).toEqual({ collapsed: false, width: DEFAULT_SIDEBAR_WIDTH });
+
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, '{not-valid-json');
+    expect(loadSidebarPrefs()).toEqual({ collapsed: false, width: DEFAULT_SIDEBAR_WIDTH });
+
+    window.localStorage.setItem(
+      SIDEBAR_STORAGE_KEY,
+      JSON.stringify({ collapsed: 'yes', width: 'NaN' }),
+    );
+    expect(loadSidebarPrefs()).toEqual({ collapsed: false, width: DEFAULT_SIDEBAR_WIDTH });
+
+    expect(clampSidebarWidth(100)).toBe(220);
+    expect(clampSidebarWidth(999)).toBe(420);
+    expect(clampSidebarWidth(320)).toBe(320);
+    expect(clampSidebarWidth(null)).toBe(DEFAULT_SIDEBAR_WIDTH);
+    expect(clampSidebarWidth('')).toBe(DEFAULT_SIDEBAR_WIDTH);
+    expect(clampSidebarWidth(false)).toBe(DEFAULT_SIDEBAR_WIDTH);
+  });
+
+  it('collapses and expands ReportsOverview sidebar with --sidebar-w update, localStorage persistence, and focus handoff', async () => {
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/weeks/2026-W52') {
+        return jsonResponse(makeWeekOverview({ week_key: '2026-W52' }));
+      }
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/reports/2026-W52']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
+    const collapseBtn = screen.getByRole('button', { name: 'Collapse sidebar' });
+    const layoutShell = collapseBtn.closest('[data-sidebar-shell]');
+    expect(layoutShell).toHaveStyle({ '--sidebar-w': '272px' });
+    expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(collapseBtn);
+
+    expect(layoutShell).toHaveStyle({ '--sidebar-w': '0px' });
+    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_STORAGE_KEY))).toEqual({
+      collapsed: true,
+      width: 272,
+    });
+    const expandBtn = await screen.findByRole('button', { name: 'Expand sidebar' });
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(expandBtn).toHaveFocus();
+
+    await user.click(expandBtn);
+
+    expect(layoutShell).toHaveStyle({ '--sidebar-w': '272px' });
+    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_STORAGE_KEY))).toEqual({
+      collapsed: false,
+      width: 272,
+    });
+    const restoredCollapseBtn = await screen.findByRole('button', { name: 'Collapse sidebar' });
+    expect(restoredCollapseBtn).toHaveFocus();
+  });
+
+  it('starts ProjectsManager collapsed when localStorage holds collapsed: true', async () => {
+    window.localStorage.setItem(
+      SIDEBAR_STORAGE_KEY,
+      JSON.stringify({ collapsed: true, width: 272 }),
+    );
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/projects') return jsonResponse([ACTIVE_PROJ_1]);
+      if (url.pathname === '/api/v1/directions') return jsonResponse([OPEN_DIR]);
+      if (url.pathname === '/api/v1/users') return jsonResponse([]);
+      if (url.pathname === '/api/v1/projects/proj-1') return jsonResponse(ACTIVE_PROJ_1);
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/projects/proj-1']);
+
+    expect(await screen.findByRole('heading', { name: ACTIVE_PROJ_1.title })).toBeInTheDocument();
+    const expandBtn = screen.getByRole('button', { name: 'Expand sidebar' });
+    expect(expandBtn.closest('[data-sidebar-shell]')).toHaveStyle({ '--sidebar-w': '0px' });
+    expect(screen.queryByRole('button', { name: 'Collapse sidebar' })).not.toBeInTheDocument();
+
+    // Expand and verify collapsing/re-opening the active section works
+    await user.click(expandBtn);
+    const activeToggle = await screen.findByRole('button', { name: 'Active (1)' });
+    expect(activeToggle).toHaveAttribute('aria-expanded', 'true');
+    await user.click(activeToggle);
+    expect(activeToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(activeToggle);
+    expect(activeToggle).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('resizes sidebar via pointer drag, disables transitions during drag, clamps to [220, 420], cleans up on blur, and resets on double-click', async () => {
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/weeks/2026-W52') {
+        return jsonResponse(makeWeekOverview({ week_key: '2026-W52' }));
+      }
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/admin/reports/2026-W52']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
+    const separator = screen.getByRole('separator', { name: 'Resize sidebar' });
+    const shell = separator.closest('[data-sidebar-shell]');
+    expect(separator).toHaveAttribute('aria-valuenow', '272');
+
+    // Helper: jsdom lacks full PointerEvent init support for clientX
+    function pointerEvent(type, clientX) {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'clientX', { value: clientX });
+      return ev;
+    }
+
+    // Drag 272 -> 360
+    fireEvent(separator, pointerEvent('pointerdown', 272));
+    expect(shell).toHaveAttribute('data-resizing', 'true');
+    expect(document.body.style.userSelect).toBe('none');
+    fireEvent(window, pointerEvent('pointermove', 360));
+    expect(shell).toHaveStyle({ '--sidebar-w': '360px' });
+    fireEvent(window, pointerEvent('pointerup', 360));
+    expect(shell).not.toHaveAttribute('data-resizing');
+    expect(document.body.style.userSelect).toBe('');
+    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_STORAGE_KEY))).toEqual({
+      collapsed: false,
+      width: 360,
+    });
+    expect(separator).toHaveAttribute('aria-valuenow', '360');
+
+    // Clamp max (900 -> 420)
+    fireEvent(separator, pointerEvent('pointerdown', 360));
+    fireEvent(window, pointerEvent('pointermove', 900));
+    expect(shell).toHaveStyle({ '--sidebar-w': '420px' });
+    fireEvent(window, pointerEvent('pointerup', 900));
+    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_STORAGE_KEY)).width).toBe(420);
+
+    // Clamp min (50 -> 220) and clean up on window blur mid-drag
+    fireEvent(separator, pointerEvent('pointerdown', 420));
+    expect(shell).toHaveAttribute('data-resizing', 'true');
+    fireEvent(window, pointerEvent('pointermove', 50));
+    expect(shell).toHaveStyle({ '--sidebar-w': '220px' });
+    fireEvent(window, new Event('blur'));
+    expect(shell).not.toHaveAttribute('data-resizing');
+    expect(document.body.style.userSelect).toBe('');
+    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_STORAGE_KEY)).width).toBe(220);
+
+    // Double-click resets to 272
+    fireEvent.doubleClick(separator);
+    expect(shell).toHaveStyle({ '--sidebar-w': '272px' });
+    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_STORAGE_KEY))).toEqual({
+      collapsed: false,
+      width: 272,
+    });
+
+    // Keyboard resizing (ArrowRight, Home, End, Enter reset)
+    fireEvent.keyDown(separator, { key: 'ArrowRight' });
+    expect(shell).toHaveStyle({ '--sidebar-w': '288px' });
+    fireEvent.keyDown(separator, { key: 'Home' });
+    expect(shell).toHaveStyle({ '--sidebar-w': '220px' });
+    fireEvent.keyDown(separator, { key: 'End' });
+    expect(shell).toHaveStyle({ '--sidebar-w': '420px' });
+    fireEvent.keyDown(separator, { key: 'Enter' });
+    expect(shell).toHaveStyle({ '--sidebar-w': '272px' });
   });
 });

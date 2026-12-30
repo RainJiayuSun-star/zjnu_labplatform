@@ -62,6 +62,7 @@ export default function Timeline({
   onRetry,
   emptyMessage = 'No reporting weeks available.',
   mobileSummaryLabel = null,
+  headerAction = null,
   footer = null,
   className = '',
 }) {
@@ -152,8 +153,9 @@ export default function Timeline({
 
   return (
     <aside
-      className={`bg-white border-b lg:border-b-0 lg:border-r border-[#e2e6ee] p-3 flex flex-col justify-between gap-3 lg:gap-4 ${className}`.trim()}
+      className={`bg-white border-b lg:border-b-0 border-[#e2e6ee] ${className}`.trim()}
     >
+      <div className="p-3 lg:border-r border-[#e2e6ee] flex flex-col justify-between gap-3 lg:gap-4 h-full lg:w-[var(--sidebar-panel-w,100%)]">
       <div className="space-y-1.5">
         {/* Compact mobile week switcher (<lg) */}
         <div className="flex lg:hidden items-center justify-between gap-2 px-1">
@@ -191,34 +193,37 @@ export default function Timeline({
         )}
 
         <div id={navPanelId} className={`${mobileOpen ? 'block' : 'hidden'} lg:block space-y-1.5`}>
-          <div className="flex items-center justify-between gap-2 px-1.5 pb-2 border-b border-[#eef0f5]">
+          <div className="flex items-center justify-between gap-2 px-1.5 pb-2 border-b border-[#eef0f5] min-h-[2rem]">
             <span className="text-xs uppercase tracking-wider font-semibold text-[#515f74]">
               Timeline
             </span>
-            {yearOptions.length === 1 ? (
-              <span className="text-xs font-medium text-[#515f74] tabular-nums">
-                {yearOptions[0]}
-              </span>
-            ) : yearOptions.length > 1 ? (
-              <div className="relative inline-flex items-center">
-                <select
-                  aria-label="Select year"
-                  value={year ?? yearOptions[0]}
-                  onChange={(e) => onYearChange?.(Number(e.target.value))}
-                  className="appearance-none text-xs font-medium text-[#1c2430] bg-white border border-[#d6dce6] hover:border-[#9fb0c7] rounded-lg pl-2.5 pr-7 py-1 focus:outline-none focus:border-[#194d79] cursor-pointer transition"
-                >
-                  {yearOptions.map((yr) => (
-                    <option key={yr} value={yr}>
-                      {yr}
-                    </option>
-                  ))}
-                </select>
-                <ChevronIcon
-                  open
-                  className="w-3.5 h-3.5 text-[#515f74] pointer-events-none absolute right-2"
-                />
-              </div>
-            ) : null}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {yearOptions.length === 1 ? (
+                <span className="text-xs font-medium text-[#515f74] tabular-nums">
+                  {yearOptions[0]}
+                </span>
+              ) : yearOptions.length > 1 ? (
+                <div className="relative inline-flex items-center">
+                  <select
+                    aria-label="Select year"
+                    value={year ?? yearOptions[0]}
+                    onChange={(e) => onYearChange?.(Number(e.target.value))}
+                    className="appearance-none text-xs font-medium text-[#1c2430] bg-white border border-[#d6dce6] hover:border-[#9fb0c7] rounded-lg pl-2.5 pr-7 py-1 focus:outline-none focus:border-[#194d79] cursor-pointer transition"
+                  >
+                    {yearOptions.map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronIcon
+                    open
+                    className="w-3.5 h-3.5 text-[#515f74] pointer-events-none absolute right-2"
+                  />
+                </div>
+              ) : null}
+              {headerAction}
+            </div>
           </div>
 
           <nav className="divide-y divide-[#eef0f5]" aria-label="Timeline months and weeks">
@@ -302,6 +307,7 @@ export default function Timeline({
           {footer}
         </div>
       )}
+      </div>
     </aside>
   );
 }

@@ -7,6 +7,12 @@ import StatusPill, {
   StatusMarker,
   statusDotLabel,
 } from '../../components/StatusPill.jsx';
+import {
+  SidebarResizeHandle,
+  SidebarToggleButton,
+  useSidebarFocusHandoff,
+  useSidebarState,
+} from '../../components/SidebarControls.jsx';
 import Timeline, { ChevronIcon } from '../../components/Timeline.jsx';
 import {
   formatTimestamp,
@@ -162,14 +168,18 @@ function MonthlyRollupView({ yearMonth }) {
   }, [yearMonth, retryKey]);
 
   if (loading) {
-    return <div className="py-12 text-sm text-[#515f74]">Loading monthly digest...</div>;
+    return (
+      <div className="max-w-5xl w-full py-12 text-sm text-[#515f74]">
+        Loading monthly digest...
+      </div>
+    );
   }
 
   if (error || !summary) {
     return (
       <section
         role="alert"
-        className="bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318] flex flex-wrap items-center justify-between gap-3"
+        className="max-w-5xl w-full bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318] flex flex-wrap items-center justify-between gap-3"
       >
         <span>{error || 'Monthly digest not found.'}</span>
         <button
@@ -198,7 +208,7 @@ function MonthlyRollupView({ yearMonth }) {
   const updates = summary.project_updates || [];
 
   return (
-    <div className="max-w-4xl space-y-5">
+    <div className="max-w-5xl w-full space-y-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
           {summary.label}
@@ -394,6 +404,11 @@ export default function ReportsOverview() {
   const [replyDrafts, setReplyDrafts] = useState({});
   const [replyErrors, setReplyErrors] = useState({});
   const [actionError, setActionError] = useState('');
+  const sidebar = useSidebarState();
+  const collapseBtnRef = useRef(null);
+  const expandBtnRef = useRef(null);
+  const sidebarShellRef = useRef(null);
+  useSidebarFocusHandoff(sidebar.collapsed, collapseBtnRef, expandBtnRef);
   const [seenBusyId, setSeenBusyId] = useState(null);
   const [resolveBusyId, setResolveBusyId] = useState(null);
   const [feedbackBusyId, setFeedbackBusyId] = useState(null);
@@ -716,9 +731,30 @@ export default function ReportsOverview() {
   );
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-4rem)]">
+    <div
+      ref={sidebarShellRef}
+      data-sidebar-shell=""
+      style={{
+        '--sidebar-w': `${sidebar.effectiveWidth}px`,
+        '--sidebar-panel-w': `${sidebar.width}px`,
+      }}
+      className="relative flex flex-col lg:flex-row min-h-[calc(100vh-4rem)]"
+    >
+      {sidebar.collapsed && (
+        <SidebarToggleButton
+          ref={expandBtnRef}
+          collapsed
+          onClick={sidebar.toggleCollapsed}
+          className="hidden lg:inline-flex lg:absolute lg:top-4 lg:left-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs"
+        />
+      )}
+
       <Timeline
-        className="lg:col-span-3 xl:col-span-2"
+        className={`lg:overflow-hidden transition-[width,opacity,visibility] duration-200 ease-out lg:shrink-0 ${
+          sidebar.collapsed
+            ? 'lg:w-0 lg:opacity-0 lg:invisible'
+            : 'lg:w-[var(--sidebar-w)] lg:opacity-100'
+        }`}
         year={selectedYear ?? timeline?.year}
         availableYears={timeline?.available_years || []}
         onYearChange={handleYearChange}
@@ -731,6 +767,16 @@ export default function ReportsOverview() {
         loading={loadingTimeline}
         error={timelineError}
         onRetry={handleRetryTimeline}
+        headerAction={
+          !sidebar.collapsed ? (
+            <SidebarToggleButton
+              ref={collapseBtnRef}
+              collapsed={false}
+              onClick={sidebar.toggleCollapsed}
+              className="hidden lg:inline-flex"
+            />
+          ) : null
+        }
         footer={
           timeline ? (
             <div className="flex items-center justify-between">
@@ -743,13 +789,22 @@ export default function ReportsOverview() {
         }
       />
 
-      <main className="lg:col-span-9 xl:col-span-10 p-6 sm:p-8 bg-[#f9f9fd] min-w-0">
+      {!sidebar.collapsed && (
+        <SidebarResizeHandle
+          width={sidebar.width}
+          onResizeEnd={sidebar.setWidth}
+          onReset={sidebar.resetWidth}
+          containerRef={sidebarShellRef}
+        />
+      )}
+
+      <main className="flex-1 min-w-0 bg-[#f9f9fd] p-6 sm:p-8 lg:pl-[max(3.5rem,calc(50vw-32rem-var(--sidebar-w)))] lg:pr-8 transition-[padding] duration-200 ease-out">
         {isMonthMode ? (
           <MonthlyRollupView yearMonth={yearMonth} />
         ) : !activeWeekKey && timelineError ? (
           <section
             role="alert"
-            className="max-w-4xl bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318] flex flex-wrap items-center justify-between gap-3"
+            className="max-w-5xl w-full bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318] flex flex-wrap items-center justify-between gap-3"
           >
             <span>{timelineError}</span>
             <button
@@ -761,15 +816,17 @@ export default function ReportsOverview() {
             </button>
           </section>
         ) : !activeWeekKey && !loadingTimeline ? (
-          <section className="max-w-4xl bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
+          <section className="max-w-5xl w-full bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
             No reporting weeks available.
           </section>
         ) : loadingOverview ? (
-          <div className="py-12 text-sm text-[#515f74]">Loading weekly reports...</div>
+          <div className="max-w-5xl w-full py-12 text-sm text-[#515f74]">
+            Loading weekly reports...
+          </div>
         ) : overviewError || !overview ? (
           <section
             role="alert"
-            className="max-w-4xl bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318] flex flex-wrap items-center justify-between gap-3"
+            className="max-w-5xl w-full bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318] flex flex-wrap items-center justify-between gap-3"
           >
             <span>{overviewError || 'Weekly overview not found.'}</span>
             <button
@@ -781,7 +838,7 @@ export default function ReportsOverview() {
             </button>
           </section>
         ) : (
-          <div className="max-w-4xl space-y-5">
+          <div className="max-w-5xl w-full space-y-6">
             {/* Header Row */}
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2.5">
@@ -1006,17 +1063,10 @@ export default function ReportsOverview() {
 
             {/* 3. Member Updates */}
             <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="space-y-0.5">
-                  <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                    Member Updates
-                  </h3>
-                  {!hideRemindButtons && missingRows.length > 0 && (
-                    <p className="text-xs text-[#8a96a8]">
-                      In-app reminders only — no email or WeChat message is sent.
-                    </p>
-                  )}
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+                  Member Updates
+                </h3>
                 <div className="flex items-center gap-3">
                   {remindNotice && (
                     <span className="text-xs text-[#1f6b3b]">{remindNotice}</span>
@@ -1028,17 +1078,26 @@ export default function ReportsOverview() {
                       </span>
                     )
                   ) : hideRemindButtons ? null : unremindedMissingRows.length > 0 ? (
-                    <button
-                      type="button"
-                      disabled={remindBusyKey === 'all'}
-                      onClick={() => handleRemind(null)}
-                      title="Records an in-app reminder only (no email or WeChat message is sent)"
-                      className="text-xs text-[#376593] hover:text-[#194d79] font-medium cursor-pointer disabled:opacity-60"
-                    >
-                      {remindBusyKey === 'all'
-                        ? 'Sending...'
-                        : `Remind All (${unremindedMissingRows.length})`}
-                    </button>
+                    <span className="relative group inline-flex items-center">
+                      <button
+                        type="button"
+                        disabled={remindBusyKey === 'all'}
+                        onClick={() => handleRemind(null)}
+                        aria-describedby="remind-all-tooltip"
+                        className="text-xs text-[#376593] hover:text-[#194d79] font-medium cursor-pointer disabled:opacity-60 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+                      >
+                        {remindBusyKey === 'all'
+                          ? 'Sending...'
+                          : `Remind All (${unremindedMissingRows.length})`}
+                      </button>
+                      <span
+                        id="remind-all-tooltip"
+                        role="tooltip"
+                        className="pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[16rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 z-20"
+                      >
+                        In-app reminders only — no email or WeChat message is sent.
+                      </span>
+                    </span>
                   ) : (
                     <span className="text-xs text-[#515f74]">All missing reminded</span>
                   )}
