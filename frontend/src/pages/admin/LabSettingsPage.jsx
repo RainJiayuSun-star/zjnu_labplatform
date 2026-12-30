@@ -1,33 +1,160 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { adminApi } from '../../api/admin.js';
 import { UserAvatar } from '../../components/AccountMenu.jsx';
+import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import { ChevronIcon } from '../../components/Timeline.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { formatAcademicMeta } from './AdminLayout.jsx';
 
 const DEFAULT_DEGREES = ['PhD', 'Master', 'Undergrad', 'Visiting'];
 
-function TempPasswordModal({ info, onClose }) {
-  const [copied, setCopied] = useState(false);
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-  async function handleCopy() {
+async function copyTextToClipboard(text) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
-      await navigator.clipboard?.writeText(info.tempPassword);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(text);
+      return true;
     } catch {
-      setCopied(false);
+      // Fall through to execCommand fallback (e.g., plain HTTP LAN origin)
+    }
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.left = '-9999px';
+    textarea.style.top = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const ok =
+      typeof document.execCommand === 'function' ? document.execCommand('copy') : false;
+    document.body.removeChild(textarea);
+    return Boolean(ok);
+  } catch {
+    return false;
+  }
+}
+
+function TempPasswordModal({ info, onClose }) {
+  const [copiedKey, setCopiedKey] = useState(null); // 'pw' | 'msg' | null
+  const [hasCopied, setHasCopied] = useState(false);
+  const [copyError, setCopyError] = useState('');
+  const [confirmingDismiss, setConfirmingDismiss] = useState(false);
+
+  const dialogRef = useRef(null);
+  const primaryCopyRef = useRef(null);
+  const restoreFocusRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  const hasCopiedRef = useRef(hasCopied);
+  const confirmingDismissRef = useRef(confirmingDismiss);
+
+  onCloseRef.current = onClose;
+  hasCopiedRef.current = hasCopied;
+  confirmingDismissRef.current = confirmingDismiss;
+
+  const loginMessage = [
+    `Lab Platform account ready for ${info.name}`,
+    `Sign-in URL: ${window.location.origin}/login`,
+    `Email: ${info.email}`,
+    `Temporary password: ${info.tempPassword}`,
+    'You will be required to change this password on first sign-in.',
+  ].join('\n');
+
+  useEffect(() => {
+    restoreFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    primaryCopyRef.current?.focus();
+
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (hasCopiedRef.current) {
+          onCloseRef.current?.();
+        } else if (confirmingDismissRef.current) {
+          setConfirmingDismiss(false);
+        } else {
+          setConfirmingDismiss(true);
+        }
+        return;
+      }
+
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll(FOCUSABLE_SELECTOR),
+        ).filter((el) => el instanceof HTMLElement);
+        if (focusable.length === 0) {
+          event.preventDefault();
+          dialogRef.current.focus();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (!dialogRef.current.contains(document.activeElement)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+          return;
+        }
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      const prev = restoreFocusRef.current;
+      restoreFocusRef.current = null;
+      if (prev && prev.isConnected && typeof prev.focus === 'function') {
+        prev.focus();
+      }
+    };
+  }, []);
+
+  async function handleCopy(text, key) {
+    setCopyError('');
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedKey(key);
+      setHasCopied(true);
+      setConfirmingDismiss(false);
+      setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1800);
+    } else {
+      setCopyError('Unable to copy automatically. Please select and copy the text manually.');
+    }
+  }
+
+  function handleRequestClose() {
+    if (hasCopied) {
+      onClose();
+    } else {
+      setConfirmingDismiss(true);
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#1c2430]/45 backdrop-blur-xs flex items-center justify-center p-4">
+    <div
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) handleRequestClose();
+      }}
+      className="fixed inset-0 z-50 bg-[#1c2430]/45 backdrop-blur-xs flex items-center justify-center p-4"
+    >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="temp-pw-title"
-        className="w-full max-w-md bg-white rounded-2xl border border-[#dce2ec] shadow-xl p-6 space-y-4 text-xs"
+        tabIndex={-1}
+        className="w-full max-w-md bg-white rounded-2xl border border-[#dce2ec] shadow-xl p-6 space-y-4 text-xs focus:outline-none"
       >
         <div className="space-y-1">
           <h3
@@ -48,41 +175,235 @@ function TempPasswordModal({ info, onClose }) {
             {info.tempPassword}
           </code>
           <button
+            ref={primaryCopyRef}
             type="button"
-            onClick={handleCopy}
-            className="shrink-0 px-2.5 py-1 rounded-md border border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#194d79] hover:text-white font-medium transition cursor-pointer"
+            onClick={() => handleCopy(info.tempPassword, 'pw')}
+            className="shrink-0 px-2.5 py-1 rounded-md border border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#194d79] hover:text-white font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
           >
-            {copied ? 'Copied' : 'Copy'}
+            {copiedKey === 'pw' ? 'Copied' : 'Copy'}
           </button>
         </div>
 
-        <div className="flex justify-end pt-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="academic-blue px-4 py-2 rounded-lg font-medium cursor-pointer"
-          >
-            Done
-          </button>
-        </div>
+        {copyError && (
+          <p role="alert" className="text-xs text-[#b42318]">
+            {copyError}
+          </p>
+        )}
+
+        {confirmingDismiss ? (
+          <div className="rounded-lg border border-[#f5c2bc] bg-[#fffaf8] p-3 space-y-2.5">
+            <p className="text-[#b42318]">
+              This temporary password has not been copied yet. Close anyway? It cannot be viewed
+              again without resetting.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmingDismiss(false)}
+                className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] font-medium cursor-pointer"
+              >
+                Go Back
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3 py-1.5 rounded-lg bg-[#b42318] text-white font-medium hover:bg-[#912018] cursor-pointer"
+              >
+                Close Without Copying
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => handleCopy(loginMessage, 'msg')}
+              className="px-3 py-2 rounded-lg border border-[#d6dce6] bg-white text-[#376593] hover:border-[#194d79] hover:text-[#194d79] font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+            >
+              {copiedKey === 'msg' ? 'Copied message' : 'Copy login message'}
+            </button>
+            <button
+              type="button"
+              onClick={handleRequestClose}
+              className="academic-blue px-4 py-2 rounded-lg font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+            >
+              Done
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
+function InlineMemberEditor({ member, isSelf, degreeOptions, busy, onSave, onCancel }) {
+  const [name, setName] = useState(member.name || '');
+  const [degreeTrack, setDegreeTrack] = useState(member.degree_track || '');
+  const [enrolledYear, setEnrolledYear] = useState(
+    member.enrolled_year ? String(member.enrolled_year) : '',
+  );
+  const [cohortYear, setCohortYear] = useState(
+    member.cohort_year ? String(member.cohort_year) : '',
+  );
+  const [role, setRole] = useState(member.role || 'STUDENT');
+  const [localError, setLocalError] = useState('');
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    const cleanedName = name.trim();
+    if (!cleanedName) {
+      setLocalError('Name is required.');
+      return;
+    }
+    const patch = {
+      name: cleanedName,
+      degree_track: degreeTrack.trim() || null,
+      enrolled_year: enrolledYear.trim() ? Number(enrolledYear.trim()) : null,
+      cohort_year: cohortYear.trim() ? Number(cohortYear.trim()) : null,
+    };
+    if (!isSelf && role !== member.role) {
+      patch.role = role;
+    }
+    setLocalError('');
+    try {
+      await onSave(patch);
+    } catch (err) {
+      setLocalError(err?.message || 'Unable to save member changes.');
+    }
+  }
+
+  const idPrefix = `edit-member-${member.id}`;
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="mt-3 pt-3 border-t border-[#eef0f5] space-y-3 text-xs"
+    >
+      {localError && (
+        <p role="alert" className="text-[#b42318]">
+          {localError}
+        </p>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="space-y-1">
+          <label htmlFor={`${idPrefix}-name`} className="block font-medium text-[#515f74]">
+            Full Name
+          </label>
+          <input
+            id={`${idPrefix}-name`}
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
+          />
+        </div>
+        <div className="space-y-1">
+          <label htmlFor={`${idPrefix}-degree`} className="block font-medium text-[#515f74]">
+            Degree Track
+          </label>
+          <input
+            id={`${idPrefix}-degree`}
+            type="text"
+            list="lab-degree-suggestions"
+            value={degreeTrack}
+            onChange={(e) => setDegreeTrack(e.target.value)}
+            placeholder="e.g., PhD Candidate"
+            className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
+          />
+        </div>
+        <div className="space-y-1">
+          <label htmlFor={`${idPrefix}-enrolled`} className="block font-medium text-[#515f74]">
+            Enrollment Year
+          </label>
+          <input
+            id={`${idPrefix}-enrolled`}
+            type="number"
+            min={1990}
+            max={2100}
+            value={enrolledYear}
+            onChange={(e) => setEnrolledYear(e.target.value)}
+            placeholder="e.g., 2025"
+            className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
+          />
+        </div>
+        <div className="space-y-1">
+          <label htmlFor={`${idPrefix}-cohort`} className="block font-medium text-[#515f74]">
+            Cohort Year
+          </label>
+          <input
+            id={`${idPrefix}-cohort`}
+            type="number"
+            min={1990}
+            max={2100}
+            value={cohortYear}
+            onChange={(e) => setCohortYear(e.target.value)}
+            placeholder="e.g., 2029"
+            className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-1 min-w-[180px]">
+          <label htmlFor={`${idPrefix}-role`} className="block font-medium text-[#515f74]">
+            Role
+          </label>
+          <select
+            id={`${idPrefix}-role`}
+            disabled={isSelf}
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] disabled:opacity-60"
+          >
+            <option value="STUDENT">Student</option>
+            <option value="ADMIN">Administrator</option>
+          </select>
+          {!isSelf && role !== member.role && (
+            <p className="text-[11px] text-[#9a5b08]">
+              Changing role alters administrator permissions immediately.
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+            className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
+          >
+            {busy ? 'Saving...' : 'Save Changes'}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
 export default function LabSettingsPage() {
   const { user: currentUser } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
 
   const [allUsers, setAllUsers] = useState([]);
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [refreshError, setRefreshError] = useState('');
 
   const [filterYear, setFilterYear] = useState('');
   const [filterDegree, setFilterDegree] = useState('');
   const initialLoadedRef = useRef(false);
   const requestSeqRef = useRef(0);
+  const [retryKey, setRetryKey] = useState(0);
 
+  const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newRole, setNewRole] = useState('STUDENT');
@@ -91,7 +412,9 @@ export default function LabSettingsPage() {
   const [newCohort, setNewCohort] = useState('');
   const [adding, setAdding] = useState(false);
 
+  const [editingMemberId, setEditingMemberId] = useState(null);
   const [busyUserId, setBusyUserId] = useState(null);
+  const [confirmAction, setConfirmAction] = useState(null); // { type: 'deactivate'|'reactivate'|'reset', member }
   const [tempPwModal, setTempPwModal] = useState(null);
 
   const fetchRoster = useCallback(async (year, degree) => {
@@ -107,16 +430,17 @@ export default function LabSettingsPage() {
     const seq = ++requestSeqRef.current;
     const isInitial = !initialLoadedRef.current;
     if (isInitial) {
-      initialLoadedRef.current = true;
       setLoading(true);
     }
     setError('');
+    setRefreshError('');
 
     fetchRoster(filterYear, filterDegree)
       .then((list) => {
         if (!active || seq !== requestSeqRef.current) return;
+        initialLoadedRef.current = true;
         setMembers(list);
-        if (isInitial && !filterYear && !filterDegree) {
+        if (!filterYear && !filterDegree) {
           setAllUsers(list);
         }
       })
@@ -132,29 +456,54 @@ export default function LabSettingsPage() {
     return () => {
       active = false;
     };
-  }, [filterYear, filterDegree, fetchRoster]);
+  }, [filterYear, filterDegree, fetchRoster, retryKey]);
 
   const yearOptions = useMemo(() => {
-    const years = new Set([2026, 2025, 2024, 2023]);
+    const years = new Set();
     allUsers.forEach((u) => {
-      if (u.enrolled_year) years.add(u.enrolled_year);
+      if (u.enrolled_year) years.add(Number(u.enrolled_year));
     });
-    return Array.from(years).sort((a, b) => b - a);
-  }, [allUsers]);
+    if (filterYear) years.add(Number(filterYear));
+    return Array.from(years)
+      .filter((y) => Number.isFinite(y))
+      .sort((a, b) => b - a);
+  }, [allUsers, filterYear]);
 
   const degreeOptions = useMemo(() => {
-    const degrees = new Set(DEFAULT_DEGREES);
+    const degrees = new Set();
     allUsers.forEach((u) => {
       if (u.degree_track) degrees.add(u.degree_track);
     });
+    DEFAULT_DEGREES.forEach((d) => degrees.add(d));
+    if (filterDegree) degrees.add(filterDegree);
     return Array.from(degrees);
-  }, [allUsers]);
+  }, [allUsers, filterDegree]);
 
   const allActiveCount = allUsers.filter((u) => u.is_active).length;
   const allInactiveCount = allUsers.filter((u) => !u.is_active).length;
   const activeMembers = members.filter((u) => u.is_active);
   const inactiveMembers = members.filter((u) => !u.is_active);
   const isFiltered = Boolean(filterYear || filterDegree);
+
+  async function refreshRosterIndependently(year, degree) {
+    setRefreshError('');
+    const seq = ++requestSeqRef.current;
+    try {
+      const refreshed = await fetchRoster(year, degree);
+      if (seq === requestSeqRef.current) {
+        setMembers(refreshed);
+        if (!year && !degree) {
+          setAllUsers(refreshed);
+        }
+      }
+    } catch (refreshErr) {
+      if (seq === requestSeqRef.current) {
+        setRefreshError(
+          `Member created, but the roster could not be refreshed: ${refreshErr?.message || 'Unknown error'}.`,
+        );
+      }
+    }
+  }
 
   async function handleAddMember(e) {
     e.preventDefault();
@@ -166,6 +515,8 @@ export default function LabSettingsPage() {
     }
     setAdding(true);
     setError('');
+    setRefreshError('');
+    let createdRes = null;
     try {
       const payload = {
         name: cleanedName,
@@ -176,30 +527,31 @@ export default function LabSettingsPage() {
       if (newDegree.trim()) payload.degree_track = newDegree.trim();
       if (newCohort.trim()) payload.cohort_year = Number(newCohort.trim());
 
-      const res = await adminApi.createUser(payload);
-      setAllUsers((prev) => [res.user, ...prev]);
-      const seq = ++requestSeqRef.current;
-      const refreshed = await fetchRoster(filterYear, filterDegree);
-      if (seq === requestSeqRef.current) {
-        setMembers(refreshed);
-      }
-      setNewName('');
-      setNewEmail('');
-      setNewRole('STUDENT');
-      setNewYear('');
-      setNewDegree('');
-      setNewCohort('');
-      setTempPwModal({
-        title: 'Temporary Password Created',
-        name: res.user.name,
-        email: res.user.email,
-        tempPassword: res.temp_password,
-      });
+      createdRes = await adminApi.createUser(payload);
     } catch (err) {
       setError(err?.message || 'Unable to add lab member.');
-    } finally {
       setAdding(false);
+      return;
     }
+
+    // Immediately show one-time temporary password modal BEFORE refreshing roster (R05).
+    setAllUsers((prev) => [createdRes.user, ...prev.filter((u) => u.id !== createdRes.user.id)]);
+    setTempPwModal({
+      title: 'Temporary Password Created',
+      name: createdRes.user.name,
+      email: createdRes.user.email,
+      tempPassword: createdRes.temp_password,
+    });
+    setNewName('');
+    setNewEmail('');
+    setNewRole('STUDENT');
+    setNewYear('');
+    setNewDegree('');
+    setNewCohort('');
+    setShowAddForm(false);
+    setAdding(false);
+
+    await refreshRosterIndependently(filterYear, filterDegree);
   }
 
   async function handleUpdateMember(member, patch) {
@@ -210,47 +562,127 @@ export default function LabSettingsPage() {
       const updated = await adminApi.updateUser(member.id, patch);
       setMembers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
       setAllUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      return updated;
     } catch (err) {
       setError(err?.message || 'Unable to update member.');
+      throw err;
     } finally {
       setBusyUserId(null);
     }
   }
 
-  async function handleResetPassword(member) {
-    if (busyUserId) return;
-    setBusyUserId(member.id);
-    setError('');
-    try {
-      const res = await adminApi.resetUserPassword(member.id);
-      setTempPwModal({
-        title: 'Password Reset',
-        name: member.name,
-        email: member.email,
-        tempPassword: res.temp_password,
-      });
-    } catch (err) {
-      setError(err?.message || 'Unable to reset password.');
-    } finally {
-      setBusyUserId(null);
+  async function handleSaveInlineEdit(member, patch) {
+    await handleUpdateMember(member, patch);
+    setEditingMemberId(null);
+  }
+
+  async function handleConfirmModalAction() {
+    if (!confirmAction || busyUserId) return;
+    const { type, member } = confirmAction;
+    if (type === 'deactivate') {
+      try {
+        await handleUpdateMember(member, { is_active: false });
+        setConfirmAction(null);
+      } catch {
+        setConfirmAction(null);
+      }
+      return;
+    }
+    if (type === 'reactivate') {
+      try {
+        await handleUpdateMember(member, { is_active: true });
+        setConfirmAction(null);
+      } catch {
+        setConfirmAction(null);
+      }
+      return;
+    }
+    if (type === 'reset') {
+      setBusyUserId(member.id);
+      setError('');
+      try {
+        const res = await adminApi.resetUserPassword(member.id);
+        setConfirmAction(null);
+        setTempPwModal({
+          title: 'Password Reset',
+          name: member.name,
+          email: member.email,
+          tempPassword: res.temp_password,
+        });
+      } catch (err) {
+        setError(err?.message || 'Unable to reset password.');
+        setConfirmAction(null);
+      } finally {
+        setBusyUserId(null);
+      }
     }
   }
+
+  const handleCloseTempPwModal = useCallback(() => {
+    setTempPwModal(null);
+  }, []);
+
+  function handleBack() {
+    if (location.key !== 'default') {
+      navigate(-1);
+    } else {
+      navigate('/admin/reports');
+    }
+  }
+
+  const confirmDialogConfig = confirmAction
+    ? confirmAction.type === 'deactivate'
+      ? {
+          title: `Deactivate ${confirmAction.member.name}?`,
+          description: `This marks ${confirmAction.member.name} as Alumni / inactive, immediately revokes all active sessions, and excludes them from future weekly tracking while preserving past history.`,
+          confirmLabel: 'Deactivate',
+          confirmVariant: 'danger',
+        }
+      : confirmAction.type === 'reactivate'
+        ? {
+            title: `Reactivate ${confirmAction.member.name}?`,
+            description: `This restores sign-in access for ${confirmAction.member.name}. You can adjust weekly reporting tracking afterwards.`,
+            confirmLabel: 'Reactivate',
+            confirmVariant: 'primary',
+          }
+        : {
+            title: `Reset password for ${confirmAction.member.name}?`,
+            description: `This generates a new one-time temporary password, requires a password change on next sign-in, and immediately revokes all active sessions for ${confirmAction.member.name}.`,
+            confirmLabel: 'Reset Password',
+            confirmVariant: 'danger',
+          }
+    : null;
 
   return (
     <main className="p-6 sm:p-8 bg-[#f9f9fd]">
       <div className="max-w-3xl mx-auto space-y-5">
         <div>
-          <Link
-            to="/admin/reports"
-            className="text-xs font-medium text-[#376593] hover:text-[#194d79]"
+          <button
+            type="button"
+            onClick={handleBack}
+            className="text-xs font-medium text-[#376593] hover:text-[#194d79] cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
           >
-            ← Back to Reports
-          </Link>
+            ← Back
+          </button>
         </div>
 
-        <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
-          Lab Settings
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
+            Lab Settings
+          </h2>
+          {!showAddForm && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddForm(true);
+                setError('');
+              }}
+              className="academic-blue px-4 py-2 rounded-lg text-xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+            >
+              + Add Member
+            </button>
+          )}
+        </div>
 
         {error && (
           <div
@@ -261,86 +693,151 @@ export default function LabSettingsPage() {
           </div>
         )}
 
-        {/* Add Lab Member */}
-        <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-4 text-xs">
-          <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-            Add Lab Member
-          </h3>
-          <form onSubmit={handleAddMember} className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <input
-                type="text"
-                aria-label="Full name"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="Full name"
-                className="rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
-              />
-              <input
-                type="email"
-                aria-label="School email"
-                value={newEmail}
-                onChange={(e) => setNewEmail(e.target.value)}
-                placeholder="School email (@zjnu.edu.cn)"
-                className="rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
-              />
-              <select
-                aria-label="Role"
-                value={newRole}
-                onChange={(e) => setNewRole(e.target.value)}
-                className="rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
+        {refreshError && (
+          <div
+            role="alert"
+            className="rounded-lg border border-[#f0ce8c] bg-[#fef6e7] px-4 py-2.5 text-xs text-[#9a5b08] flex flex-wrap items-center justify-between gap-2"
+          >
+            <span>{refreshError}</span>
+            <button
+              type="button"
+              onClick={() => setRetryKey((n) => n + 1)}
+              className="px-2.5 py-1 rounded border border-[#f0ce8c] bg-white text-[#9a5b08] font-medium cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        <datalist id="lab-degree-suggestions">
+          {degreeOptions.map((d) => (
+            <option key={d} value={d} />
+          ))}
+        </datalist>
+
+        {/* Collapsible Add Lab Member */}
+        {showAddForm && (
+          <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+                Add Lab Member
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddForm(false)}
+                className="text-[#515f74] hover:text-[#1c2430] cursor-pointer"
               >
-                <option value="STUDENT">Student</option>
-                <option value="ADMIN">Administrator</option>
-              </select>
-              <input
-                type="number"
-                aria-label="Enrollment year"
-                min={1990}
-                max={2100}
-                value={newYear}
-                onChange={(e) => setNewYear(e.target.value)}
-                placeholder="Enrolled (e.g. 2026)"
-                className="rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
-              />
+                Cancel
+              </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <input
-                type="text"
-                list="degree-track-options"
-                aria-label="Degree track"
-                value={newDegree}
-                onChange={(e) => setNewDegree(e.target.value)}
-                placeholder="Degree (optional, e.g. PhD)"
-                className="lg:col-span-2 rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
-              />
-              <datalist id="degree-track-options">
-                {DEFAULT_DEGREES.map((d) => (
-                  <option key={d} value={d} />
-                ))}
-              </datalist>
-              <input
-                type="number"
-                aria-label="Cohort year"
-                min={1990}
-                max={2100}
-                value={newCohort}
-                onChange={(e) => setNewCohort(e.target.value)}
-                placeholder="Cohort year (optional)"
-                className="rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
-              />
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  disabled={adding}
-                  className="w-full sm:w-auto academic-blue px-4 py-2 rounded-lg font-medium cursor-pointer disabled:opacity-60"
-                >
-                  {adding ? 'Adding...' : '+ Add Member'}
-                </button>
+            <form onSubmit={handleAddMember} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="add-member-name" className="block font-medium text-[#515f74]">
+                    Full Name
+                  </label>
+                  <input
+                    id="add-member-name"
+                    type="text"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder="e.g., Song Mei"
+                    className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="add-member-email" className="block font-medium text-[#515f74]">
+                    School Email
+                  </label>
+                  <input
+                    id="add-member-email"
+                    type="email"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    placeholder="name@zjnu.edu.cn"
+                    className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="add-member-role" className="block font-medium text-[#515f74]">
+                    Role
+                  </label>
+                  <select
+                    id="add-member-role"
+                    value={newRole}
+                    onChange={(e) => setNewRole(e.target.value)}
+                    className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
+                  >
+                    <option value="STUDENT">Student</option>
+                    <option value="ADMIN">Administrator</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="add-member-year" className="block font-medium text-[#515f74]">
+                    Enrollment Year
+                  </label>
+                  <input
+                    id="add-member-year"
+                    type="number"
+                    min={1990}
+                    max={2100}
+                    value={newYear}
+                    onChange={(e) => setNewYear(e.target.value)}
+                    placeholder="e.g., 2026"
+                    className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
+                  />
+                </div>
               </div>
-            </div>
-          </form>
-        </section>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                <div className="space-y-1 lg:col-span-2">
+                  <label htmlFor="add-member-degree" className="block font-medium text-[#515f74]">
+                    Degree Track
+                  </label>
+                  <input
+                    id="add-member-degree"
+                    type="text"
+                    list="lab-degree-suggestions"
+                    value={newDegree}
+                    onChange={(e) => setNewDegree(e.target.value)}
+                    placeholder="Optional (e.g., PhD, Master)"
+                    className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="add-member-cohort" className="block font-medium text-[#515f74]">
+                    Cohort Year
+                  </label>
+                  <input
+                    id="add-member-cohort"
+                    type="number"
+                    min={1990}
+                    max={2100}
+                    value={newCohort}
+                    onChange={(e) => setNewCohort(e.target.value)}
+                    placeholder="Optional"
+                    className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddForm(false)}
+                    className="px-3 py-2 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] font-medium cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={adding}
+                    className="academic-blue px-4 py-2 rounded-lg font-medium cursor-pointer disabled:opacity-60"
+                  >
+                    {adding ? 'Creating...' : 'Create Member'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </section>
+        )}
 
         {/* Lab Members Roster */}
         <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-4 text-xs">
@@ -433,69 +930,93 @@ export default function LabSettingsPage() {
                   const isSelf = currentUser?.id === m.id;
                   const meta = formatAcademicMeta(m);
                   const roleLabel = m.role === 'ADMIN' ? 'Administrator' : 'Student';
+                  const isEditing = editingMemberId === m.id;
                   return (
-                    <div
-                      key={m.id}
-                      id={`lab-member-${m.id}`}
-                      className="py-3 flex flex-wrap items-center justify-between gap-3"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <UserAvatar user={m} size="sm" />
-                        <div className="space-y-0.5 min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-[#1c2430]">{m.name}</span>
-                            <span className="text-[#8a96a8]">{m.email}</span>
+                    <div key={m.id} id={`lab-member-${m.id}`} className="py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <UserAvatar user={m} size="sm" />
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-[#1c2430]">{m.name}</span>
+                              <span className="text-[#8a96a8]">{m.email}</span>
+                              <span className="px-2 py-0.5 rounded-full bg-[#eaf6ee] text-[#1f6b3b] border border-[#cfe3d5] text-[11px] font-medium">
+                                ● Active
+                              </span>
+                            </div>
+                            <div className="text-[#515f74]">
+                              {meta ? `${meta} · ${roleLabel}` : roleLabel}
+                            </div>
                           </div>
-                          <div className="text-[#515f74]">
-                            {meta ? `${meta} · ${roleLabel}` : roleLabel}
-                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={busyUserId === m.id}
+                            onClick={() =>
+                              handleUpdateMember(m, {
+                                participates_in_reports: !m.participates_in_reports,
+                              }).catch(() => {})
+                            }
+                            title="Applies starting with future/current reporting periods; past history is preserved."
+                            className={`px-2.5 py-1 rounded-full border text-xs font-medium transition cursor-pointer disabled:opacity-60 ${
+                              m.participates_in_reports
+                                ? 'border-[#c7d9ea] bg-[#eef4f9] text-[#194d79]'
+                                : 'border-[#d6dce6] bg-white text-[#8a96a8] hover:text-[#515f74]'
+                            }`}
+                          >
+                            {m.participates_in_reports
+                              ? 'Weekly reports: On'
+                              : 'Weekly reports: Off'}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={busyUserId === m.id}
+                            onClick={() =>
+                              setEditingMemberId((cur) => (cur === m.id ? null : m.id))
+                            }
+                            className="px-2.5 py-1 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] font-medium transition cursor-pointer disabled:opacity-60"
+                          >
+                            {isEditing ? 'Close' : 'Edit'}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={busyUserId === m.id}
+                            onClick={() => setConfirmAction({ type: 'reset', member: m })}
+                            className="px-2.5 py-1 rounded-lg border border-[#d6dce6] bg-white text-[#376593] hover:border-[#194d79] hover:text-[#194d79] font-medium transition cursor-pointer disabled:opacity-60"
+                          >
+                            Reset Password
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isSelf || busyUserId === m.id}
+                            onClick={() => setConfirmAction({ type: 'deactivate', member: m })}
+                            title={
+                              isSelf
+                                ? 'You cannot deactivate your own account'
+                                : 'Mark member inactive / alumni'
+                            }
+                            className="px-2.5 py-1 rounded-lg border border-[#e7a9a2] bg-white text-[#b42318] hover:bg-[#fdecea] font-medium transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                          >
+                            Deactivate
+                          </button>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          disabled={busyUserId === m.id}
-                          onClick={() =>
-                            handleUpdateMember(m, {
-                              participates_in_reports: !m.participates_in_reports,
-                            })
-                          }
-                          title="Whether this member is tracked in weekly check-in counts"
-                          className={`px-2.5 py-1 rounded-full border text-xs font-medium transition cursor-pointer disabled:opacity-60 ${
-                            m.participates_in_reports
-                              ? 'border-[#c7d9ea] bg-[#eef4f9] text-[#194d79]'
-                              : 'border-[#d6dce6] bg-white text-[#8a96a8] hover:text-[#515f74]'
-                          }`}
-                        >
-                          {m.participates_in_reports
-                            ? 'Weekly reports: On'
-                            : 'Weekly reports: Off'}
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={busyUserId === m.id}
-                          onClick={() => handleResetPassword(m)}
-                          className="px-2.5 py-1 rounded-full border border-[#d6dce6] bg-white text-[#376593] hover:border-[#194d79] hover:text-[#194d79] font-medium transition cursor-pointer disabled:opacity-60"
-                        >
-                          Reset Password
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={isSelf || busyUserId === m.id}
-                          onClick={() => handleUpdateMember(m, { is_active: false })}
-                          title={
-                            isSelf
-                              ? 'You cannot deactivate your own account'
-                              : 'Click to mark inactive / alumni'
-                          }
-                          className="px-3 py-1 rounded-full border border-[#a7d7b8] bg-[#eaf6ee] text-[#1f6b3b] font-medium hover:bg-[#fef6e7] hover:border-[#f0ce8c] hover:text-[#9a5b08] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          ● Active
-                        </button>
-                      </div>
+                      {isEditing && (
+                        <InlineMemberEditor
+                          member={m}
+                          isSelf={isSelf}
+                          degreeOptions={degreeOptions}
+                          busy={busyUserId === m.id}
+                          onCancel={() => setEditingMemberId(null)}
+                          onSave={(patch) => handleSaveInlineEdit(m, patch)}
+                        />
+                      )}
                     </div>
                   );
                 })}
@@ -509,41 +1030,67 @@ export default function LabSettingsPage() {
                   <div className="divide-y divide-[#eef0f5]">
                     {inactiveMembers.map((m) => {
                       const meta = formatAcademicMeta(m);
+                      const isEditing = editingMemberId === m.id;
                       return (
                         <div
                           key={m.id}
                           id={`lab-member-${m.id}`}
-                          className="py-3 flex flex-wrap items-center justify-between gap-3 text-[#515f74]"
+                          className="py-3 text-[#515f74]"
                         >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <UserAvatar user={m} size="sm" />
-                            <div className="space-y-0.5 min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-medium text-[#515f74]">{m.name}</span>
-                                <span className="text-[#8a96a8]">{m.email}</span>
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <UserAvatar user={m} size="sm" />
+                              <div className="space-y-0.5 min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-medium text-[#515f74]">{m.name}</span>
+                                  <span className="text-[#8a96a8]">{m.email}</span>
+                                  <span className="px-2 py-0.5 rounded-full bg-[#f4f6fa] text-[#515f74] border border-[#dce2ec] text-[11px] font-medium">
+                                    ○ Alumni
+                                  </span>
+                                </div>
+                                {meta && <div className="text-[#8a96a8]">{meta}</div>}
                               </div>
-                              {meta && <div className="text-[#8a96a8]">{meta}</div>}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                disabled={busyUserId === m.id}
+                                onClick={() =>
+                                  setEditingMemberId((cur) => (cur === m.id ? null : m.id))
+                                }
+                                className="px-2.5 py-1 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] font-medium transition cursor-pointer disabled:opacity-60"
+                              >
+                                {isEditing ? 'Close' : 'Edit'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyUserId === m.id}
+                                onClick={() => setConfirmAction({ type: 'reset', member: m })}
+                                className="px-2.5 py-1 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] font-medium transition cursor-pointer disabled:opacity-60"
+                              >
+                                Reset Password
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyUserId === m.id}
+                                onClick={() => setConfirmAction({ type: 'reactivate', member: m })}
+                                className="px-2.5 py-1 rounded-lg border border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#194d79] hover:text-white font-medium transition cursor-pointer disabled:opacity-60"
+                              >
+                                Reactivate
+                              </button>
                             </div>
                           </div>
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              disabled={busyUserId === m.id}
-                              onClick={() => handleResetPassword(m)}
-                              className="px-2.5 py-1 rounded-full border border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] font-medium transition cursor-pointer disabled:opacity-60"
-                            >
-                              Reset Password
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyUserId === m.id}
-                              onClick={() => handleUpdateMember(m, { is_active: true })}
-                              title="Click to reactivate"
-                              className="px-3 py-1 rounded-full border border-[#d6dce6] bg-[#f4f6fa] text-[#515f74] font-medium hover:border-[#194d79] hover:text-[#194d79] transition cursor-pointer disabled:opacity-60"
-                            >
-                              ○ Inactive
-                            </button>
-                          </div>
+
+                          {isEditing && (
+                            <InlineMemberEditor
+                              member={m}
+                              isSelf={false}
+                              degreeOptions={degreeOptions}
+                              busy={busyUserId === m.id}
+                              onCancel={() => setEditingMemberId(null)}
+                              onSave={(patch) => handleSaveInlineEdit(m, patch)}
+                            />
+                          )}
                         </div>
                       );
                     })}
@@ -555,8 +1102,19 @@ export default function LabSettingsPage() {
         </section>
       </div>
 
+      <ConfirmDialog
+        open={Boolean(confirmDialogConfig)}
+        title={confirmDialogConfig?.title || ''}
+        description={confirmDialogConfig?.description || ''}
+        confirmLabel={confirmDialogConfig?.confirmLabel || 'Confirm'}
+        confirmVariant={confirmDialogConfig?.confirmVariant || 'primary'}
+        busy={Boolean(busyUserId)}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={handleConfirmModalAction}
+      />
+
       {tempPwModal && (
-        <TempPasswordModal info={tempPwModal} onClose={() => setTempPwModal(null)} />
+        <TempPasswordModal info={tempPwModal} onClose={handleCloseTempPwModal} />
       )}
     </main>
   );

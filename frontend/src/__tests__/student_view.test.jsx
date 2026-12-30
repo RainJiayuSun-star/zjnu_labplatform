@@ -619,12 +619,9 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(banner.textContent).toMatch(/reminder/i);
   });
 
-  it('renders Other Lab Projects read-only without edit controls and own ProjectBlueprint with manual progress slider and zero % text', async () => {
+  it('renders Other Lab Projects read-only without edit controls and own ProjectBlueprint with stage-led progress, no slider, and zero % text', async () => {
     const user = userEvent.setup();
-    const patched = [];
-    setupDefaultMocks({
-      onPatchProject: (id, body) => patched.push({ id, body }),
-    });
+    setupDefaultMocks();
 
     const { container } = renderApp(['/student/weeks/2026-W52']);
     expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
@@ -637,6 +634,7 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(await screen.findByRole('heading', { name: 'Metacognition Eye-Tracking' })).toBeInTheDocument();
     expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /invite collaborator/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /edit stages/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add stage/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add reference/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument();
@@ -644,21 +642,18 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
 
     // Now navigate to own project
     await user.click(screen.getByRole('link', { name: /Teacher Empathy Hyperscanning/i }));
-    expect(await screen.findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+    const main = screen.getByRole('main');
+    expect(await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
 
-    const slider = screen.getByRole('slider', { name: /project progress/i });
-    expect(slider).toHaveValue('65');
-    expect(screen.getByRole('button', { name: /invite collaborator/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /\+ add stage/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /\+ add reference/i })).toBeInTheDocument();
+    expect(within(main).queryByRole('slider')).not.toBeInTheDocument();
+    expect(within(main).getByRole('progressbar', { name: /Teacher Empathy Hyperscanning progress/i })).toHaveAttribute(
+      'aria-valuenow',
+      '65',
+    );
+    expect(within(main).getByRole('button', { name: /invite collaborator/i })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: /edit stages/i })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: /\+ add reference/i })).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/%/);
-
-    fireEvent.change(slider, { target: { value: '80' } });
-    await user.click(screen.getByRole('button', { name: /save progress/i }));
-
-    await waitFor(() => {
-      expect(patched).toEqual([{ id: 'proj-own-1', body: { progress_value: 80 } }]);
-    });
   });
 
   it('keeps Alumni WeekWorkspace read-only without Save and hides Other Lab Projects and Open Directions in StudentRightRail', async () => {
@@ -1047,16 +1042,19 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
       await screen.findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
     ).toBeInTheDocument();
 
-    // Delete reference error shows inline without unhandled rejection
+    // Delete reference error shows inline after inline confirmation without unhandled rejection
     const litSection = screen.getByRole('heading', { name: 'Literature Reviewed' }).closest('section');
     await user.click(within(litSection).getByRole('button', { name: 'Remove' }));
+    await user.click(within(litSection).getByRole('button', { name: 'Confirm Remove' }));
     expect(await within(litSection).findByText('Cannot delete reference right now')).toBeInTheDocument();
 
-    // Remove member error shows inline without unhandled rejection
+    // Remove member error shows inline after inline confirmation without unhandled rejection
     await user.click(screen.getByRole('button', { name: 'Remove Chen Yu' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm Remove' }));
     expect(await screen.findByText('Cannot remove member right now')).toBeInTheDocument();
 
     // Start overlapping stage add + reference add
+    await user.click(screen.getByRole('button', { name: 'Edit stages' }));
     await user.click(screen.getByRole('button', { name: /\+ Add Stage \/ Loop/i }));
     await user.type(screen.getByLabelText('New stage name'), '4. Manuscript Draft');
     await user.click(screen.getByRole('button', { name: /^Add Stage$/i }));
@@ -1714,5 +1712,253 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     } finally {
       vi.stubGlobal('ResizeObserver', originalRO);
     }
+  });
+
+  it('renders stage-led progress without slider, calm Edit stages mode, grouped Team & Recent Notes with year/links, and 2-row citation textarea (R10, R11, R18)', async () => {
+    const user = userEvent.setup();
+    const projectWithNotes = {
+      ...OWN_PROJECT,
+      progress_value: 70,
+      explicit_updates: [
+        {
+          id: 'exp-chen',
+          kind: 'project_update',
+          label: '3. Experiments',
+          body_text: 'Ran dyadic sync check across cohort B.',
+          author_id: '22222222-2222-2222-2222-222222222222',
+          author_name: 'Chen Yu',
+          author_avatar_url: null,
+          report_id: 'rep-chen',
+          week_key: '2026-W53',
+          week_start: '2026-12-28',
+          week_year: 2026,
+          stage_id: 'stage-2',
+          stage_label: '3. Experiments',
+          share_with_teammates: null,
+          created_at: '2026-12-30T08:00:00Z',
+        },
+        {
+          id: 'exp-self',
+          kind: 'project_update',
+          label: '1. Literature Review',
+          body_text: 'Updated citation matrix.',
+          author_id: '11111111-1111-1111-1111-111111111111',
+          author_name: 'Lin Wei',
+          author_avatar_url: null,
+          report_id: 'rep-50',
+          week_key: '2026-W50',
+          week_start: '2026-12-07',
+          week_year: 2026,
+          stage_id: 'stage-1',
+          stage_label: '1. Literature Review',
+          share_with_teammates: null,
+          created_at: '2026-12-10T08:00:00Z',
+        },
+      ],
+      general_context: [
+        {
+          id: 'gen-chen',
+          kind: 'overall_progress',
+          label: 'Overall Progress',
+          body_text: 'Completed lab ethics refresher.',
+          author_id: '22222222-2222-2222-2222-222222222222',
+          author_name: 'Chen Yu',
+          author_avatar_url: null,
+          report_id: 'rep-52',
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_year: 2026,
+          stage_id: null,
+          stage_label: null,
+          share_with_teammates: true,
+          created_at: '2026-12-24T08:00:00Z',
+        },
+      ],
+      has_more_explicit: false,
+      has_more_general: false,
+    };
+
+    setupDefaultMocks({ myProjects: [projectWithNotes] });
+    renderApp(['/student/projects/proj-own-1']);
+
+    const main = await screen.findByRole('main');
+    expect(
+      await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
+    ).toBeInTheDocument();
+
+    // No manual range slider
+    expect(within(main).queryByRole('slider')).not.toBeInTheDocument();
+
+    // Calm read-only stages until "Edit stages" is clicked
+    expect(within(main).queryByRole('button', { name: /Move 1\. Literature Review/i })).not.toBeInTheDocument();
+    expect(within(main).queryByRole('button', { name: /\+ Add Stage \/ Loop/i })).not.toBeInTheDocument();
+    await user.click(within(main).getByRole('button', { name: 'Edit stages' }));
+    expect(within(main).getByRole('button', { name: /\+ Add Stage \/ Loop/i })).toBeInTheDocument();
+
+    // Reference external link includes ↗ icon and + Add Reference uses a 2-row textarea
+    const refLink = within(main).getByRole('link', { name: /Pan et al\. \(2023\)/i });
+    expect(refLink.textContent).toContain('↗');
+    await user.click(within(main).getByRole('button', { name: /\+ Add Reference/i }));
+    const citationField = within(main).getByLabelText('Citation text');
+    expect(citationField.tagName).toBe('TEXTAREA');
+    expect(citationField).toHaveAttribute('rows', '2');
+
+    // Grouped Team & Recent Notes: explicit updates separate from general context
+    expect(within(main).getByText('Ran dyadic sync check across cohort B.')).toBeInTheDocument();
+    expect(within(main).getByText('Dec 2026 · W53')).toBeInTheDocument();
+    expect(within(main).getByRole('link', { name: /Dec 2026 · W50/i })).toHaveAttribute(
+      'href',
+      '/student/weeks/2026-W50',
+    );
+    expect(within(main).getByText(/General Context/i)).toBeInTheDocument();
+    expect(within(main).getByText('Completed lab ethics refresher.')).toBeInTheDocument();
+    expect(within(main).getByText('Dec 2026 · W52')).toBeInTheDocument();
+  });
+
+  it('preserves unsaved ProjectMetaCard drafts when clicking Edit details while already editing', async () => {
+    const user = userEvent.setup();
+    setupDefaultMocks();
+    renderApp(['/student/projects/proj-own-1']);
+
+    const main = await screen.findByRole('main');
+    expect(
+      await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
+    ).toBeInTheDocument();
+
+    const editDetailsBtn = within(main).getByRole('button', { name: 'Edit details' });
+    await user.click(editDetailsBtn);
+    const titleInput = within(main).getByLabelText('Project Title');
+    const thesisInput = within(main).getByLabelText('Research Question / Thesis');
+    expect(titleInput).toHaveFocus();
+
+    await user.clear(titleInput);
+    await user.type(titleInput, 'Draft Title In Progress');
+    await user.clear(thesisInput);
+    await user.type(thesisInput, 'Draft thesis text');
+
+    // Clicking Edit details again preserves in-progress edits and focuses title input
+    await user.click(editDetailsBtn);
+    expect(titleInput).toHaveFocus();
+    expect(titleInput).toHaveValue('Draft Title In Progress');
+    expect(thesisInput).toHaveValue('Draft thesis text');
+  });
+
+  it('renders ProjectBlueprint load-more notes errors inline without replacing blueprint and ignores stale responses after switching projects', async () => {
+    const user = userEvent.setup();
+    const ownWithMore = {
+      ...OWN_PROJECT,
+      explicit_updates: [
+        {
+          id: 'exp-own',
+          kind: 'project_update',
+          label: '3. Experiments',
+          body_text: 'Initial own update.',
+          author_id: '11111111-1111-1111-1111-111111111111',
+          author_name: 'Lin Wei',
+          author_avatar_url: null,
+          report_id: 'rep-50',
+          week_key: '2026-W50',
+          week_start: '2026-12-07',
+          week_year: 2026,
+          stage_id: 'stage-2',
+          stage_label: '3. Experiments',
+          share_with_teammates: null,
+          created_at: '2026-12-10T08:00:00Z',
+        },
+      ],
+      general_context: [],
+      has_more_explicit: true,
+      has_more_general: false,
+    };
+    const otherWithNotes = {
+      ...OTHER_PROJECT,
+      explicit_updates: [
+        {
+          id: 'exp-other',
+          kind: 'project_update',
+          label: '2. Data Collection',
+          body_text: 'Other project explicit update.',
+          author_id: '33333333-3333-3333-3333-333333333333',
+          author_name: 'Zhou Min',
+          author_avatar_url: null,
+          report_id: 'rep-other',
+          week_key: '2026-W51',
+          week_start: '2026-12-14',
+          week_year: 2026,
+          stage_id: 'stage-other-1',
+          stage_label: '2. Data Collection',
+          share_with_teammates: null,
+          created_at: '2026-12-16T08:00:00Z',
+        },
+      ],
+      general_context: [],
+      has_more_explicit: false,
+      has_more_general: false,
+    };
+
+    setupDefaultMocks({ myProjects: [ownWithMore], otherProjects: [otherWithNotes] });
+    const baseFetch = fetch.getMockImplementation();
+    let loadMoreAttempt = 0;
+    let resolveStaleOwn;
+    const staleOwnPromise = new Promise((resolve) => {
+      resolveStaleOwn = resolve;
+    });
+
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      if (
+        parsed.pathname === '/api/v1/projects/proj-own-1' &&
+        parsed.searchParams.get('notes_limit') === '40'
+      ) {
+        loadMoreAttempt += 1;
+        if (loadMoreAttempt === 1) {
+          return jsonResponse({ detail: 'Notes load failed' }, { status: 500 });
+        }
+        await staleOwnPromise;
+        return jsonResponse({
+          ...ownWithMore,
+          explicit_updates: [
+            ...ownWithMore.explicit_updates,
+            {
+              ...ownWithMore.explicit_updates[0],
+              id: 'exp-stale-own',
+              body_text: 'Stale proj-own-1 note',
+            },
+          ],
+          has_more_explicit: false,
+        });
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/projects/proj-own-1']);
+
+    const main = await screen.findByRole('main');
+    expect(
+      await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
+    ).toBeInTheDocument();
+
+    // Error shows inline inside collaboration section without replacing the page
+    await user.click(within(main).getByRole('button', { name: 'Load older notes' }));
+    const collabCard = within(main)
+      .getByRole('heading', { name: /Collaboration & Team Activity/i })
+      .closest('section');
+    expect(await within(collabCard).findByRole('alert')).toHaveTextContent('Notes load failed');
+    expect(within(main).getByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+    expect(within(collabCard).getByRole('button', { name: 'Load older notes' })).toBeEnabled();
+
+    // Start second load-more, switch to other project, then settle stale response
+    await user.click(within(collabCard).getByRole('button', { name: 'Load older notes' }));
+    await user.click(screen.getByRole('button', { name: /other lab projects/i }));
+    await user.click(await screen.findByRole('link', { name: /Metacognition Eye-Tracking/i }));
+    expect(await within(main).findByRole('heading', { name: 'Metacognition Eye-Tracking' })).toBeInTheDocument();
+    expect(within(main).getByText('Other project explicit update.')).toBeInTheDocument();
+
+    resolveStaleOwn();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(within(main).getByRole('heading', { name: 'Metacognition Eye-Tracking' })).toBeInTheDocument();
+    expect(within(main).getByText('Other project explicit update.')).toBeInTheDocument();
+    expect(within(main).queryByText('Stale proj-own-1 note')).not.toBeInTheDocument();
   });
 });
