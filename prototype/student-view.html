@@ -1,0 +1,1270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZJNU NeuroLab Platform — Student View Prototype</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=Inter:wght@400;500;600;700&display=swap" />
+  <style>
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background-color: #f3f5f8;
+      color: #1c2430;
+    }
+    .serif-heading {
+      font-family: "Source Serif 4", Georgia, "Times New Roman", "Songti SC", "SimSun", serif;
+    }
+    .app-canvas {
+      background-color: #f9f9fd;
+      color: #1c2430;
+    }
+    .academic-blue {
+      background-color: #194d79;
+      color: #ffffff;
+    }
+    .academic-blue:hover {
+      background-color: #143e63;
+    }
+  </style>
+</head>
+<body class="antialiased p-0 m-0">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-4">
+
+    <!-- Simulated App Window -->
+    <div class="rounded-xl overflow-hidden border border-[#dce2ec] shadow-sm app-canvas">
+      <!-- Top App Bar -->
+      <header class="relative z-30 bg-[#f9f9fd]/95 backdrop-blur-md border-b border-[#c2c7d0]/40 px-5 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <h1 class="serif-heading text-base sm:text-lg lg:text-[20px] font-bold text-[#194d79] tracking-tight leading-tight min-w-0 truncate">
+          ZJNU Neuroscience Laboratory for Teacher Education
+        </h1>
+
+        <!-- Clean Profile Trigger + Dropdown Menu -->
+        <div class="relative shrink-0" id="account-menu-wrap">
+          <button type="button" onclick="toggleAccountMenu(event)" class="flex items-center gap-2.5 text-xs rounded-full pl-2.5 pr-1 py-1 hover:bg-[#eef4f9] transition cursor-pointer" aria-haspopup="menu">
+            <span class="font-medium text-[#1c2430]" id="header-user-name">Lin Wei</span>
+            <div class="w-8 h-8 rounded-full bg-[#eef4f9] border border-[#c7d9ea] text-[#194d79] flex items-center justify-center font-semibold text-xs select-none" id="header-user-initials">
+              LW
+            </div>
+          </button>
+
+          <!-- Account Dropdown -->
+          <div id="account-dropdown" class="hidden absolute right-0 mt-2 w-64 rounded-xl bg-white border border-[#dce2ec] shadow-lg overflow-hidden z-40">
+            <div class="px-4 py-3 border-b border-[#eef0f5] bg-[#fcfcfd] space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-[#1c2430]" id="dd-user-name">Lin Wei</span>
+                <span id="dd-role-badge" class="px-2 py-0.5 rounded-full text-xs font-medium bg-[#eef4f9] text-[#194d79]">Student</span>
+              </div>
+              <p class="text-xs text-[#515f74] truncate" id="dd-user-email">lin.wei@zjnu.edu.cn</p>
+            </div>
+            <div class="p-1.5 space-y-0.5 text-xs">
+              <button type="button" onclick="openAccountSettings()" class="w-full text-left px-3 py-2 rounded-lg text-[#1c2430] hover:bg-[#f4f7fb] hover:text-[#194d79] font-medium transition cursor-pointer">
+                Account Settings
+              </button>
+              <a id="dd-admin-link" href="admin-view.html" class="hidden w-full text-left px-3 py-2 rounded-lg text-[#1c2430] hover:bg-[#f4f7fb] hover:text-[#194d79] transition flex items-center justify-between">
+                <span>Administrator View</span>
+                <span class="text-[#515f74]">→</span>
+              </a>
+            </div>
+            <div class="p-1.5 border-t border-[#eef0f5]">
+              <button type="button" onclick="signOut()" class="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-[#b42318] hover:bg-[#fdecea] transition cursor-pointer">
+                Sign out
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- 3-Column Layout -->
+      <div id="app-shell" class="grid grid-cols-1 lg:grid-cols-12 min-h-[660px]">
+
+        <!-- ======================================================= -->
+        <!-- LEFT COLUMN: MULTI-YEAR / MONTH / WEEK TIME NAVIGATOR   -->
+        <!-- ======================================================= -->
+        <aside class="lg:col-span-3 xl:col-span-2 bg-white border-b lg:border-b-0 lg:border-r border-[#e2e6ee] p-3 flex flex-col justify-between gap-4">
+          <div class="space-y-1.5">
+            <!-- Year Selector -->
+            <div class="flex items-center justify-between gap-2 px-1.5 pb-2 border-b border-[#eef0f5]">
+              <span class="text-xs uppercase tracking-wider font-semibold text-[#515f74]">Timeline</span>
+              <div class="relative inline-flex items-center">
+                <select id="year-select" onchange="selectYear(this.value)" class="appearance-none text-xs font-medium text-[#1c2430] bg-white border border-[#d6dce6] hover:border-[#9fb0c7] rounded-lg pl-2.5 pr-7 py-1 focus:outline-none focus:border-[#194d79] cursor-pointer transition">
+                  <option value="2026" selected>2026</option>
+                  <option value="2025">2025</option>
+                </select>
+                <svg class="w-3.5 h-3.5 text-[#515f74] pointer-events-none absolute right-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </div>
+            </div>
+
+            <!-- Month-Grouped Weeks -->
+            <div id="timeline-nav" class="divide-y divide-[#eef0f5]"></div>
+          </div>
+
+          <!-- Persistent Multi-Year Profile Footer -->
+          <div class="hidden lg:block pt-3 border-t border-[#eef0f5] px-1.5 text-xs text-[#515f74] space-y-1">
+            <div class="flex items-center justify-between">
+              <span>Lab tenure</span>
+              <span class="font-semibold text-[#194d79]">2025 – Present</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span>Logged weeks</span>
+              <span class="font-semibold text-[#194d79]">54 weeks</span>
+            </div>
+          </div>
+        </aside>
+
+        <!-- ======================================================= -->
+        <!-- CENTER COLUMN: CLEAN CANVAS (Week View OR Project View) -->
+        <!-- ======================================================= -->
+        <main class="lg:col-span-6 xl:col-span-7 p-6 sm:p-8 bg-[#f9f9fd] min-w-0 flex flex-col justify-between" id="center-canvas"></main>
+
+        <!-- ======================================================= -->
+        <!-- RIGHT COLUMN: CLEAN STICKY PROJECT CARDS                -->
+        <!-- ======================================================= -->
+        <aside class="lg:col-span-3 bg-white border-t lg:border-t-0 lg:border-l border-[#e2e6ee] p-4 space-y-4">
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs uppercase tracking-wider font-semibold text-[#515f74]">Active Projects</span>
+              <button type="button" onclick="openNewProjectForm()" class="text-xs font-medium text-[#194d79] hover:underline cursor-pointer">+ New</button>
+            </div>
+            <div id="right-projects" class="space-y-2.5"></div>
+          </div>
+
+          <!-- Open Lab Directions (PI-proposed, visibility = Everyone in lab) -->
+          <div class="pt-3 border-t border-[#eef0f5] space-y-2">
+            <button type="button" onclick="toggleOpenDirections()" class="w-full flex items-center justify-between py-1 text-[13px] font-medium text-[#1c2430] hover:text-[#194d79] transition cursor-pointer">
+              <span>Open Directions (<span id="open-dir-count">1</span>)</span>
+              <svg id="open-dir-chevron" class="w-4 h-4 text-[#515f74] transition-transform duration-150" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+            <div id="open-directions-list" class="hidden space-y-2"></div>
+          </div>
+
+          <!-- Completed Projects Archive (Multi-Year Profile) -->
+          <div class="pt-3 border-t border-[#eef0f5] space-y-2">
+            <button type="button" onclick="toggleCompletedArchive()" class="w-full flex items-center justify-between py-1 text-[13px] font-medium text-[#1c2430] hover:text-[#194d79] transition cursor-pointer">
+              <span>Completed Projects (1)</span>
+              <svg id="archive-chevron" class="w-4 h-4 text-[#515f74] transition-transform duration-150" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+            <div id="completed-projects" class="hidden space-y-2"></div>
+          </div>
+        </aside>
+
+      </div>
+
+      <!-- SIGN-IN SCREEN (Shown after clicking Sign out) -->
+      <div id="signin-view" class="hidden min-h-[660px] flex items-center justify-center px-5 py-12 bg-[#f9f9fd]">
+        <div class="w-full max-w-sm bg-white rounded-2xl border border-[#e2e6ee] shadow-sm p-7 space-y-5">
+          <div class="space-y-1">
+            <h2 class="text-2xl font-semibold tracking-tight text-[#194d79]">Sign in</h2>
+            <p class="text-xs text-[#515f74]">ZJNU Neuroscience Laboratory for Teacher Education</p>
+          </div>
+
+          <div class="space-y-3 text-xs">
+            <div class="space-y-1">
+              <label class="block font-medium text-[#1c2430]">School Email</label>
+              <input type="email" value="lin.wei@zjnu.edu.cn" class="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]" />
+            </div>
+            <div class="space-y-1">
+              <label class="block font-medium text-[#1c2430]">Password</label>
+              <input type="password" value="••••••••••" class="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]" />
+            </div>
+            <button type="button" onclick="signIn()" class="w-full academic-blue py-2.5 rounded-lg font-medium transition cursor-pointer">
+              Sign in with School Email
+            </button>
+          </div>
+
+          <div class="flex items-center gap-3 text-xs text-[#8a96a8]">
+            <div class="flex-1 h-px bg-[#eef0f5]"></div>
+            <span>or</span>
+            <div class="flex-1 h-px bg-[#eef0f5]"></div>
+          </div>
+
+          <button type="button" onclick="signIn()" class="w-full py-2.5 rounded-lg border border-[#cfe3d5] bg-[#f4fbf6] text-[#1f6b3b] text-xs font-medium hover:bg-[#eaf6ee] transition cursor-pointer">
+            Sign in with WeChat
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentYear = "2026";
+    let currentWeek = "2026-12-w4";
+    let currentMonthSummary = null;
+    let openBlueprintIdx = null;
+    let openDirectionIdx = null;
+    let showNewProjectForm = false;
+    let showOpenDirections = true;
+    let showCompletedArchive = false;
+    let openAccountView = false;
+    let accountMenuOpen = false;
+    let isSignedOut = false;
+    let showPasswordForm = false;
+
+    const accountState = {
+      name: "Lin Wei",
+      initials: "LW",
+      role: "Student", // "Student" | "Administrator"
+      email: "lin.wei@zjnu.edu.cn",
+      wechatLinked: false,
+      enrolledYear: "2025",
+      cohortYear: "2029",
+      degreeTrack: "PhD Candidate"
+    };
+
+    const expandedMonths = {
+      "2026-12": true,
+      "2026-11": true,
+      "2025-11": true,
+      "2025-09": false
+    };
+
+    const timelineByYear = {
+      "2026": [
+        {
+          monthKey: "2026-12",
+          monthLabel: "December 2026",
+          generatedAt: "Dec 28, 18:05",
+          summary: "Strong analysis momentum across the Teacher Empathy fNIRS study. Completed optode calibration, artifact rejection for Subjects 08–13, and wavelet coherence preprocessing for Subjects 14–19, while revising Methods §2.3 ahead of group-level FDR analysis.",
+          milestones: [
+            "Preprocessed 12 classroom dyads (Subjects 08–19) and verified channel SNR on the lab NAS.",
+            "Revised Methods §2.3 for the teacher empathy manuscript.",
+            "Ran pilot classroom sessions and updated the MATLAB batch script."
+          ],
+          weeks: ["2026-12-w5", "2026-12-w4", "2026-12-w3", "2026-12-w2"]
+        },
+        {
+          monthKey: "2026-11",
+          monthLabel: "November 2026",
+          generatedAt: "Nov 30, 18:00",
+          summary: "Wrapped up recruitment for the final cohort of 8 preservice teachers and finalized the December recording timetable, using a brief midterm-exam delay to clean the literature table.",
+          milestones: [
+            "Recruited final cohort of 8 preservice teachers.",
+            "Cleaned and updated the core literature reference table during school exam week."
+          ],
+          weeks: ["2026-11-w4", "2026-11-w3"]
+        }
+      ],
+      "2025": [
+        {
+          monthKey: "2025-11",
+          monthLabel: "November 2025",
+          generatedAt: "Nov 30, 2025",
+          summary: "Submitted the final camera-ready revision for the Preservice Teacher Empathy Meta-Analysis (accepted in Teaching and Teacher Education) and began preparing the 2026 fNIRS hyperscanning study.",
+          milestones: [
+            "Meta-analysis accepted in Teaching and Teacher Education.",
+            "Archived replication scripts and 42-study dataset on the lab NAS."
+          ],
+          weeks: ["2025-11-w3"]
+        },
+        {
+          monthKey: "2025-09",
+          monthLabel: "September 2025",
+          generatedAt: "Sep 30, 2025",
+          summary: "Completed second-round coding across 42 empirical studies and drafted Forest plot figures for the meta-analysis.",
+          milestones: [
+            "Completed second-round coding of 42 empirical studies.",
+            "Drafted Forest plot figures for manuscript submission."
+          ],
+          weeks: ["2025-09-w2"]
+        }
+      ]
+    };
+
+    const weeks = {
+      "2026-12-w5": {
+        short: "W52",
+        label: "Week 52",
+        monthYear: "December 2026",
+        range: "Dec 29 – Jan 4",
+        tag: "Draft",
+        status: "on_track",
+        blockerNote: "",
+        overall: "",
+        projectBlocks: [],
+        nextGoal: "",
+        piNote: null
+      },
+      "2026-12-w4": {
+        short: "W51",
+        label: "Week 51",
+        monthYear: "December 2026",
+        range: "Dec 22 – Dec 28",
+        tag: "Due Fri",
+        status: "on_track",
+        blockerNote: "Need confirmation on FDR threshold (q < 0.05 vs 0.01) before finalizing Fig. 3.",
+        overall: "Completed fNIRS preprocessing for 6 classroom dyads (Subjects 14–19) and revised Methods §2.3 for the teacher empathy manuscript.",
+        projectBlocks: [],
+        nextGoal: "Run group-level FDR correction across all 24 dyads and share preliminary plots before winter break.",
+        piNote: null
+      },
+      "2026-12-w3": {
+        short: "W50",
+        label: "Week 50",
+        monthYear: "December 2026",
+        range: "Dec 15 – Dec 21",
+        tag: "✓ Seen",
+        status: "on_track",
+        blockerNote: "",
+        overall: "Finished artifact rejection for Subjects 08–13 and prepared slides for Tuesday lab meeting.",
+        projectBlocks: [
+          { projIdx: 0, stage: "3. Experiments", text: "Updated MATLAB batch script on lab NAS and verified channel SNR across 6 dyads." }
+        ],
+        nextGoal: "Start wavelet coherence preprocessing for Subjects 14–19.",
+        piNote: "Dr. Sun: Great pace—let's check the channel montage together next Tuesday."
+      },
+      "2026-12-w2": {
+        short: "W49",
+        label: "Week 49",
+        monthYear: "December 2026",
+        range: "Dec 8 – Dec 14",
+        tag: "✓ Seen",
+        status: "on_track",
+        blockerNote: "",
+        overall: "Calibrated fNIRS optode cap and ran 2 pilot teacher-student classroom recordings.",
+        projectBlocks: [],
+        nextGoal: "Begin artifact rejection on Subjects 08–13.",
+        piNote: "Dr. Sun: Seen ✓"
+      },
+      "2026-11-w4": {
+        short: "W48",
+        label: "Week 48",
+        monthYear: "November 2026",
+        range: "Nov 24 – Nov 30",
+        tag: "✓ Seen",
+        status: "on_track",
+        blockerNote: "",
+        overall: "Recruited final cohort of 8 preservice teachers and finalized classroom recording timetable.",
+        projectBlocks: [],
+        nextGoal: "Run fNIRS optode calibration and pilot checks.",
+        piNote: "Dr. Sun: Seen ✓"
+      },
+      "2026-11-w3": {
+        short: "W47",
+        label: "Week 47",
+        monthYear: "November 2026",
+        range: "Nov 17 – Nov 23",
+        tag: "✓ Seen",
+        status: "slow",
+        blockerNote: "",
+        overall: "Delayed data collection by 3 days due to school midterm exams; used the gap to clean literature table.",
+        projectBlocks: [],
+        nextGoal: "Confirm rescheduled slots with partner middle school.",
+        piNote: "Dr. Sun: Good use of the downtime."
+      },
+      "2025-11-w3": {
+        short: "W46",
+        label: "Week 46",
+        monthYear: "November 2025",
+        range: "Nov 17 – Nov 23",
+        tag: "✓ Seen",
+        status: "on_track",
+        blockerNote: "",
+        overall: "Submitted final camera-ready revision for the Preservice Teacher Empathy Meta-Analysis.",
+        projectBlocks: [
+          { projIdx: 2, stage: "4. Published / Archived", text: "Accepted in Teaching and Teacher Education; uploaded replication scripts to lab NAS." }
+        ],
+        nextGoal: "Begin literature review for fNIRS hyperscanning study.",
+        piNote: "Dr. Sun: Congratulations on the acceptance!"
+      },
+      "2025-09-w2": {
+        short: "W37",
+        label: "Week 37",
+        monthYear: "September 2025",
+        range: "Sep 8 – Sep 14",
+        tag: "✓ Seen",
+        status: "on_track",
+        blockerNote: "",
+        overall: "Completed second-round coding of 42 empirical studies and drafted Forest plot figures.",
+        projectBlocks: [],
+        nextGoal: "Run publication bias sensitivity tests.",
+        piNote: "Dr. Sun: Seen ✓"
+      }
+    };
+
+    const projects = [
+      {
+        title: "Teacher Empathy Hyperscanning",
+        progress: 65,
+        completed: false,
+        isCustom: true,
+        activeSummary: "Stage 3–4: Experiments & Analysis",
+        timeframe: "2026 – Present",
+        members: [
+          { name: "Lin Wei", initials: "LW", role: "Lead" },
+          { name: "Chen Yu", initials: "CY", role: "Collaborator" },
+          { name: "Zhou Min", initials: "ZM", role: "Collaborator" }
+        ],
+        thesis: "Does interpersonal neural synchronization in rTPJ during authentic classroom feedback predict novice teachers' empathic accuracy?",
+        proposalNote: "ZJNU Ethics #2026-041 approved. Target: 24 teacher-student dyads recorded with dual fNIRS.",
+        stages: [
+          { name: "1. Literature Review", weeks: "Feb – Mar 2026", status: "Done" },
+          { name: "2. Proposal & IRB", weeks: "Apr – May 2026", status: "Done" },
+          { name: "3. Experiments", weeks: "Sep – Dec 2026", status: "Active" },
+          { name: "4. Analysis & Figures", weeks: "Dec 2026 – Jan 2027", status: "Active" },
+          { name: "5. Second Review & Manuscript", weeks: "Feb – Mar 2027", status: "Planned" }
+        ],
+        literature: [
+          "Pan et al. (2023) — Interpersonal neural synchronization in teacher–student interactions (NeuroImage)",
+          "Zheng et al. (2024) — Wavelet transform coherence pipelines for naturalistic fNIRS",
+          "Sun et al. (2025) — Empathy and emotional regulation in preservice teachers"
+        ],
+        teamFeed: [
+          { author: "Chen Yu", initials: "CY", date: "Dec 2026 · W51", stage: "3. Experiments", text: "Uploaded behavioral empathy coding sheets for Subjects 14–19 to NAS; inter-rater reliability κ = 0.86." },
+          { author: "Lin Wei", initials: "LW", date: "Dec 2026 · W50", stage: "3. Experiments", text: "Updated MATLAB batch script on lab NAS and verified channel SNR across 6 dyads." },
+          { author: "Zhou Min", initials: "ZM", date: "Nov 2026 · W48", stage: "3. Experiments", text: "Coordinated consent forms and recording slots with 2 local high schools." }
+        ]
+      },
+      {
+        title: "Occupational Burnout EEG",
+        progress: 40,
+        completed: false,
+        isCustom: false,
+        activeSummary: "Stage: Data Collection",
+        timeframe: "2026 – Present",
+        members: [
+          { name: "Zhao Lei", initials: "ZL", role: "Lead" },
+          { name: "Lin Wei", initials: "LW", role: "Collaborator" }
+        ],
+        thesis: "Lightweight default project card — optional to add thesis, proposal notes, or custom stages.",
+        proposalNote: "Using simple progress mode.",
+        stages: [
+          { name: "Data Collection", weeks: "Oct 2026 – Feb 2027", status: "Active" }
+        ],
+        literature: [
+          "No references logged yet (optional)."
+        ],
+        teamFeed: [
+          { author: "Zhao Lei", initials: "ZL", date: "Dec 2026 · W51", stage: "Data Collection", text: "6 teacher participants rescheduled due to final exams; flagged PI for January recruitment extension." }
+        ]
+      },
+      {
+        title: "Preservice Teacher Empathy Meta-Analysis",
+        progress: 100,
+        completed: true,
+        isCustom: true,
+        activeSummary: "Completed: Nov 2025",
+        timeframe: "Mar 2025 – Nov 2025",
+        members: [
+          { name: "Lin Wei", initials: "LW", role: "Lead" },
+          { name: "Wang Qian", initials: "WQ", role: "Collaborator" }
+        ],
+        thesis: "Meta-analytic synthesis of 42 empirical studies on empathy interventions in preservice teacher education.",
+        proposalNote: "Published in Teaching and Teacher Education (2025).",
+        stages: [
+          { name: "1. Search & Screening", weeks: "Mar – May 2025", status: "Done" },
+          { name: "2. Coding & Reliability", weeks: "Jun – Sep 2025", status: "Done" },
+          { name: "3. Manuscript & Review", weeks: "Oct 2025", status: "Done" },
+          { name: "4. Published / Archived", weeks: "Nov 2025", status: "Done" }
+        ],
+        literature: [
+          "42 primary empirical studies archived in lab NAS dataset #2025-M04."
+        ],
+        teamFeed: [
+          { author: "Lin Wei", initials: "LW", date: "Nov 2025 · W46", stage: "4. Published / Archived", text: "Accepted in Teaching and Teacher Education; uploaded replication scripts to lab NAS." }
+        ]
+      }
+    ];
+
+    const openDirections = [
+      {
+        title: "Novice Teacher Emotional Regulation (fNIRS)",
+        proposedBy: "Dr. Sun",
+        methods: "fNIRS, Behavioral coding",
+        description: "Investigate prefrontal–rTPJ neural dynamics when novice teachers regulate frustration during high-stress classroom vignettes. Suitable for a master's thesis or co-authored journal paper.",
+        interested: false,
+        note: ""
+      }
+    ];
+
+    function selectYear(yr) {
+      currentYear = yr;
+      const firstMonth = timelineByYear[yr][0];
+      expandedMonths[firstMonth.monthKey] = true;
+      currentWeek = yr === "2026" ? "2026-12-w4" : firstMonth.weeks[0];
+      currentMonthSummary = null;
+      openBlueprintIdx = null;
+      openAccountView = false;
+      renderAll();
+    }
+
+    function toggleMonth(monthKey) {
+      expandedMonths[monthKey] = !expandedMonths[monthKey];
+      renderTimeline();
+    }
+
+    function renderTimeline() {
+      const el = document.getElementById("timeline-nav");
+      const months = timelineByYear[currentYear] || [];
+
+      el.innerHTML = months.map((m, idx) => {
+        const isOpen = !!expandedMonths[m.monthKey];
+        const isMonthActive = (currentMonthSummary === m.monthKey && openBlueprintIdx === null && !openAccountView);
+        const chevronSvg = isOpen
+          ? `<svg class="w-4 h-4 text-[#515f74] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`
+          : `<svg class="w-4 h-4 text-[#515f74] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`;
+        return `
+          <div class="${idx > 0 ? 'pt-1.5' : ''} pb-1.5 space-y-0.5">
+            <button type="button" onclick="toggleMonth('${m.monthKey}')" class="w-full flex items-center justify-between px-1.5 py-1 text-[13px] font-medium text-[#1c2430] hover:text-[#194d79] transition cursor-pointer">
+              <span>${m.monthLabel}</span>
+              ${chevronSvg}
+            </button>
+            ${isOpen ? `
+              <div class="flex lg:flex-col gap-0.5 overflow-x-auto lg:overflow-visible pb-0.5 lg:pb-0">
+                <button type="button" onclick="selectMonthSummary('${m.monthKey}')" class="shrink-0 text-left px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${isMonthActive ? 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea] font-medium' : 'text-[#515f74] hover:bg-[#f4f6fa] border border-transparent'}">
+                  Monthly Summary
+                </button>
+                ${m.weeks.map(wid => {
+                  const w = weeks[wid];
+                  const active = (wid === currentWeek && !currentMonthSummary && openBlueprintIdx === null && openDirectionIdx === null && !showNewProjectForm && !openAccountView);
+                  const cls = active
+                    ? "shrink-0 text-left px-2.5 py-1.5 rounded-lg text-xs leading-snug transition cursor-pointer bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea]"
+                    : "shrink-0 text-left px-2.5 py-1.5 rounded-lg text-xs leading-snug transition cursor-pointer text-[#1c2430] hover:bg-[#f4f6fa] border border-transparent";
+                  const tagCls = w.tag === "✓ Seen"
+                    ? "text-[#194d79] font-medium"
+                    : w.tag === "Due Fri"
+                      ? "text-[#b45309] font-medium"
+                      : "text-[#8a96a8]";
+                  return `
+                    <button type="button" onclick="selectWeek('${wid}')" class="${cls}">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="font-semibold">${w.short}</span>
+                        <span class="text-xs ${tagCls}">${w.tag}</span>
+                      </div>
+                      <div class="text-xs text-[#515f74]">${w.range}</div>
+                    </button>
+                  `;
+                }).join("")}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderProjectCard(p, idx) {
+      const w = weeks[currentWeek];
+      const isViewingBP = openBlueprintIdx === idx;
+      const alreadyLogged = w.projectBlocks.some(b => b.projIdx === idx);
+
+      return `
+        <div class="rounded-xl border transition overflow-hidden ${isViewingBP ? 'border-[#194d79] bg-[#eef4f9]/40' : 'border-[#e2e6ee] bg-white hover:border-[#b5c2d4]'}">
+          <button type="button" onclick="openBlueprint(${idx})" class="w-full text-left p-3.5 space-y-2 cursor-pointer group">
+            <div class="text-xs font-semibold text-[#194d79] group-hover:underline">${p.title}</div>
+            <div class="w-full h-1.5 rounded-full bg-[#e8ecf2] overflow-hidden">
+              <div class="h-full ${p.completed ? 'bg-[#1f6b3b]' : 'bg-[#376593]'} rounded-full" style="width:${p.progress}%"></div>
+            </div>
+            <div class="text-xs text-[#515f74]">${p.activeSummary}</div>
+          </button>
+
+          ${!p.completed ? `
+            <div class="px-3.5 pb-2.5 pt-0.5 flex items-center justify-between text-xs">
+              <button type="button" onclick="addProjectBlock(${idx})" class="font-medium cursor-pointer transition ${alreadyLogged ? 'text-[#1f6b3b]' : 'text-[#376593] hover:text-[#194d79]'}">
+                ${alreadyLogged ? `✓ Logged in ${w.short}` : `+ Log in ${w.short}`}
+              </button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderRightProjects() {
+      const activeEl = document.getElementById("right-projects");
+      const completedEl = document.getElementById("completed-projects");
+
+      activeEl.innerHTML = projects
+        .map((p, idx) => (!p.completed ? renderProjectCard(p, idx) : ""))
+        .join("");
+
+      completedEl.innerHTML = projects
+        .map((p, idx) => (p.completed ? renderProjectCard(p, idx) : ""))
+        .join("");
+
+      completedEl.classList.toggle("hidden", !showCompletedArchive);
+      document.getElementById("archive-chevron").style.transform = showCompletedArchive ? "rotate(90deg)" : "rotate(0deg)";
+
+      const dirListEl = document.getElementById("open-directions-list");
+      document.getElementById("open-dir-count").textContent = openDirections.length;
+      dirListEl.innerHTML = openDirections.map((d, idx) => {
+        const isSel = openDirectionIdx === idx;
+        return `
+          <button type="button" onclick="openDirection(${idx})" class="w-full text-left rounded-xl border p-3 space-y-1 transition cursor-pointer ${isSel ? 'border-[#194d79] bg-[#eef4f9]/40' : 'border-[#e2e6ee] bg-[#fcfcfd] hover:border-[#b5c2d4]'}">
+            <div class="text-xs font-semibold text-[#194d79]">${d.title}</div>
+            <div class="text-xs text-[#515f74]">${d.methods}</div>
+            <div class="text-xs ${d.interested ? 'text-[#1f6b3b] font-medium' : 'text-[#8a96a8]'}">${d.interested ? '✓ Interest sent' : `Proposed by ${d.proposedBy}`}</div>
+          </button>
+        `;
+      }).join("");
+      dirListEl.classList.toggle("hidden", !showOpenDirections);
+      document.getElementById("open-dir-chevron").style.transform = showOpenDirections ? "rotate(90deg)" : "rotate(0deg)";
+    }
+
+    function toggleOpenDirections() {
+      showOpenDirections = !showOpenDirections;
+      renderRightProjects();
+    }
+
+    function openDirection(idx) {
+      openDirectionIdx = idx;
+      openBlueprintIdx = null;
+      showNewProjectForm = false;
+      openAccountView = false;
+      currentMonthSummary = null;
+      renderAll();
+    }
+
+    function submitDirectionInterest(idx) {
+      const input = document.getElementById("dir-interest-note");
+      openDirections[idx].note = input ? input.value.trim() : "";
+      openDirections[idx].interested = true;
+      renderAll();
+    }
+
+    function toggleCompletedArchive() {
+      showCompletedArchive = !showCompletedArchive;
+      renderRightProjects();
+    }
+
+    function renderCenter() {
+      const el = document.getElementById("center-canvas");
+
+      // MODE 0: ACCOUNT SETTINGS VIEW
+      if (openAccountView) {
+        const isAdmin = accountState.role === "Administrator";
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div>
+              <button type="button" onclick="closeAccountSettings()" class="text-xs font-medium text-[#376593] hover:text-[#194d79] cursor-pointer">
+                ← Back to ${weeks[currentWeek].monthYear} · ${weeks[currentWeek].label}
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-end justify-between gap-2">
+              <h2 class="text-2xl font-semibold tracking-tight text-[#194d79]">Account Settings</h2>
+              <span class="px-2.5 py-1 rounded-full text-xs font-semibold ${isAdmin ? 'bg-[#194d79] text-white' : 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea]'}">${accountState.role} Account</span>
+            </div>
+
+            <!-- Profile & Academic Info -->
+            <section class="bg-white rounded-xl border border-[#e2e6ee] p-5 space-y-4 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#eef0f5]">
+                <div class="flex items-center gap-3">
+                  <div class="w-12 h-12 rounded-full bg-[#eef4f9] border border-[#c7d9ea] text-[#194d79] flex items-center justify-center font-semibold text-sm">${accountState.initials}</div>
+                  <div>
+                    <div class="font-semibold text-[#1c2430]">${accountState.name}</div>
+                    <div class="text-[#515f74] mt-0.5">${accountState.email}</div>
+                  </div>
+                </div>
+                <button type="button" class="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-[#fcfcfd] text-[#376593] font-medium hover:border-[#376593] cursor-pointer">Change Photo</button>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="space-y-1">
+                  <label class="block font-medium text-[#515f74]">Display Name</label>
+                  <input type="text" value="${accountState.name}" oninput="updateAccountName(this.value)" class="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]" />
+                </div>
+                <div class="space-y-1">
+                  <label class="block font-medium text-[#515f74]">Account Type</label>
+                  <div class="w-full rounded-lg border border-[#e2e6ee] bg-[#f4f7fb] px-3 py-2 text-xs text-[#194d79] font-medium flex items-center justify-between">
+                    <span>${accountState.role}</span>
+                    <button type="button" onclick="toggleDemoRole()" class="text-[#376593] hover:underline cursor-pointer">Switch preview</button>
+                  </div>
+                </div>
+                ${!isAdmin ? `
+                  <div class="space-y-1">
+                    <label class="block font-medium text-[#515f74]">Enrollment Year</label>
+                    <input type="text" value="${accountState.enrolledYear}" oninput="accountState.enrolledYear=this.value" class="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]" />
+                  </div>
+                  <div class="space-y-1">
+                    <label class="block font-medium text-[#515f74]">Class / Graduation Year</label>
+                    <input type="text" value="Class of ${accountState.cohortYear}" oninput="accountState.cohortYear=this.value.replace(/^Class of\\s*/,'')" class="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]" />
+                  </div>
+                  <div class="space-y-1 sm:col-span-2">
+                    <label class="block font-medium text-[#515f74]">Program / Track</label>
+                    <select onchange="accountState.degreeTrack=this.value" class="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]">
+                      <option ${accountState.degreeTrack === 'PhD Candidate' ? 'selected' : ''}>PhD Candidate</option>
+                      <option ${accountState.degreeTrack === 'Master Student' ? 'selected' : ''}>Master Student</option>
+                      <option ${accountState.degreeTrack === 'Undergraduate Researcher' ? 'selected' : ''}>Undergraduate Researcher</option>
+                      <option ${accountState.degreeTrack === 'Visiting / Postdoc' ? 'selected' : ''}>Visiting / Postdoc</option>
+                    </select>
+                  </div>
+                ` : ''}
+              </div>
+              <div class="pt-2 flex justify-end">
+                <button type="button" onclick="this.textContent='✓ Profile Saved'" class="academic-blue px-4 py-2 rounded-lg font-medium cursor-pointer">Save Changes</button>
+              </div>
+            </section>
+
+            <!-- Sign-in Methods & Security -->
+            <section class="bg-white rounded-xl border border-[#e2e6ee] divide-y divide-[#eef0f5] text-xs">
+              <div class="px-6 py-4 bg-[#fcfcfd]">
+                <h3 class="text-[15px] font-semibold text-[#1c2430] tracking-tight">Sign-in Methods &amp; Security</h3>
+              </div>
+
+              <!-- School Email -->
+              <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="font-medium text-[#1c2430]">School Email</div>
+                  <div class="text-[#515f74] mt-0.5">${accountState.email}</div>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-[#eaf6ee] text-[#1f6b3b] font-medium">Primary</span>
+              </div>
+
+              <!-- WeChat -->
+              <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="font-medium text-[#1c2430]">WeChat</div>
+                  <div class="text-[#515f74] mt-0.5">${accountState.wechatLinked ? 'Linked to WeChat account' : 'Not linked'}</div>
+                </div>
+                <button type="button" onclick="toggleWechatLink()" class="px-3 py-1.5 rounded-lg border transition cursor-pointer font-medium ${accountState.wechatLinked ? 'border-[#d6dce6] text-[#515f74] hover:border-[#b42318] hover:text-[#b42318]' : 'border-[#cfe3d5] bg-[#f4fbf6] text-[#1f6b3b] hover:bg-[#eaf6ee]'}">
+                  ${accountState.wechatLinked ? 'Unlink' : 'Link WeChat'}
+                </button>
+              </div>
+
+              <!-- Password -->
+              <div class="px-5 py-3.5 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="font-medium text-[#1c2430]">Password</div>
+                    <div class="text-[#515f74] mt-0.5">Last updated 3 months ago</div>
+                  </div>
+                  <button type="button" onclick="togglePasswordForm()" class="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-[#fcfcfd] text-[#376593] font-medium hover:border-[#376593] cursor-pointer">
+                    ${showPasswordForm ? 'Cancel' : 'Change Password'}
+                  </button>
+                </div>
+                ${showPasswordForm ? `
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <input type="password" placeholder="Current password" class="rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]" />
+                    <input type="password" placeholder="New password" class="rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]" />
+                    <div class="sm:col-span-2 flex justify-end">
+                      <button type="button" onclick="showPasswordForm=false; renderCenter();" class="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer">Update Password</button>
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+            </section>
+
+            <!-- Session / Sign Out -->
+            <section class="bg-white rounded-xl border border-[#e2e6ee] px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div>
+                <h3 class="text-[15px] font-semibold text-[#1c2430] tracking-tight">Session</h3>
+                <div class="text-[#515f74] mt-0.5">Sign out of this device.</div>
+              </div>
+              <button type="button" onclick="signOut()" class="px-4 py-2 rounded-lg border border-[#e7a9a2] bg-[#fffaf8] text-[#b42318] font-medium hover:bg-[#fdecea] transition cursor-pointer">
+                Sign out
+              </button>
+            </section>
+          </div>
+        `;
+        return;
+      }
+
+      // MODE 0.5: NEW PROJECT FORM
+      if (showNewProjectForm) {
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div>
+              <button type="button" onclick="showNewProjectForm=false; renderAll();" class="text-xs font-medium text-[#376593] hover:text-[#194d79] cursor-pointer">
+                ← Back to ${weeks[currentWeek].monthYear} · ${weeks[currentWeek].label}
+              </button>
+            </div>
+
+            <h2 class="text-2xl font-semibold tracking-tight text-[#194d79]">New Project</h2>
+
+            <section class="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-4 text-xs">
+              <div class="space-y-1.5">
+                <label class="block font-medium text-[#1c2430]">Project Title</label>
+                <input id="new-proj-title" type="text" placeholder="e.g., Classroom Empathy Dyadic Analysis" class="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-sm text-[#1c2430] focus:outline-none focus:border-[#194d79]" />
+              </div>
+              <div class="space-y-1.5">
+                <label class="block font-medium text-[#1c2430]">Initial Stage</label>
+                <input id="new-proj-stage" type="text" value="Literature Review" placeholder="e.g., Literature Review, Data Collection" class="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]" />
+              </div>
+              <div class="space-y-1.5">
+                <label class="block font-medium text-[#1c2430]">Research Question / Thesis <span class="font-normal text-[#8a96a8]">(Optional)</span></label>
+                <textarea id="new-proj-thesis" rows="3" placeholder="Brief summary of the research question..." class="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-sm leading-relaxed text-[#1c2430] focus:outline-none focus:border-[#194d79] resize-none"></textarea>
+              </div>
+              <div class="space-y-1.5">
+                <label class="block font-medium text-[#1c2430]">Proposal &amp; Notes <span class="font-normal text-[#8a96a8]">(Optional)</span></label>
+                <input id="new-proj-notes" type="text" placeholder="Ethics status, target sample, or key methods..." class="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]" />
+              </div>
+              <div class="pt-2 flex items-center justify-end gap-2">
+                <button type="button" onclick="showNewProjectForm=false; renderAll();" class="px-3.5 py-2 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] font-medium cursor-pointer">Cancel</button>
+                <button type="button" onclick="createStudentProject()" class="academic-blue px-4 py-2 rounded-lg font-medium cursor-pointer">Create Project</button>
+              </div>
+            </section>
+          </div>
+        `;
+        return;
+      }
+
+      // MODE 1: PROJECT DETAIL / BLUEPRINT VIEW (with dedicated Collaboration section)
+      if (openBlueprintIdx !== null) {
+        const bp = projects[openBlueprintIdx];
+        el.innerHTML = `
+          <div class="space-y-5">
+            <!-- Back Link -->
+            <div>
+              <button type="button" onclick="closeBlueprint()" class="text-xs font-medium text-[#376593] hover:text-[#194d79] cursor-pointer">
+                ← Back to ${weeks[currentWeek].monthYear} · ${weeks[currentWeek].label}
+              </button>
+            </div>
+
+            <!-- Project Title Header -->
+            <div class="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 class="text-2xl font-semibold tracking-tight text-[#194d79]">${bp.title}</h2>
+              </div>
+            </div>
+
+            <!-- Thesis & Proposal -->
+            <section class="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-2.5 text-xs">
+              <h3 class="text-[15px] font-semibold text-[#1c2430] tracking-tight">Current Thesis / Research Question</h3>
+              <p class="text-sm text-[#1c2430] leading-relaxed">${bp.thesis}</p>
+              <div class="pt-2.5 border-t border-[#eef0f5] text-[#515f74] leading-relaxed">
+                <span class="font-semibold text-[#1c2430]">Proposal &amp; Notes:</span> ${bp.proposalNote}
+              </div>
+            </section>
+
+            <!-- Procedures & Multi-Stage Roadmap -->
+            <section class="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-2.5 text-xs">
+              <div class="flex items-baseline justify-between gap-2">
+                <h3 class="text-[15px] font-semibold text-[#1c2430] tracking-tight">Procedures &amp; Stages</h3>
+                ${!bp.completed ? `<span class="text-[#194d79] font-medium cursor-pointer hover:underline">+ Add Stage / Loop</span>` : ''}
+              </div>
+              <div class="divide-y divide-[#eef0f5] -my-2">
+                ${bp.stages.map(s => `
+                  <div class="py-2.5 flex items-center justify-between gap-2">
+                    <span class="font-medium text-[#1c2430]">${s.name}</span>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <span class="font-mono text-[#515f74]">${s.weeks}</span>
+                      <span class="px-2 py-0.5 rounded-full font-medium ${s.status === 'Done' ? 'bg-[#eaf6ee] text-[#1f6b3b]' : s.status === 'Active' ? 'bg-[#eef4f9] text-[#194d79]' : 'bg-[#f1f3f7] text-[#515f74]'}">${s.status}</span>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            </section>
+
+            <!-- Literature Reviewed -->
+            <section class="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-2.5 text-xs">
+              <div class="flex items-baseline justify-between gap-2">
+                <h3 class="text-[15px] font-semibold text-[#1c2430] tracking-tight">Literature Reviewed</h3>
+                ${!bp.completed ? `<span class="text-[#194d79] font-medium cursor-pointer hover:underline">+ Add Reference</span>` : ''}
+              </div>
+              <ul class="divide-y divide-[#eef0f5] -my-2">
+                ${bp.literature.map(l => `<li class="py-2.5 text-[#515f74]">${l}</li>`).join("")}
+              </ul>
+            </section>
+
+            <!-- DEDICATED COLLABORATION SECTION (Team Roster + Invite + Integrated Team Updates) -->
+            <section class="bg-white rounded-xl border border-[#e2e6ee] overflow-hidden">
+              <!-- Section Header with Invite Button -->
+              <div class="px-6 py-4 border-b border-[#eef0f5] bg-[#fcfcfd] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-[15px] font-semibold text-[#1c2430] tracking-tight">Collaboration &amp; Team Activity</h3>
+                  <p class="text-xs text-[#515f74] mt-0.5">${bp.members.length} lab members on this project</p>
+                </div>
+                ${!bp.completed ? `
+                  <button type="button" onclick="this.textContent='✓ Invite Sent'" class="px-3 py-1.5 rounded-lg border border-[#c7d9ea] bg-[#eef4f9] text-xs font-medium text-[#194d79] hover:bg-[#194d79] hover:text-white transition cursor-pointer">
+                    + Invite Collaborator
+                  </button>
+                ` : ''}
+              </div>
+
+              <!-- Team Members Roster -->
+              <div class="px-5 py-3.5 border-b border-[#eef0f5] flex flex-wrap gap-2.5">
+                ${bp.members.map(m => `
+                  <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#f9f9fd] border border-[#e2e6ee] text-xs">
+                    <div class="w-6 h-6 rounded-full bg-[#eef4f9] border border-[#c7d9ea] text-[#194d79] flex items-center justify-center font-semibold text-xs">${m.initials}</div>
+                    <span class="font-medium text-[#1c2430]">${m.name}</span>
+                    <span class="px-1.5 py-0.5 rounded text-xs ${m.role === 'Lead' ? 'bg-[#194d79] text-white' : 'bg-white border border-[#e2e6ee] text-[#515f74]'}">${m.role}</span>
+                  </div>
+                `).join("")}
+              </div>
+
+              <!-- Integrated Recent Team Updates -->
+              <div class="divide-y divide-[#eef0f5]">
+                <div class="px-5 py-2 bg-[#fcfcfd] text-xs uppercase tracking-wider font-semibold text-[#8a96a8]">
+                  Recent Team Updates
+                </div>
+                ${bp.teamFeed.map(item => `
+                  <div class="px-5 py-3.5 flex items-start gap-3 text-xs">
+                    <div class="w-7 h-7 rounded-full bg-[#eef4f9] border border-[#c7d9ea] text-[#194d79] flex items-center justify-center font-semibold text-xs shrink-0 mt-0.5">${item.initials}</div>
+                    <div class="flex-1 min-w-0 space-y-1">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span class="font-semibold text-[#1c2430]">${item.author}</span>
+                          <span class="text-[#8a96a8] ml-1.5">${item.date}</span>
+                        </div>
+                        <span class="px-2 py-0.5 rounded bg-[#f2f4f8] text-[#376593]">${item.stage}</span>
+                      </div>
+                      <p class="text-[#515f74] leading-relaxed">${item.text}</p>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            </section>
+          </div>
+        `;
+        return;
+      }
+
+      // MODE 1.2: OPEN RESEARCH DIRECTION DETAIL (PI-PROPOSED)
+      if (openDirectionIdx !== null) {
+        const d = openDirections[openDirectionIdx];
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div>
+              <button type="button" onclick="openDirectionIdx=null; renderAll();" class="text-xs font-medium text-[#376593] hover:text-[#194d79] cursor-pointer">
+                ← Back to ${weeks[currentWeek].monthYear} · ${weeks[currentWeek].label}
+              </button>
+            </div>
+
+            <div>
+              <h2 class="text-2xl font-semibold tracking-tight text-[#194d79]">${d.title}</h2>
+            </div>
+
+            <section class="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
+              <h3 class="text-[15px] font-semibold text-[#1c2430] tracking-tight">Research Direction</h3>
+              <p class="text-sm text-[#1c2430] leading-relaxed">${d.description}</p>
+              <div class="pt-3 border-t border-[#eef0f5] flex flex-wrap gap-x-6 gap-y-1.5 text-xs text-[#515f74]">
+                <div><span class="font-medium text-[#1c2430]">Proposed by:</span> ${d.proposedBy}</div>
+                <div><span class="font-medium text-[#1c2430]">Methods:</span> ${d.methods}</div>
+              </div>
+            </section>
+
+            <section class="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3 text-xs">
+              <h3 class="text-[15px] font-semibold text-[#1c2430] tracking-tight">Interested in This Direction?</h3>
+              ${d.interested ? `
+                <div class="space-y-2">
+                  <p class="text-sm text-[#1f6b3b] font-medium">✓ Your interest has been shared with ${d.proposedBy}.</p>
+                  ${d.note ? `<p class="text-[#515f74]">Your note: "${d.note}"</p>` : ''}
+                </div>
+              ` : `
+                <textarea id="dir-interest-note" rows="2" placeholder="Optional note to ${d.proposedBy} (e.g., how you'd like to contribute)..." class="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] resize-none"></textarea>
+                <div class="flex justify-end">
+                  <button type="button" onclick="submitDirectionInterest(${openDirectionIdx})" class="academic-blue px-4 py-2 rounded-lg font-medium cursor-pointer">Express Interest</button>
+                </div>
+              `}
+            </section>
+          </div>
+        `;
+        return;
+      }
+
+      // MODE 1.5: STUDENT MONTHLY SUMMARY VIEW
+      if (currentMonthSummary) {
+        const months = timelineByYear[currentYear] || [];
+        const mObj = months.find(m => m.monthKey === currentMonthSummary) || months[0];
+        const loggedWeeks = mObj.weeks.filter(wid => weeks[wid].overall && weeks[wid].overall.trim().length > 0);
+        const piNotes = mObj.weeks
+          .filter(wid => weeks[wid].piNote)
+          .map(wid => ({ wid, short: weeks[wid].short, range: weeks[wid].range, note: weeks[wid].piNote }));
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 class="text-2xl font-semibold tracking-tight text-[#194d79]">${mObj.monthLabel}</h2>
+              <span class="text-xs text-[#515f74]">Based on ${loggedWeeks.length} weekly entries · ${mObj.generatedAt}</span>
+            </div>
+
+            <section class="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
+              <div class="flex items-baseline justify-between gap-2">
+                <h3 class="text-[15px] font-semibold text-[#1c2430] tracking-tight">Monthly Summary</h3>
+                <div class="flex items-center gap-1.5 text-xs">
+                  ${loggedWeeks.map(wid => `
+                    <button type="button" onclick="selectWeek('${wid}')" class="text-[#376593] hover:text-[#194d79] underline decoration-[#c7d9ea] underline-offset-2 cursor-pointer">${weeks[wid].short}</button>
+                  `).join("")}
+                </div>
+              </div>
+              <p class="text-sm leading-relaxed text-[#1c2430]">${mObj.summary}</p>
+            </section>
+
+            <section class="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-2.5">
+              <h3 class="text-[15px] font-semibold text-[#1c2430] tracking-tight">Key Milestones</h3>
+              <ul class="space-y-2 text-sm text-[#1c2430] leading-relaxed">
+                ${mObj.milestones.map(ms => `<li class="flex items-start gap-2.5"><span class="text-[#8a96a8]">–</span><span>${ms}</span></li>`).join("")}
+              </ul>
+            </section>
+
+            ${piNotes.length ? `
+              <section class="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
+                <h3 class="text-[15px] font-semibold text-[#1c2430] tracking-tight">PI Feedback</h3>
+                <div class="divide-y divide-[#eef0f5] -my-2">
+                  ${piNotes.map(item => `
+                    <div class="py-3 flex flex-wrap items-start justify-between gap-3 text-xs">
+                      <p class="text-sm text-[#1c2430] leading-relaxed flex-1 min-w-0">${item.note}</p>
+                      <button type="button" onclick="selectWeek('${item.wid}')" class="shrink-0 text-[#376593] hover:text-[#194d79] font-medium cursor-pointer">${item.short} →</button>
+                    </div>
+                  `).join("")}
+                </div>
+              </section>
+            ` : ''}
+          </div>
+        `;
+        return;
+      }
+
+      // MODE 2: WEEK WORKSPACE (Matched Overall Progress + Next Week's Goal)
+      const w = weeks[currentWeek];
+
+      el.innerHTML = `
+        <div class="space-y-5">
+          <!-- Week Header + Status Pills -->
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 class="text-2xl font-semibold tracking-tight text-[#194d79]">${w.label}</h2>
+              <p class="text-xs text-[#515f74] mt-1">${w.range}, ${currentYear}</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+              <button type="button" onclick="setWeekStatus('on_track')" class="px-2.5 py-1 rounded-full border transition cursor-pointer ${w.status === 'on_track' ? 'bg-[#eaf6ee] text-[#1f6b3b] border-[#a7d7b8] font-medium' : 'bg-white text-[#515f74] border-[#e2e6ee]'}">● On Track</button>
+              <button type="button" onclick="setWeekStatus('slow')" class="px-2.5 py-1 rounded-full border transition cursor-pointer ${w.status === 'slow' ? 'bg-[#fef6e7] text-[#9a5b08] border-[#f0ce8c] font-medium' : 'bg-white text-[#515f74] border-[#e2e6ee]'}">◐ Slow</button>
+              <button type="button" onclick="setWeekStatus('blocked')" class="px-2.5 py-1 rounded-full border transition cursor-pointer ${w.status === 'blocked' ? 'bg-[#fdecea] text-[#b42318] border-[#e7a9a2] font-medium' : 'bg-white text-[#515f74] border-[#e2e6ee]'}">▲ Need PI</button>
+            </div>
+          </div>
+
+          <!-- SECTION 1: OVERALL PROGRESS + ADAPTIVE PROJECT BLOCKS -->
+          <div class="space-y-4">
+            <section class="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-2.5">
+              <div class="flex items-baseline justify-between gap-2">
+                <h3 class="text-[15px] font-semibold text-[#1c2430] tracking-tight">Overall Progress</h3>
+              </div>
+              <textarea rows="3" oninput="weeks[currentWeek].overall = this.value" class="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none" placeholder="What did you work on during ${w.short}? (1–2 sentences)">${w.overall}</textarea>
+              ${w.status === 'blocked' ? `
+                <input type="text" value="${w.blockerNote}" oninput="weeks[currentWeek].blockerNote = this.value" placeholder="What decision or help do you need from Dr. Sun?" class="w-full rounded-lg border border-[#e7a9a2] bg-[#fffaf8] px-3 py-2 text-xs text-[#1c2430] focus:outline-none" />
+              ` : ''}
+            </section>
+
+            <!-- Adaptive Dropped-in Project Update Blocks -->
+            ${w.projectBlocks.map((blk, bIdx) => {
+              const proj = projects[blk.projIdx];
+              return `
+                <section class="bg-white rounded-xl border border-[#c7d9ea] p-6 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2.5">
+                      <h3 class="text-[15px] font-semibold text-[#194d79] tracking-tight">${proj.title}</h3>
+                      <select onchange="weeks[currentWeek].projectBlocks[${bIdx}].stage = this.value" class="px-2 py-0.5 rounded bg-[#eef4f9] text-[#376593] border border-[#dce6f2] text-xs focus:outline-none">
+                        ${proj.stages.map(s => `<option value="${s.name}" ${s.name === blk.stage ? 'selected' : ''}>${s.name}</option>`).join("")}
+                      </select>
+                    </div>
+                    <button type="button" onclick="removeProjectBlock(${bIdx})" class="text-xs text-[#8a96a8] hover:text-[#1c2430] cursor-pointer">Remove</button>
+                  </div>
+                  <textarea rows="2" oninput="weeks[currentWeek].projectBlocks[${bIdx}].text = this.value" class="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none" placeholder="1–2 sentences on ${proj.title}...">${blk.text}</textarea>
+                </section>
+              `;
+            }).join("")}
+
+            ${w.projectBlocks.length === 0 ? `
+              <p class="text-xs text-[#8a96a8] px-1">Optional: click <strong>+ Log in ${w.short}</strong> on any project card on the right to attach project-specific notes.</p>
+            ` : ''}
+          </div>
+
+          <!-- SECTION 2: NEXT WEEK'S GOAL (Visually Matched to Overall Progress) -->
+          <section class="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-2.5">
+            <div class="flex items-baseline justify-between gap-2">
+              <h3 class="text-[15px] font-semibold text-[#1c2430] tracking-tight">Next Week's Goal</h3>
+              <span class="text-xs text-[#8a96a8]">Optional</span>
+            </div>
+            <textarea rows="3" oninput="weeks[currentWeek].nextGoal = this.value" class="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none" placeholder="What do you plan to focus on next week? (1–2 sentences)">${w.nextGoal}</textarea>
+          </section>
+
+          <!-- PI FEEDBACK (IF REVIEWED) -->
+          ${w.piNote ? `
+            <div class="pl-3.5 border-l-2 border-[#194d79] bg-white py-2.5 pr-4 rounded-r-lg border border-[#e2e6ee] text-xs text-[#194d79]">
+              ${w.piNote}
+            </div>
+          ` : ''}
+        </div>
+
+        <!-- Footer (always editable even after PI review) -->
+        <div class="pt-6 flex items-center justify-end text-xs">
+          <button type="button" onclick="this.textContent='✓ ${w.short} Saved'" class="academic-blue px-4 py-2 rounded-lg font-medium cursor-pointer">Save ${w.short} Update</button>
+        </div>
+      `;
+    }
+
+    function openNewProjectForm() {
+      showNewProjectForm = true;
+      openBlueprintIdx = null;
+      openDirectionIdx = null;
+      currentMonthSummary = null;
+      openAccountView = false;
+      renderAll();
+    }
+
+    function createStudentProject() {
+      const title = document.getElementById("new-proj-title").value.trim();
+      const stage = document.getElementById("new-proj-stage").value.trim() || "Design & Proposal";
+      const thesis = document.getElementById("new-proj-thesis").value.trim() || "Research question to be added.";
+      const notes = document.getElementById("new-proj-notes").value.trim() || "Initial setup.";
+      if (!title) return;
+      projects.unshift({
+        title,
+        progress: 15,
+        completed: false,
+        isCustom: false,
+        activeSummary: `Stage: ${stage}`,
+        timeframe: `${currentYear} – Present`,
+        members: [{ name: accountState.name, initials: accountState.initials, role: "Lead" }],
+        thesis,
+        proposalNote: notes,
+        stages: [{ name: stage, weeks: `${currentYear}`, status: "Active" }],
+        literature: ["No references logged yet (optional)."],
+        teamFeed: []
+      });
+      showNewProjectForm = false;
+      openBlueprintIdx = 0;
+      renderAll();
+    }
+
+    function selectWeek(wid) {
+      currentWeek = wid;
+      currentMonthSummary = null;
+      openBlueprintIdx = null;
+      openDirectionIdx = null;
+      showNewProjectForm = false;
+      openAccountView = false;
+      renderAll();
+    }
+
+    function selectMonthSummary(monthKey) {
+      currentMonthSummary = monthKey;
+      expandedMonths[monthKey] = true;
+      openBlueprintIdx = null;
+      openDirectionIdx = null;
+      showNewProjectForm = false;
+      openAccountView = false;
+      renderAll();
+    }
+
+    function setWeekStatus(st) {
+      weeks[currentWeek].status = st;
+      renderCenter();
+    }
+
+    function addProjectBlock(projIdx) {
+      currentMonthSummary = null;
+      openBlueprintIdx = null;
+      openDirectionIdx = null;
+      showNewProjectForm = false;
+      openAccountView = false;
+      const w = weeks[currentWeek];
+      if (!w.projectBlocks.some(b => b.projIdx === projIdx)) {
+        const p = projects[projIdx];
+        const activeStage = p.stages.find(s => s.status === "Active")?.name || p.stages[0].name;
+        w.projectBlocks.push({ projIdx, stage: activeStage, text: "" });
+      }
+      renderAll();
+    }
+
+    function removeProjectBlock(bIdx) {
+      weeks[currentWeek].projectBlocks.splice(bIdx, 1);
+      renderAll();
+    }
+
+    function openBlueprint(idx) {
+      openBlueprintIdx = idx;
+      openDirectionIdx = null;
+      showNewProjectForm = false;
+      openAccountView = false;
+      renderAll();
+    }
+
+    function closeBlueprint() {
+      openBlueprintIdx = null;
+      renderAll();
+    }
+
+    function toggleAccountMenu(e) {
+      e.stopPropagation();
+      accountMenuOpen = !accountMenuOpen;
+      document.getElementById("account-dropdown").classList.toggle("hidden", !accountMenuOpen);
+    }
+
+    function openAccountSettings() {
+      accountMenuOpen = false;
+      openAccountView = true;
+      openBlueprintIdx = null;
+      openDirectionIdx = null;
+      showNewProjectForm = false;
+      document.getElementById("account-dropdown").classList.add("hidden");
+      renderAll();
+    }
+
+    function closeAccountSettings() {
+      openAccountView = false;
+      renderAll();
+    }
+
+    function toggleDemoRole() {
+      accountState.role = accountState.role === "Student" ? "Administrator" : "Student";
+      renderAccountHeader();
+      if (openAccountView) renderCenter();
+    }
+
+    function toggleWechatLink() {
+      accountState.wechatLinked = !accountState.wechatLinked;
+      renderCenter();
+    }
+
+    function togglePasswordForm() {
+      showPasswordForm = !showPasswordForm;
+      renderCenter();
+    }
+
+    function updateAccountName(val) {
+      accountState.name = val || "User";
+      const parts = accountState.name.trim().split(/\s+/).filter(Boolean);
+      accountState.initials = parts.length >= 2 ? (parts[0][0] + parts[1][0]).toUpperCase() : accountState.name.slice(0, 2).toUpperCase();
+      renderAccountHeader();
+    }
+
+    function signOut() {
+      accountMenuOpen = false;
+      isSignedOut = true;
+      document.getElementById("account-dropdown").classList.add("hidden");
+      document.getElementById("app-shell").classList.add("hidden");
+      document.getElementById("account-menu-wrap").classList.add("hidden");
+      document.getElementById("signin-view").classList.remove("hidden");
+    }
+
+    function signIn() {
+      isSignedOut = false;
+      document.getElementById("signin-view").classList.add("hidden");
+      document.getElementById("app-shell").classList.remove("hidden");
+      document.getElementById("account-menu-wrap").classList.remove("hidden");
+      openAccountView = false;
+      renderAll();
+    }
+
+    function renderAccountHeader() {
+      const isAdmin = accountState.role === "Administrator";
+      document.getElementById("header-user-name").textContent = accountState.name;
+      document.getElementById("header-user-initials").textContent = accountState.initials;
+      document.getElementById("dd-user-name").textContent = accountState.name;
+      document.getElementById("dd-user-email").textContent = accountState.email;
+      const badge = document.getElementById("dd-role-badge");
+      badge.textContent = accountState.role;
+      badge.className = isAdmin
+        ? "px-2 py-0.5 rounded-full text-xs font-medium bg-[#194d79] text-white"
+        : "px-2 py-0.5 rounded-full text-xs font-medium bg-[#eef4f9] text-[#194d79]";
+      const adminLink = document.getElementById("dd-admin-link");
+      if (adminLink) adminLink.classList.toggle("hidden", !isAdmin);
+    }
+
+    document.addEventListener("click", () => {
+      if (accountMenuOpen) {
+        accountMenuOpen = false;
+        document.getElementById("account-dropdown").classList.add("hidden");
+      }
+    });
+
+    function renderAll() {
+      renderAccountHeader();
+      renderTimeline();
+      renderCenter();
+      renderRightProjects();
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>
