@@ -2669,4 +2669,180 @@ describe('Admin View', () => {
     expect(within(main).getByText('Proj 2 explicit note.')).toBeInTheDocument();
     expect(within(main).queryByText('Stale note from proj-1')).not.toBeInTheDocument();
   });
+
+  it('clamps ProjectsManager notes pagination at 500 and hides Load older notes with a quiet cap notice', async () => {
+    const projMany = {
+      ...ACTIVE_PROJ_1,
+      explicit_updates: [
+        {
+          id: 'exp-cap-1',
+          kind: 'project_update',
+          label: '3. Experiments',
+          body_text: 'Latest admin project note.',
+          author_id: 'stu-zhao',
+          author_name: 'Zhao Lei',
+          author_avatar_url: null,
+          report_id: 'rep-1',
+          week_key: '2026-W51',
+          week_start: '2026-12-14',
+          week_year: 2026,
+          stage_id: 'st-1',
+          stage_label: '3. Experiments',
+          share_with_teammates: null,
+          created_at: '2026-12-19T08:00:00Z',
+        },
+      ],
+      general_context: [],
+      has_more_explicit: true,
+      has_more_general: false,
+    };
+
+    const requestedLimits = [];
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/users') return jsonResponse(ROSTER_USERS.filter((u) => u.is_active));
+      if (url.pathname === '/api/v1/projects') return jsonResponse([projMany]);
+      if (url.pathname === '/api/v1/directions') return jsonResponse([]);
+      if (url.pathname === '/api/v1/projects/proj-1') {
+        if (url.searchParams.get('notes_limit')) {
+          requestedLimits.push(Number(url.searchParams.get('notes_limit')));
+        }
+        return jsonResponse(projMany);
+      }
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/projects/proj-1']);
+
+    const main = await screen.findByRole('main');
+    expect(await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+
+    for (let expected = 40; expected <= 500; expected += 20) {
+      await user.click(within(main).getByRole('button', { name: 'Load older notes' }));
+      await waitFor(() => expect(requestedLimits).toContain(expected));
+    }
+
+    expect(requestedLimits).toContain(120);
+    expect(requestedLimits[requestedLimits.length - 1]).toBe(500);
+    expect(within(main).queryByRole('button', { name: 'Load older notes' })).not.toBeInTheDocument();
+    expect(within(main).getByText('Showing the latest 500 notes')).toBeInTheDocument();
+  });
+
+  it('resets tab to Active and closes New Direction form on browser Back to bare /admin/projects', async () => {
+    function BackControl() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate(-1)}>
+          Test Browser Back
+        </button>
+      );
+    }
+
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/users') return jsonResponse(ROSTER_USERS.filter((u) => u.is_active));
+      if (url.pathname === '/api/v1/projects') return jsonResponse([ACTIVE_PROJ_1]);
+      if (url.pathname === '/api/v1/directions') return jsonResponse([OPEN_DIR]);
+      if (url.pathname === '/api/v1/projects/proj-1') return jsonResponse(ACTIVE_PROJ_1);
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/admin/projects', '/admin/projects?tab=directions']} initialIndex={1}>
+        <AuthProvider>
+          <BackControl />
+          <App />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    const main = await screen.findByRole('main');
+    expect(await within(main).findByRole('heading', { name: OPEN_DIR.title })).toBeInTheDocument();
+
+    // Open New Direction form, then navigate Back to bare /admin/projects
+    await user.click(screen.getByRole('button', { name: /\+ New Direction/i }));
+    expect(await within(main).findByRole('heading', { name: 'New Research Direction' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Test Browser Back' }));
+    expect(await within(main).findByRole('heading', { name: ACTIVE_PROJ_1.title })).toBeInTheDocument();
+    expect(within(main).queryByRole('heading', { name: 'New Research Direction' })).not.toBeInTheDocument();
+  });
+
+  it('does not refetch project detail when Mark Completed switches tab from Active to Completed', async () => {
+    let detailGetCount = 0;
+    let patchCount = 0;
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init.method || 'GET').toUpperCase();
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/users') return jsonResponse(ROSTER_USERS.filter((u) => u.is_active));
+      if (url.pathname === '/api/v1/projects') return jsonResponse([ACTIVE_PROJ_1]);
+      if (url.pathname === '/api/v1/directions') return jsonResponse([]);
+      if (url.pathname === '/api/v1/projects/proj-1' && method === 'GET') {
+        detailGetCount += 1;
+        return jsonResponse(ACTIVE_PROJ_1);
+      }
+      if (url.pathname === '/api/v1/projects/proj-1' && method === 'PATCH') {
+        patchCount += 1;
+        return jsonResponse({
+          ...ACTIVE_PROJ_1,
+          status: 'COMPLETED',
+          completed_at: '2026-12-20',
+          progress_value: 100,
+        });
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/projects/proj-1']);
+
+    const main = await screen.findByRole('main');
+    expect(await within(main).findByRole('heading', { name: ACTIVE_PROJ_1.title })).toBeInTheDocument();
+    expect(detailGetCount).toBe(1);
+
+    await user.click(within(main).getByRole('button', { name: 'Mark Completed' }));
+    await user.click(within(main).getByRole('button', { name: 'Confirm Complete' }));
+
+    expect(await within(main).findByRole('button', { name: 'Reopen' })).toBeInTheDocument();
+    expect(patchCount).toBe(1);
+    expect(detailGetCount).toBe(1);
+  });
+
+  it('shows year suffix on cross-year earlier_open_requests links while keeping same-year links compact', async () => {
+    const crossYearOverview = makeWeekOverview({
+      week_key: '2026-W52',
+      earlier_open_requests: [
+        { week_key: '2026-W50', open_count: 1, member_names: ['Zhao Lei'] },
+        { week_key: '2025-W52', open_count: 1, member_names: ['Li Tao'] },
+      ],
+    });
+
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/weeks/2026-W52') {
+        return jsonResponse(crossYearOverview);
+      }
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/admin/reports/2026-W52']);
+
+    expect(await screen.findByText(/2 unresolved requests from earlier weeks:/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'W50 →' })).toHaveAttribute(
+      'href',
+      '/admin/reports/2026-W50',
+    );
+    expect(screen.getByRole('link', { name: 'W52 (2025) →' })).toHaveAttribute(
+      'href',
+      '/admin/reports/2025-W52',
+    );
+  });
 });

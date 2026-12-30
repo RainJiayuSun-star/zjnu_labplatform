@@ -8,6 +8,7 @@ import ProjectCard from '../../components/ProjectCard.jsx';
 import StatusPill from '../../components/StatusPill.jsx';
 import { ChevronIcon } from '../../components/Timeline.jsx';
 import {
+  MAX_PROJECT_NOTES_LIMIT,
   ProjectCollaborationSection,
   ProjectMetaCard,
   ProjectReferencesSection,
@@ -111,6 +112,7 @@ function adminNoteWeekHref(note) {
 function ProjectDetailPane({
   project,
   directoryUsers,
+  atNotesLimit = false,
   loadingMoreNotes,
   notesError,
   onLoadMoreNotes,
@@ -389,6 +391,7 @@ function ProjectDetailPane({
         generalContext={project.general_context}
         hasMoreExplicit={Boolean(project.has_more_explicit)}
         hasMoreGeneral={Boolean(project.has_more_general)}
+        atNotesLimit={atNotesLimit}
         loadingMoreNotes={loadingMoreNotes}
         notesError={notesError}
         onLoadMoreNotes={onLoadMoreNotes}
@@ -1094,6 +1097,8 @@ export default function ProjectsManager() {
       return;
     }
 
+    setShowNewDirectionForm(false);
+
     if (id) {
       const found = projects.find((p) => p.id === id);
       setSelectedProjectId(id);
@@ -1117,11 +1122,17 @@ export default function ProjectsManager() {
       setTab('active');
       const fallback = projects.find((p) => p.status === 'ACTIVE') || null;
       setSelectedProjectId(lastSelectedByTabRef.current.active || fallback?.id || null);
+    } else {
+      setTab('active');
+      const firstActive = projects.find((p) => p.status === 'ACTIVE') || null;
+      setSelectedProjectId(lastSelectedByTabRef.current.active || firstActive?.id || null);
     }
   }, [id, tabParam, directionParam, normalizedTabParam, projects, directions]);
 
+  const isDirectionsTab = tab === 'directions';
+
   useEffect(() => {
-    if (tab === 'directions' || !selectedProjectId) return undefined;
+    if (isDirectionsTab || !selectedProjectId) return undefined;
     let active = true;
     setLoadingDetail(true);
     setDetailError('');
@@ -1146,7 +1157,7 @@ export default function ProjectsManager() {
     return () => {
       active = false;
     };
-  }, [tab, selectedProjectId, detailRetryKey]);
+  }, [isDirectionsTab, selectedProjectId, detailRetryKey]);
 
   const activeProjects = useMemo(
     () => projects.filter((p) => p.status === 'ACTIVE'),
@@ -1176,10 +1187,11 @@ export default function ProjectsManager() {
     null;
 
   const handleLoadMoreNotes = useCallback(async () => {
+    if (notesLimit >= MAX_PROJECT_NOTES_LIMIT) return;
     const requestedProjectId = selectedProjectIdRef.current;
     if (!requestedProjectId) return;
     const reqSeq = ++notesReqSeqRef.current;
-    const nextLimit = notesLimit + 20;
+    const nextLimit = Math.min(notesLimit + 20, MAX_PROJECT_NOTES_LIMIT);
     setLoadingMoreNotes(true);
     setNotesError('');
     try {
@@ -1773,6 +1785,7 @@ export default function ProjectsManager() {
             key={selectedProject.id}
             project={selectedProject}
             directoryUsers={directoryUsers}
+            atNotesLimit={notesLimit >= MAX_PROJECT_NOTES_LIMIT}
             loadingMoreNotes={loadingMoreNotes}
             notesError={notesError}
             onLoadMoreNotes={handleLoadMoreNotes}

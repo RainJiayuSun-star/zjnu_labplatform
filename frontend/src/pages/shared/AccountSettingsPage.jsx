@@ -172,7 +172,7 @@ export default function AccountSettingsPage() {
       document.body.appendChild(anchor);
       anchor.click();
       document.body.removeChild(anchor);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setTimeout(() => URL.revokeObjectURL?.(url), 1000);
     } catch (err) {
       setExportError(err?.message || 'Unable to download your lab history.');
     } finally {
