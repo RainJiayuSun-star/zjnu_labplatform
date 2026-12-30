@@ -767,7 +767,18 @@ describe('Admin View', () => {
       calls.push(`${method} ${url.pathname}`);
 
       if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
-      if (url.pathname === '/api/v1/users') return jsonResponse(ROSTER_USERS.filter((u) => u.is_active));
+      if (url.pathname === '/api/v1/users') {
+        return jsonResponse([
+          ...ROSTER_USERS.filter((u) => u.is_active),
+          {
+            id: 'stu-zhou',
+            email: 'zhou.min@zjnu.edu.cn',
+            name: 'Zhou Min',
+            role: 'STUDENT',
+            is_active: true,
+          },
+        ]);
+      }
       if (url.pathname === '/api/v1/projects' && method === 'GET') {
         return jsonResponse(projects);
       }
@@ -821,7 +832,7 @@ describe('Admin View', () => {
 
     expect(await screen.findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Active (2)' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Open (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Directions (1)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Done (1)' })).toBeInTheDocument();
 
     // Zero % numbers in main project manager
@@ -837,7 +848,7 @@ describe('Admin View', () => {
 
     // Admin-only lifecycle controls on proj-1 (has updates -> no Delete)
     expect(screen.getByRole('button', { name: 'Mark Completed' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Move back to Open Directions' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Move back to Directions' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Delete Project/i })).not.toBeInTheDocument();
 
@@ -849,8 +860,8 @@ describe('Admin View', () => {
     await waitFor(() => expect(calls).toContain('DELETE /api/v1/admin/projects/proj-empty'));
     expect(await screen.findByRole('button', { name: 'Active (1)' })).toBeInTheDocument();
 
-    // Open Directions tab with visibility radio pills and Start Active Project
-    await user.click(screen.getByRole('button', { name: /Open \(1\)/i }));
+    // Directions tab with visibility radio pills and Start Active Project
+    await user.click(screen.getByRole('button', { name: /Directions \(1\)/i }));
     expect(await screen.findByRole('heading', { name: 'Novice Teacher Emotional Regulation (fNIRS)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Archived \(1\)/i })).toBeInTheDocument();
 
@@ -986,25 +997,30 @@ describe('Admin View', () => {
 
     // Self-deactivation button for Dr. Sun is disabled
     const selfRow = document.getElementById('lab-member-admin-1');
-    expect(within(selfRow).getByRole('button', { name: /Active/i })).toBeDisabled();
+    expect(within(selfRow).getByRole('button', { name: 'Deactivate' })).toBeDisabled();
 
-    // Add Lab Member opens one-time temp password modal
-    await user.type(screen.getByPlaceholderText('Full name'), 'Song Mei');
-    await user.type(screen.getByPlaceholderText(/School email/i), 'song.mei@zjnu.edu.cn');
-    await user.type(screen.getByPlaceholderText(/Enrolled/i), '2026');
+    // Expand collapsed Add Lab Member form and create member
     await user.click(screen.getByRole('button', { name: '+ Add Member' }));
+    await user.type(screen.getByLabelText('Full Name'), 'Song Mei');
+    await user.type(screen.getByLabelText('School Email'), 'song.mei@zjnu.edu.cn');
+    await user.type(screen.getByLabelText('Enrollment Year'), '2026');
+    await user.click(screen.getByRole('button', { name: 'Create Member' }));
 
     const addModal = await screen.findByRole('dialog');
     expect(within(addModal).getByText('TempAdd!2026')).toBeInTheDocument();
     expect(within(addModal).getByText(/shown only once/i)).toBeInTheDocument();
     await user.click(within(addModal).getByRole('button', { name: 'Done' }));
+    await user.click(within(addModal).getByRole('button', { name: 'Close Without Copying' }));
 
-    // Reset Password opens one-time temp password modal
+    // Reset Password asks confirmation first, then opens one-time temp password modal
     const zhaoRow = document.getElementById('lab-member-stu-zhao');
     await user.click(within(zhaoRow).getByRole('button', { name: 'Reset Password' }));
+    const confirmReset = await screen.findByRole('dialog');
+    await user.click(within(confirmReset).getByRole('button', { name: 'Reset Password' }));
     const resetModal = await screen.findByRole('dialog');
     expect(within(resetModal).getByText('TempReset#99')).toBeInTheDocument();
     await user.click(within(resetModal).getByRole('button', { name: 'Done' }));
+    await user.click(within(resetModal).getByRole('button', { name: 'Close Without Copying' }));
 
     // Filters by Year and Degree call backend query params
     await user.selectOptions(screen.getByRole('combobox', { name: /Filter by year/i }), '2026');
@@ -1028,7 +1044,18 @@ describe('Admin View', () => {
       const method = (init.method || 'GET').toUpperCase();
 
       if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
-      if (url.pathname === '/api/v1/users') return jsonResponse(ROSTER_USERS.filter((u) => u.is_active));
+      if (url.pathname === '/api/v1/users') {
+        return jsonResponse([
+          ...ROSTER_USERS.filter((u) => u.is_active),
+          {
+            id: 'stu-zhou',
+            email: 'zhou.min@zjnu.edu.cn',
+            name: 'Zhou Min',
+            role: 'STUDENT',
+            is_active: true,
+          },
+        ]);
+      }
       if (url.pathname === '/api/v1/projects' && method === 'GET') return jsonResponse(projects);
       if (url.pathname === '/api/v1/directions' && method === 'GET') return jsonResponse([]);
       if (url.pathname === '/api/v1/projects/proj-1' && method === 'GET') {
@@ -1065,8 +1092,9 @@ describe('Admin View', () => {
       '15',
     );
 
-    // Mark Completed -> stays on proj-empty, fills progress bar to 100, and hides Save Progress
+    // Mark Completed (with inline confirmation) -> stays on proj-empty, fills progress bar to 100, and hides Save Progress
     await user.click(within(main).getByRole('button', { name: 'Mark Completed' }));
+    await user.click(within(main).getByRole('button', { name: 'Confirm Complete' }));
     await waitFor(() =>
       expect(within(main).getByRole('progressbar', { name: 'Classroom Prosody Pilot progress' })).toHaveAttribute(
         'aria-valuenow',
@@ -1251,7 +1279,8 @@ describe('Admin View', () => {
     const main = await screen.findByRole('main');
     expect(await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
 
-    // Editing first stage disables sibling stage buttons
+    // Enter calm stage edit mode, then editing first stage disables sibling stage buttons
+    await user.click(within(main).getByRole('button', { name: 'Edit stages' }));
     const editButtons = within(main).getAllByRole('button', { name: 'Edit' });
     // index 0 is Research Question Edit; index 1 is Literature Edit; index 2 is Data Collection Edit
     await user.click(editButtons[1]);
@@ -1274,8 +1303,9 @@ describe('Admin View', () => {
       expect(within(main).getByText(/Lead: Zhao Lei, Li Tao/i)).toBeInTheDocument(),
     );
 
-    // Remove Zhao Lei -> lead_names updates to Li Tao
+    // Remove Zhao Lei (with inline confirmation) -> lead_names updates to Li Tao
     await user.click(within(main).getByRole('button', { name: 'Remove Zhao Lei' }));
+    await user.click(within(main).getByRole('button', { name: 'Confirm Remove' }));
     await waitFor(() =>
       expect(within(main).getByText(/Lead: Li Tao/i)).toBeInTheDocument(),
     );
@@ -1301,7 +1331,18 @@ describe('Admin View', () => {
     global.fetch = vi.fn(async (input) => {
       const url = new URL(String(input), 'http://localhost');
       if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
-      if (url.pathname === '/api/v1/users') return jsonResponse(ROSTER_USERS.filter((u) => u.is_active));
+      if (url.pathname === '/api/v1/users') {
+        return jsonResponse([
+          ...ROSTER_USERS.filter((u) => u.is_active),
+          {
+            id: 'stu-zhou',
+            email: 'zhou.min@zjnu.edu.cn',
+            name: 'Zhou Min',
+            role: 'STUDENT',
+            is_active: true,
+          },
+        ]);
+      }
       if (url.pathname === '/api/v1/projects') return jsonResponse([ACTIVE_PROJ_1, ACTIVE_PROJ_EMPTY]);
       if (url.pathname === '/api/v1/directions') return jsonResponse([OPEN_DIR]);
       if (url.pathname === '/api/v1/projects/proj-1') return jsonResponse(ACTIVE_PROJ_1);
@@ -2083,5 +2124,350 @@ describe('Admin View', () => {
     const cells = within(songRow).getAllByRole('cell');
     expect(cells[cells.length - 1]).toHaveTextContent('—');
     expect(cells[cells.length - 1]).toHaveAttribute('title', '1 submitted (none expected)');
+  });
+
+  it('opens TempPasswordModal immediately even when follow-up roster refresh fails after createUser (R05)', async () => {
+    let getUsersCalls = 0;
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init.method || 'GET').toUpperCase();
+
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/users' && method === 'GET') {
+        getUsersCalls += 1;
+        if (getUsersCalls === 1) return jsonResponse(ROSTER_USERS);
+        return jsonResponse({ detail: 'Roster refresh timed out' }, { status: 500 });
+      }
+      if (url.pathname === '/api/v1/admin/users' && method === 'POST') {
+        const body = JSON.parse(init.body);
+        return jsonResponse(
+          {
+            user: {
+              id: 'stu-new',
+              ...body,
+              avatar_url: null,
+              is_active: true,
+              participates_in_reports: true,
+              must_change_password: true,
+              password_updated_at: null,
+              joined_at: '2026-12-30T00:00:00Z',
+              deactivated_at: null,
+            },
+            temp_password: 'TempSafe!99',
+          },
+          { status: 201 },
+        );
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/settings']);
+
+    expect(await screen.findByText('Zhao Lei')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '+ Add Member' }));
+    await user.type(screen.getByLabelText('Full Name'), 'Song Mei');
+    await user.type(screen.getByLabelText('School Email'), 'song.mei@zjnu.edu.cn');
+    await user.click(screen.getByRole('button', { name: 'Create Member' }));
+
+    const modal = await screen.findByRole('dialog');
+    expect(within(modal).getByText('TempSafe!99')).toBeInTheDocument();
+    expect(within(modal).getByText(/Song Mei/)).toBeInTheDocument();
+    expect(screen.getByText(/Roster refresh timed out/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Unable to add lab member/i)).not.toBeInTheDocument();
+
+    // Closing without copying triggers confirmation step inside modal
+    await user.click(within(modal).getByRole('button', { name: 'Done' }));
+    expect(within(modal).getByText(/not been copied yet/i)).toBeInTheDocument();
+    await user.click(within(modal).getByRole('button', { name: 'Close Without Copying' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('guards Deactivate and Reset Password with ConfirmDialog, collapses Add Lab Member, edits member inline, and derives dynamic yearOptions (R04, R20)', async () => {
+    let users = [
+      makeAdmin(),
+      {
+        ...ROSTER_USERS[1],
+        id: 'stu-zhao',
+        name: 'Zhao Lei',
+        enrolled_year: 2025,
+        cohort_year: 2029,
+        degree_track: 'PhD',
+      },
+      {
+        ...ROSTER_USERS[2],
+        id: 'stu-early',
+        name: 'Han Lu',
+        email: 'han.lu@zjnu.edu.cn',
+        enrolled_year: 2021,
+        cohort_year: 2025,
+        degree_track: 'Master',
+      },
+    ];
+    const patchCalls = [];
+    const resetCalls = [];
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init.method || 'GET').toUpperCase();
+
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/users' && method === 'GET') {
+        return jsonResponse(users);
+      }
+      if (url.pathname === '/api/v1/admin/users/stu-zhao' && method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        patchCalls.push(body);
+        const updated = { ...users.find((u) => u.id === 'stu-zhao'), ...body };
+        users = users.map((u) => (u.id === 'stu-zhao' ? updated : u));
+        return jsonResponse(updated);
+      }
+      if (url.pathname === '/api/v1/admin/users/stu-zhao/reset-password' && method === 'POST') {
+        resetCalls.push('stu-zhao');
+        return jsonResponse({
+          user_id: 'stu-zhao',
+          temp_password: 'TempConfirmed#42',
+          must_change_password: true,
+        });
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/settings']);
+
+    expect(await screen.findByText('Zhao Lei')).toBeInTheDocument();
+
+    // Add Lab Member starts collapsed behind + Add Member
+    expect(screen.queryByLabelText('Full Name')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ Add Member' })).toBeInTheDocument();
+
+    // yearOptions derives strictly from loaded users (no hardcoded 2023/2024/2026)
+    const yearSelect = screen.getByRole('combobox', { name: /Filter by year/i });
+    const yearOptionLabels = within(yearSelect).getAllByRole('option').map((o) => o.textContent);
+    expect(yearOptionLabels).toEqual(['All Years', '2025', '2021']);
+
+    // Read-only Active badge is not a button
+    const zhaoRow = document.getElementById('lab-member-stu-zhao');
+    expect(within(zhaoRow).queryByRole('button', { name: /Active/i })).not.toBeInTheDocument();
+    expect(within(zhaoRow).getByText(/Active/)).toBeInTheDocument();
+
+    // Reset Password opens ConfirmDialog naming member and session revocation before API call
+    await user.click(within(zhaoRow).getByRole('button', { name: 'Reset Password' }));
+    const resetConfirm = await screen.findByRole('dialog');
+    expect(resetConfirm.textContent).toMatch(/Zhao Lei/);
+    expect(resetConfirm.textContent).toMatch(/revoke.*session/i);
+    expect(resetCalls).toHaveLength(0);
+    await user.click(within(resetConfirm).getByRole('button', { name: 'Cancel' }));
+    expect(resetCalls).toHaveLength(0);
+
+    await user.click(within(zhaoRow).getByRole('button', { name: 'Reset Password' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reset Password' }));
+    await waitFor(() => expect(resetCalls).toEqual(['stu-zhao']));
+    const tempModal = await screen.findByRole('dialog');
+    expect(within(tempModal).getByText('TempConfirmed#42')).toBeInTheDocument();
+    await user.click(within(tempModal).getByRole('button', { name: 'Done' }));
+    await user.click(within(tempModal).getByRole('button', { name: 'Close Without Copying' }));
+
+    // Edit updates degree_track and enrolled_year inline via adminApi.updateUser
+    await user.click(within(zhaoRow).getByRole('button', { name: 'Edit' }));
+    const degreeInput = within(zhaoRow).getByLabelText('Degree Track');
+    const enrolledInput = within(zhaoRow).getByLabelText('Enrollment Year');
+    await user.clear(degreeInput);
+    await user.type(degreeInput, 'PhD Candidate');
+    await user.clear(enrolledInput);
+    await user.type(enrolledInput, '2024');
+    await user.click(within(zhaoRow).getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() =>
+      expect(patchCalls[0]).toMatchObject({ degree_track: 'PhD Candidate', enrolled_year: 2024 }),
+    );
+    expect(await within(zhaoRow).findByText(/PhD Candidate/)).toBeInTheDocument();
+
+    // Deactivate opens ConfirmDialog naming member and session revocation before API call
+    await user.click(within(zhaoRow).getByRole('button', { name: 'Deactivate' }));
+    const deactConfirm = await screen.findByRole('dialog');
+    expect(deactConfirm.textContent).toMatch(/Zhao Lei/);
+    expect(deactConfirm.textContent).toMatch(/revoke.*session/i);
+    expect(patchCalls).toHaveLength(1);
+    await user.click(within(deactConfirm).getByRole('button', { name: 'Deactivate' }));
+    await waitFor(() => expect(patchCalls[1]).toEqual({ is_active: false }));
+  });
+
+  it('uses stage-led progress without slider, calm Edit stages mode, read-only COMPLETED default, grouped Team & Recent Notes, and direction URLs (R10, R11, R18)', async () => {
+    const richActive = {
+      ...ACTIVE_PROJ_1,
+      progress_value: 40,
+      stages: [
+        { id: 'st-1', project_id: 'proj-1', position: 0, name: '1. Lit Review', timeframe_label: 'Sep 2026', status: 'DONE' },
+        { id: 'st-2', project_id: 'proj-1', position: 1, name: '2. Data Collection', timeframe_label: 'Dec 2026', status: 'PLANNED' },
+      ],
+      explicit_updates: [
+        {
+          id: 'exp-1',
+          kind: 'project_update',
+          label: '1. Lit Review',
+          body_text: 'Finished PRISMA screening log.',
+          author_id: 'stu-chen',
+          author_name: 'Chen Yu',
+          author_avatar_url: null,
+          report_id: 'rep-chen',
+          week_key: '2026-W53',
+          week_start: '2026-12-28',
+          week_year: 2026,
+          stage_id: 'st-1',
+          stage_label: '1. Lit Review',
+          share_with_teammates: null,
+          created_at: '2026-12-30T08:00:00Z',
+        },
+      ],
+      general_context: [
+        {
+          id: 'gen-1',
+          kind: 'overall_progress',
+          label: 'Overall Progress',
+          body_text: 'Preprocessed general lab EEG queue.',
+          author_id: 'stu-lin',
+          author_name: 'Lin Wei',
+          author_avatar_url: null,
+          report_id: 'rep-lin',
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_year: 2026,
+          stage_id: null,
+          stage_label: null,
+          share_with_teammates: true,
+          created_at: '2026-12-24T08:00:00Z',
+        },
+      ],
+      has_more_explicit: true,
+      has_more_general: false,
+    };
+    const dir2 = {
+      ...OPEN_DIR,
+      id: 'dir-2',
+      title: 'Sleep Deprivation & Empathy Study',
+      visibility: 'PRIVATE',
+      interest_count: 0,
+      interests: [],
+    };
+    const getDetailCalls = [];
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init.method || 'GET').toUpperCase();
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/users') {
+        return jsonResponse([
+          ...ROSTER_USERS.filter((u) => u.is_active),
+          {
+            id: 'stu-zhou',
+            email: 'zhou.min@zjnu.edu.cn',
+            name: 'Zhou Min',
+            role: 'STUDENT',
+            is_active: true,
+          },
+        ]);
+      }
+      if (url.pathname === '/api/v1/projects' && method === 'GET') return jsonResponse([richActive, DONE_PROJ]);
+      if (url.pathname === '/api/v1/directions' && method === 'GET') return jsonResponse([OPEN_DIR, dir2]);
+      if (url.pathname === '/api/v1/projects/proj-1' && method === 'GET') {
+        getDetailCalls.push(url.search);
+        return jsonResponse(richActive);
+      }
+      if (url.pathname === '/api/v1/projects/proj-done' && method === 'GET') {
+        return jsonResponse(DONE_PROJ);
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    function LocationSpy() {
+      const loc = useLocation();
+      return <span data-testid="loc-full">{`${loc.pathname}${loc.search}`}</span>;
+    }
+
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/admin/projects/proj-1']}>
+        <AuthProvider>
+          <LocationSpy />
+          <App />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    const main = await screen.findByRole('main');
+    expect(await within(main).findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+
+    // No manual range slider (R10)
+    expect(within(main).queryByRole('slider')).not.toBeInTheDocument();
+
+    // Calm read-only stages until "Edit stages" is clicked (R18)
+    expect(within(main).queryByRole('button', { name: /Move 1\. Lit Review/i })).not.toBeInTheDocument();
+    expect(within(main).queryByRole('button', { name: /\+ Add Stage \/ Loop/i })).not.toBeInTheDocument();
+    await user.click(within(main).getByRole('button', { name: 'Edit stages' }));
+    expect(within(main).getByRole('button', { name: /Move 1\. Lit Review up/i })).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: /\+ Add Stage \/ Loop/i })).toBeInTheDocument();
+    await user.click(within(main).getByRole('button', { name: 'Done' }));
+    expect(within(main).queryByRole('button', { name: /\+ Add Stage \/ Loop/i })).not.toBeInTheDocument();
+
+    // Grouped Team & Recent Notes with year labels, clickable links, and load-more (R11)
+    const expSection = within(main).getByRole('heading', { name: /Project Updates/i }).closest('div').parentElement;
+    expect(within(expSection).getByText('Finished PRISMA screening log.')).toBeInTheDocument();
+    const expLink = within(expSection).getByRole('link', { name: /Dec 2026 · W53/i });
+    expect(expLink).toHaveAttribute('href', '/admin/reports/2026-W53?expand=stu-chen');
+    const genHeader = within(main).getByText(/General Context/i).closest('div').parentElement;
+    expect(within(genHeader).getByText('Preprocessed general lab EEG queue.')).toBeInTheDocument();
+    expect(within(genHeader).getByRole('link', { name: /Dec 2026 · W52/i })).toHaveAttribute(
+      'href',
+      '/admin/reports/2026-W52?expand=stu-lin',
+    );
+    await user.click(within(main).getByRole('button', { name: /Load older notes/i }));
+    await waitFor(() => expect(getDetailCalls.some((q) => q.includes('notes_limit=40'))).toBe(true));
+
+    // Invite picker groups Students and Admins via <optgroup>
+    await user.click(within(main).getByRole('button', { name: '+ Invite Collaborator' }));
+    const inviteSelect = within(main).getByLabelText('Select collaborator');
+    const inviteGroups = Array.from(inviteSelect.querySelectorAll('optgroup')).map((g) => g.label);
+    expect(inviteGroups).toEqual(['Students', 'Admins']);
+    // Dirty-draft guard prompts before discarding selected collaborator draft
+    await user.selectOptions(inviteSelect, 'stu-zhao');
+    await user.click(screen.getByRole('button', { name: /Done \(1\)/i }));
+    const discardDialog = await screen.findByRole('dialog');
+    expect(discardDialog.textContent).toMatch(/unsaved/i);
+    await user.click(within(discardDialog).getByRole('button', { name: 'Cancel' }));
+    expect(within(main).getByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+
+    // COMPLETED project defaults to read-only with Reopen (after confirming discard)
+    await user.click(screen.getByRole('button', { name: /Done \(1\)/i }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard & Switch' }));
+    expect(await within(main).findByRole('heading', { name: 'Preservice Empathy Meta-Analysis' })).toBeInTheDocument();
+    expect(within(main).getByText('Read-only')).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: 'Reopen' })).toBeInTheDocument();
+    expect(within(main).queryByRole('button', { name: 'Edit stages' })).not.toBeInTheDocument();
+    expect(within(main).queryByRole('button', { name: '+ Add Reference' })).not.toBeInTheDocument();
+
+    // Directions tab encodes ?tab=directions&direction=<id>, groups Interested students first in Promote lead picker, and standardizes "Only me"
+    await user.click(screen.getByRole('button', { name: /Directions \(2\)/i }));
+    expect(await within(main).findByRole('heading', { name: 'Novice Teacher Emotional Regulation (fNIRS)' })).toBeInTheDocument();
+    const leadSelect = within(main).getByLabelText(/Project lead/i);
+    const leadGroups = Array.from(leadSelect.querySelectorAll('optgroup')).map((g) => g.label);
+    expect(leadGroups[0]).toBe('Interested students');
+    const dir2Card = screen.getByRole('button', { name: /Sleep Deprivation & Empathy Study/i });
+    expect(within(dir2Card).getByText('Only me')).toBeInTheDocument();
+    expect(within(dir2Card).queryByText('Private')).not.toBeInTheDocument();
+    await user.click(dir2Card);
+    await waitFor(() =>
+      expect(screen.getByTestId('loc-full')).toHaveTextContent('/admin/projects?tab=directions&direction=dir-2'),
+    );
+
+    // Reloading directly at ?tab=directions&direction=dir-2 restores selection
+    unmount();
+    renderApp(['/admin/projects?tab=directions&direction=dir-2']);
+    const reloadedMain = await screen.findByRole('main');
+    expect(
+      await within(reloadedMain).findByRole('heading', { name: 'Sleep Deprivation & Empathy Study' }),
+    ).toBeInTheDocument();
   });
 });

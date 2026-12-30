@@ -12,6 +12,23 @@ export function weekLongLabel(weekKey) {
   return match ? `Week ${Number(match[1])}` : weekKey;
 }
 
+export function formatWeekWithYear(weekKey, weekStart, weekYear) {
+  const shortWeek = weekShortLabel(weekKey);
+  if (weekStart && typeof weekStart === 'string') {
+    const match = weekStart.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (match) {
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      if (month >= 1 && month <= 12) {
+        return `${SHORT_MONTHS[month - 1]} ${year} · ${shortWeek}`;
+      }
+    }
+  }
+  const derivedYear =
+    weekYear || (typeof weekKey === 'string' ? weekKey.match(/^(\d{4})-/)?.[1] : null);
+  return derivedYear ? `${derivedYear} · ${shortWeek}` : shortWeek;
+}
+
 export function formatWeekDateRange(weekStart, weekEnd) {
   const parse = (raw) => {
     if (!raw || typeof raw !== 'string') return null;

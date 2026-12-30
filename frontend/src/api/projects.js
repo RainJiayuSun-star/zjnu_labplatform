@@ -14,8 +14,10 @@ export const projectsApi = {
     });
   },
 
-  get(projectId) {
-    return apiRequest(`/api/v1/projects/${encodeURIComponent(projectId)}`);
+  get(projectId, { notes_limit } = {}) {
+    return apiRequest(`/api/v1/projects/${encodeURIComponent(projectId)}`, {
+      params: notes_limit ? { notes_limit } : undefined,
+    });
   },
 
   update(projectId, payload) {

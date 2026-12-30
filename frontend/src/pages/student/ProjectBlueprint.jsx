@@ -1,20 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { projectsApi } from '../../api/projects.js';
 import {
   ProjectCollaborationSection,
   ProjectMetaCard,
-  ProjectProgressCard,
   ProjectReferencesSection,
   ProjectStagesSection,
   computeLeadNames,
+  computeStageProgress,
 } from '../../components/ProjectSections.jsx';
 import StatusPill from '../../components/StatusPill.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 
+const DEFAULT_NOTES_LIMIT = 20;
+
 export default function ProjectBlueprint() {
   const { id } = useParams();
-  const { isAdmin, isAlumni } = useAuth();
+  const { user, isAdmin, isAlumni } = useAuth();
   const {
     backLink,
     directoryUsers,
@@ -26,13 +28,12 @@ export default function ProjectBlueprint() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [progressDraft, setProgressDraft] = useState(0);
-  const [savingProgress, setSavingProgress] = useState(false);
   const [savingMeta, setSavingMeta] = useState(false);
-  const [metaError, setMetaError] = useState('');
-
+  const [metaEditKey, setMetaEditKey] = useState(0);
   const [savingStages, setSavingStages] = useState(false);
   const [savingRefs, setSavingRefs] = useState(false);
+  const [notesLimit, setNotesLimit] = useState(DEFAULT_NOTES_LIMIT);
+  const [loadingMoreNotes, setLoadingMoreNotes] = useState(false);
   const projectRef = useRef(null);
 
   useEffect(() => {
@@ -57,14 +58,14 @@ export default function ProjectBlueprint() {
     let active = true;
     setLoading(true);
     setError('');
-    setMetaError('');
+    setNotesLimit(DEFAULT_NOTES_LIMIT);
+    setMetaEditKey(0);
 
     projectsApi
       .get(id)
       .then((detail) => {
         if (!active) return;
         setProject(detail);
-        setProgressDraft(detail.progress_value ?? 0);
         cacheProjectDetail(detail);
       })
       .catch((err) => {
@@ -80,6 +81,17 @@ export default function ProjectBlueprint() {
     };
   }, [id, cacheProjectDetail]);
 
+  const noteWeekHrefBuilder = useCallback(
+    (note) => {
+      if (!note?.week_key) return null;
+      if (user?.id && note.author_id === user.id) {
+        return `/student/weeks/${encodeURIComponent(note.week_key)}`;
+      }
+      return null;
+    },
+    [user?.id],
+  );
+
   if (loading) {
     return <div className="py-12 text-sm text-[#515f74]">Loading project blueprint...</div>;
   }
@@ -90,7 +102,10 @@ export default function ProjectBlueprint() {
         <Link to={backLink.to} className="text-xs font-medium text-[#376593] hover:text-[#194d79]">
           ← Back to {backLink.label}
         </Link>
-        <section className="bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318]">
+        <section
+          role="alert"
+          className="bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318]"
+        >
           {error || 'Project not found.'}
         </section>
       </div>
@@ -103,24 +118,8 @@ export default function ProjectBlueprint() {
 
   async function applyUpdatedDetail(updated) {
     setProject(updated);
-    setProgressDraft(updated.progress_value ?? 0);
     cacheProjectDetail(updated);
     await refreshProjects();
-  }
-
-  async function handleSaveProgress() {
-    setSavingProgress(true);
-    setMetaError('');
-    try {
-      const updated = await projectsApi.update(project.id, {
-        progress_value: Number(progressDraft),
-      });
-      await applyUpdatedDetail(updated);
-    } catch (err) {
-      setMetaError(err?.message || 'Unable to update progress.');
-    } finally {
-      setSavingProgress(false);
-    }
   }
 
   async function handleSaveMeta(payload) {
@@ -143,6 +142,7 @@ export default function ProjectBlueprint() {
         ...prev,
         stages: savedStages,
         active_stage_label: activeStageLabel,
+        progress_value: computeStageProgress(savedStages, prev.status),
       }));
       await refreshProjects();
     } finally {
@@ -208,6 +208,28 @@ export default function ProjectBlueprint() {
     await refreshProjects();
   }
 
+  async function handleLoadMoreNotes() {
+    const projectId = projectRef.current?.id || project.id;
+    const nextLimit = notesLimit + 20;
+    setLoadingMoreNotes(true);
+    try {
+      const detail = await projectsApi.get(projectId, { notes_limit: nextLimit });
+      setNotesLimit(nextLimit);
+      commitProjectUpdate((prev) => ({
+        ...prev,
+        team_notes: detail.team_notes,
+        explicit_updates: detail.explicit_updates,
+        general_context: detail.general_context,
+        has_more_explicit: detail.has_more_explicit,
+        has_more_general: detail.has_more_general,
+      }));
+    } catch (err) {
+      setError(err?.message || 'Unable to load older notes.');
+    } finally {
+      setLoadingMoreNotes(false);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <div>
@@ -217,7 +239,7 @@ export default function ProjectBlueprint() {
       </div>
 
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1.5 min-w-0">
           <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
             {project.title}
@@ -234,19 +256,16 @@ export default function ProjectBlueprint() {
             )}
           </div>
         </div>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => setMetaEditKey((n) => n + 1)}
+            className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#194d79] hover:border-[#194d79] transition cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+          >
+            Edit details
+          </button>
+        )}
       </div>
-
-      <ProjectProgressCard
-        title={project.title}
-        status={project.status}
-        progressValue={project.progress_value}
-        progressDraft={progressDraft}
-        canEdit={canEdit}
-        saving={savingProgress}
-        error={metaError}
-        onChangeDraft={setProgressDraft}
-        onSave={handleSaveProgress}
-      />
 
       <ProjectMetaCard
         key={`meta-${project.id}`}
@@ -256,11 +275,15 @@ export default function ProjectBlueprint() {
         project={project}
         canEdit={canEdit}
         saving={savingMeta}
+        editRequestKey={metaEditKey}
         onSave={handleSaveMeta}
       />
 
       <ProjectStagesSection
         key={`stages-${project.id}`}
+        title={project.title}
+        status={project.status}
+        progressValue={project.progress_value}
         stages={project.stages || []}
         canEdit={canEdit}
         saving={savingStages}
@@ -280,6 +303,13 @@ export default function ProjectBlueprint() {
         key={`collab-${project.id}`}
         members={project.members || []}
         teamNotes={project.team_notes || []}
+        explicitUpdates={project.explicit_updates}
+        generalContext={project.general_context}
+        hasMoreExplicit={Boolean(project.has_more_explicit)}
+        hasMoreGeneral={Boolean(project.has_more_general)}
+        loadingMoreNotes={loadingMoreNotes}
+        onLoadMoreNotes={handleLoadMoreNotes}
+        noteWeekHrefBuilder={noteWeekHrefBuilder}
         canEdit={canEdit}
         canManageMembers={Boolean(isAdmin && !isAlumni)}
         isAdmin={isAdmin}

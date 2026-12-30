@@ -3,24 +3,27 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { authApi } from '../../api/auth.js';
 import { directionsApi } from '../../api/directions.js';
 import { projectsApi } from '../../api/projects.js';
+import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import ProjectCard from '../../components/ProjectCard.jsx';
 import StatusPill from '../../components/StatusPill.jsx';
 import { ChevronIcon } from '../../components/Timeline.jsx';
 import {
   ProjectCollaborationSection,
   ProjectMetaCard,
-  ProjectProgressCard,
   ProjectReferencesSection,
   ProjectStagesSection,
   computeLeadNames,
+  computeStageProgress,
 } from '../../components/ProjectSections.jsx';
 import { weekShortLabel } from '../../utils/dates.js';
+
+const DEFAULT_NOTES_LIMIT = 20;
 
 const VISIBILITY_OPTIONS = [
   {
     value: 'PRIVATE',
     label: 'Only me',
-    badgeText: 'Private',
+    badgeText: 'Only me',
     badgeClass: 'bg-[#f1f3f7] text-[#515f74]',
   },
   {
@@ -39,6 +42,13 @@ const VISIBILITY_OPTIONS = [
 
 function visibilityMeta(value) {
   return VISIBILITY_OPTIONS.find((opt) => opt.value === value) || VISIBILITY_OPTIONS[1];
+}
+
+function normalizeTabParam(raw) {
+  if (raw === 'directions' || raw === 'open') return 'directions';
+  if (raw === 'completed') return 'completed';
+  if (raw === 'active') return 'active';
+  return null;
 }
 
 function VisibilityIcon({ value }) {
@@ -84,40 +94,63 @@ function buildRecentSummaryText(project) {
     }
     return `${parts.join('; ')}.`;
   }
-  const hasOverall = (project.team_notes || []).some((n) => n.kind === 'overall_progress');
+  const hasOverall =
+    (project.general_context || []).length > 0 ||
+    (project.team_notes || []).some((n) => n.kind === 'overall_progress');
   return hasOverall
-    ? 'No direct project updates logged in the last 4 weeks. Collaborator overall updates appear below.'
+    ? 'No direct project updates logged in the last 4 weeks. General collaborator context appears below.'
     : 'No direct project updates logged in the last 4 weeks.';
+}
+
+function adminNoteWeekHref(note) {
+  if (!note?.week_key) return null;
+  const base = `/admin/reports/${encodeURIComponent(note.week_key)}`;
+  return note.author_id ? `${base}?expand=${encodeURIComponent(note.author_id)}` : base;
 }
 
 function ProjectDetailPane({
   project,
   directoryUsers,
+  loadingMoreNotes,
+  onLoadMoreNotes,
   onReplaceProject,
   onDemoted,
   onDeleted,
+  onDirtyChange,
 }) {
-  const [progressDraft, setProgressDraft] = useState(project.progress_value ?? 0);
-  const [savingProgress, setSavingProgress] = useState(false);
-
-  useEffect(() => {
-    setProgressDraft(project.progress_value ?? 0);
-  }, [project.id, project.progress_value]);
-
   const [savingMeta, setSavingMeta] = useState(false);
-
+  const [metaEditKey, setMetaEditKey] = useState(0);
   const [savingStages, setSavingStages] = useState(false);
   const [savingRefs, setSavingRefs] = useState(false);
 
+  const [dirtyMap, setDirtyMap] = useState({ meta: false, stages: false, refs: false, collab: false });
+
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
-  const [showDemoteForm, setShowDemoteForm] = useState(false);
+  const [lifecyclePanel, setLifecyclePanel] = useState(null); // 'complete' | 'archive' | 'demote' | 'delete' | null
   const [demoteVisibility, setDemoteVisibility] = useState('ADMINS');
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState('');
+
+  const setMetaDirty = useCallback((v) => setDirtyMap((m) => (m.meta === v ? m : { ...m, meta: v })), []);
+  const setStagesDirty = useCallback((v) => setDirtyMap((m) => (m.stages === v ? m : { ...m, stages: v })), []);
+  const setRefsDirty = useCallback((v) => setDirtyMap((m) => (m.refs === v ? m : { ...m, refs: v })), []);
+  const setCollabDirty = useCallback((v) => setDirtyMap((m) => (m.collab === v ? m : { ...m, collab: v })), []);
+
+  const anyDirty = dirtyMap.meta || dirtyMap.stages || dirtyMap.refs || dirtyMap.collab;
+
+  useEffect(() => {
+    onDirtyChange?.(anyDirty);
+  }, [anyDirty, onDirtyChange]);
+
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
+  const isReadOnly = project.status === 'COMPLETED' || project.status === 'ARCHIVED';
+  const canEdit = !isReadOnly;
 
   const creatorFallback =
     directoryUsers.find((u) => u.id === project.created_by)?.name || '';
-  const hasDirectUpdates = (project.team_notes || []).some((n) => n.kind === 'project_update');
+  const hasDirectUpdates =
+    (project.explicit_updates || []).length > 0 ||
+    (project.team_notes || []).some((n) => n.kind === 'project_update');
   const rs = project.recent_summary;
   const freshness =
     project.status === 'COMPLETED'
@@ -130,21 +163,6 @@ function ProjectDetailPane({
               warn: false,
             }
           : { label: 'No direct log (4w)', warn: true };
-
-  async function handleSaveProgress() {
-    setSavingProgress(true);
-    setError('');
-    try {
-      const updated = await projectsApi.update(project.id, {
-        progress_value: Number(progressDraft),
-      });
-      onReplaceProject(updated);
-    } catch (err) {
-      setError(err?.message || 'Unable to update progress.');
-    } finally {
-      setSavingProgress(false);
-    }
-  }
 
   async function handleSaveMeta(payload) {
     setSavingMeta(true);
@@ -162,7 +180,7 @@ function ProjectDetailPane({
     setError('');
     try {
       const updated = await projectsApi.update(project.id, { status: nextStatus });
-      setProgressDraft(updated.progress_value ?? 0);
+      setLifecyclePanel(null);
       onReplaceProject(updated);
     } catch (err) {
       setError(err?.message || 'Unable to update project status.');
@@ -176,10 +194,10 @@ function ProjectDetailPane({
     setError('');
     try {
       const res = await projectsApi.demote(project.id, { visibility: demoteVisibility });
-      setShowDemoteForm(false);
+      setLifecyclePanel(null);
       onDemoted(res);
     } catch (err) {
-      setError(err?.message || 'Unable to move project back to Open Directions.');
+      setError(err?.message || 'Unable to move project back to Directions.');
     } finally {
       setLifecycleBusy(false);
     }
@@ -193,7 +211,7 @@ function ProjectDetailPane({
       onDeleted(project.id);
     } catch (err) {
       setError(err?.message || 'Unable to delete project.');
-      setConfirmingDelete(false);
+      setLifecyclePanel(null);
     } finally {
       setLifecycleBusy(false);
     }
@@ -208,6 +226,7 @@ function ProjectDetailPane({
         ...project,
         stages: savedStages,
         active_stage_label: activeStageLabel,
+        progress_value: computeStageProgress(savedStages, project.status),
         recent_summary: project.recent_summary
           ? { ...project.recent_summary, active_stage_label: activeStageLabel }
           : project.recent_summary,
@@ -268,25 +287,41 @@ function ProjectDetailPane({
   return (
     <div className="max-w-3xl space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
+        <div className="space-y-1 min-w-0">
           <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
             {project.title}
           </h2>
           <div className="flex flex-wrap items-center gap-2 text-xs text-[#515f74]">
             <StatusPill status={project.status} variant="badge" />
+            {isReadOnly && (
+              <span className="px-2 py-0.5 rounded-full bg-[#f1f3f7] text-[#515f74] border border-[#dce2ec]">
+                Read-only
+              </span>
+            )}
             {project.active_stage_label && <span>{project.active_stage_label}</span>}
             {project.lead_names && <span>· Lead: {project.lead_names}</span>}
           </div>
         </div>
-        <span
-          className={`px-2.5 py-1 rounded-full text-xs font-medium shrink-0 ${
-            freshness.warn
-              ? 'bg-[#fef6e7] text-[#9a5b08]'
-              : 'bg-[#eef4f9] text-[#376593]'
-          }`}
-        >
-          {freshness.label}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <span
+            className={`px-2.5 py-1 rounded-full text-xs font-medium shrink-0 ${
+              freshness.warn
+                ? 'bg-[#fef6e7] text-[#9a5b08]'
+                : 'bg-[#eef4f9] text-[#376593]'
+            }`}
+          >
+            {freshness.label}
+          </span>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setMetaEditKey((n) => n + 1)}
+              className="px-3 py-1 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#194d79] hover:border-[#194d79] transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+            >
+              Edit details
+            </button>
+          )}
+        </div>
       </div>
 
       {error && (
@@ -297,17 +332,6 @@ function ProjectDetailPane({
           {error}
         </div>
       )}
-
-      <ProjectProgressCard
-        title={project.title}
-        status={project.status}
-        progressValue={project.progress_value}
-        progressDraft={progressDraft}
-        canEdit
-        saving={savingProgress}
-        onChangeDraft={setProgressDraft}
-        onSave={handleSaveProgress}
-      />
 
       {/* Fixed-format Recent Summary */}
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-2">
@@ -325,24 +349,31 @@ function ProjectDetailPane({
         thesisLabel="Research Question"
         idPrefix="adm-proj"
         project={project}
-        canEdit
+        canEdit={canEdit}
         saving={savingMeta}
+        editRequestKey={metaEditKey}
+        onDirtyChange={setMetaDirty}
         onSave={handleSaveMeta}
       />
 
       <ProjectStagesSection
         key={`stages-${project.id}`}
+        title={project.title}
+        status={project.status}
+        progressValue={project.progress_value}
         stages={project.stages || []}
-        canEdit
+        canEdit={canEdit}
         saving={savingStages}
+        onDirtyChange={setStagesDirty}
         onSaveStages={handleSaveStages}
       />
 
       <ProjectReferencesSection
         key={`refs-${project.id}`}
         references={project.references || []}
-        canEdit
+        canEdit={canEdit}
         saving={savingRefs}
+        onDirtyChange={setRefsDirty}
         onAddReference={handleAddReference}
         onDeleteReference={handleDeleteReference}
       />
@@ -353,10 +384,18 @@ function ProjectDetailPane({
         overallLabel="Overall Progress"
         members={project.members || []}
         teamNotes={project.team_notes || []}
-        canEdit
-        canManageMembers
+        explicitUpdates={project.explicit_updates}
+        generalContext={project.general_context}
+        hasMoreExplicit={Boolean(project.has_more_explicit)}
+        hasMoreGeneral={Boolean(project.has_more_general)}
+        loadingMoreNotes={loadingMoreNotes}
+        onLoadMoreNotes={onLoadMoreNotes}
+        noteWeekHrefBuilder={adminNoteWeekHref}
+        canEdit={canEdit}
+        canManageMembers={canEdit}
         isAdmin
         directoryUsers={directoryUsers}
+        onDirtyChange={setCollabDirty}
         onInviteMember={handleInviteMember}
         onRemoveMember={handleRemoveMember}
       />
@@ -370,7 +409,7 @@ function ProjectDetailPane({
                 <button
                   type="button"
                   disabled={lifecycleBusy}
-                  onClick={() => handleStatusChange('COMPLETED')}
+                  onClick={() => setLifecyclePanel((p) => (p === 'complete' ? null : 'complete'))}
                   className="px-3 py-1.5 rounded-lg border border-[#cfe3d5] bg-[#eaf6ee] text-[#1f6b3b] hover:bg-[#dcefe2] font-medium cursor-pointer disabled:opacity-60"
                 >
                   Mark Completed
@@ -378,7 +417,7 @@ function ProjectDetailPane({
                 <button
                   type="button"
                   disabled={lifecycleBusy}
-                  onClick={() => handleStatusChange('ARCHIVED')}
+                  onClick={() => setLifecyclePanel((p) => (p === 'archive' ? null : 'archive'))}
                   className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] font-medium cursor-pointer disabled:opacity-60"
                 >
                   Archive
@@ -399,7 +438,7 @@ function ProjectDetailPane({
               <button
                 type="button"
                 disabled={lifecycleBusy}
-                onClick={() => handleStatusChange('ARCHIVED')}
+                onClick={() => setLifecyclePanel((p) => (p === 'archive' ? null : 'archive'))}
                 className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] font-medium cursor-pointer disabled:opacity-60"
               >
                 Archive
@@ -412,17 +451,17 @@ function ProjectDetailPane({
               <button
                 type="button"
                 disabled={lifecycleBusy}
-                onClick={() => setShowDemoteForm((prev) => !prev)}
+                onClick={() => setLifecyclePanel((p) => (p === 'demote' ? null : 'demote'))}
                 className="text-[#8a96a8] hover:text-[#194d79] transition cursor-pointer"
               >
-                Move back to Open Directions
+                Move back to Directions
               </button>
             )}
-            {!hasDirectUpdates && !confirmingDelete && (
+            {!hasDirectUpdates && lifecyclePanel !== 'delete' && (
               <button
                 type="button"
                 disabled={lifecycleBusy}
-                onClick={() => setConfirmingDelete(true)}
+                onClick={() => setLifecyclePanel('delete')}
                 className="text-[#8a96a8] hover:text-[#b42318] transition cursor-pointer"
               >
                 Delete Project
@@ -431,10 +470,62 @@ function ProjectDetailPane({
           </div>
         </div>
 
-        {showDemoteForm && (
+        {lifecyclePanel === 'complete' && (
+          <div className="bg-[#f4faf6] rounded-xl border border-[#cfe3d5] p-4 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-[#1f6b3b]">
+              Mark this project completed? It will become read-only until reopened.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={lifecycleBusy}
+                onClick={() => setLifecyclePanel(null)}
+                className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={lifecycleBusy}
+                onClick={() => handleStatusChange('COMPLETED')}
+                className="px-3.5 py-1.5 rounded-lg bg-[#1f6b3b] text-white font-medium hover:bg-[#17552f] cursor-pointer disabled:opacity-60"
+              >
+                Confirm Complete
+              </button>
+            </div>
+          </div>
+        )}
+
+        {lifecyclePanel === 'archive' && (
+          <div className="bg-[#fcfcfd] rounded-xl border border-[#d6dce6] p-4 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-[#515f74]">
+              Archive this project? It will move out of active lists and become read-only until reopened.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={lifecycleBusy}
+                onClick={() => setLifecyclePanel(null)}
+                className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={lifecycleBusy}
+                onClick={() => handleStatusChange('ARCHIVED')}
+                className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
+              >
+                Confirm Archive
+              </button>
+            </div>
+          </div>
+        )}
+
+        {lifecyclePanel === 'demote' && (
           <div className="bg-white rounded-xl border border-[#e2e6ee] p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium text-[#1c2430]">Open direction visibility:</span>
+              <span className="font-medium text-[#1c2430]">Direction visibility:</span>
               <select
                 aria-label="Demoted direction visibility"
                 value={demoteVisibility}
@@ -449,7 +540,7 @@ function ProjectDetailPane({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowDemoteForm(false)}
+                onClick={() => setLifecyclePanel(null)}
                 className="px-3 py-1.5 rounded-lg border border-[#d6dce6] text-[#515f74] cursor-pointer"
               >
                 Cancel
@@ -466,7 +557,7 @@ function ProjectDetailPane({
           </div>
         )}
 
-        {confirmingDelete && (
+        {lifecyclePanel === 'delete' && (
           <div className="bg-[#fffaf8] rounded-xl border border-[#e7a9a2] p-4 flex flex-wrap items-center justify-between gap-3">
             <span className="text-[#b42318]">
               Delete this project permanently? This is only allowed when no project updates exist.
@@ -474,7 +565,7 @@ function ProjectDetailPane({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setConfirmingDelete(false)}
+                onClick={() => setLifecyclePanel(null)}
                 className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] cursor-pointer"
               >
                 Cancel
@@ -500,6 +591,7 @@ function DirectionDetailPane({
   directoryUsers,
   onReplaceDirection,
   onPromoted,
+  onDirtyChange,
 }) {
   const [editing, setEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(direction.title || '');
@@ -509,8 +601,24 @@ function DirectionDetailPane({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const isDirty =
+    editing &&
+    (titleDraft !== (direction.title || '') ||
+      methodsDraft !== (direction.methods || '') ||
+      descDraft !== (direction.description || ''));
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
   const isArchived = direction.status === 'ARCHIVED';
   const isPromoted = direction.status === 'PROMOTED';
+
+  const interestedIds = new Set((direction.interests || []).map((i) => i.user_id));
+  const interestedUsers = directoryUsers.filter((u) => interestedIds.has(u.id));
+  const otherUsers = directoryUsers.filter((u) => !interestedIds.has(u.id));
 
   async function handleVisibility(visibility) {
     if (busy || visibility === direction.visibility) return;
@@ -664,28 +772,46 @@ function DirectionDetailPane({
 
         {editing ? (
           <form onSubmit={handleSaveDetails} className="space-y-3">
-            <input
-              type="text"
-              aria-label="Direction title"
-              value={titleDraft}
-              onChange={(e) => setTitleDraft(e.target.value)}
-              className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-sm focus:outline-none focus:border-[#194d79]"
-            />
-            <input
-              type="text"
-              aria-label="Direction methods"
-              value={methodsDraft}
-              onChange={(e) => setMethodsDraft(e.target.value)}
-              placeholder="Methods / Tags"
-              className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
-            />
-            <textarea
-              rows={4}
-              aria-label="Direction description"
-              value={descDraft}
-              onChange={(e) => setDescDraft(e.target.value)}
-              className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-sm leading-relaxed focus:outline-none focus:border-[#194d79] resize-none"
-            />
+            <div className="space-y-1">
+              <label htmlFor="dir-edit-title" className="block font-medium text-[#515f74]">
+                Title
+              </label>
+              <input
+                id="dir-edit-title"
+                type="text"
+                aria-label="Direction title"
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-sm focus:outline-none focus:border-[#194d79]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="dir-edit-methods" className="block font-medium text-[#515f74]">
+                Methods / Tags
+              </label>
+              <input
+                id="dir-edit-methods"
+                type="text"
+                aria-label="Direction methods"
+                value={methodsDraft}
+                onChange={(e) => setMethodsDraft(e.target.value)}
+                placeholder="Methods / Tags"
+                className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="dir-edit-desc" className="block font-medium text-[#515f74]">
+                Description
+              </label>
+              <textarea
+                id="dir-edit-desc"
+                rows={4}
+                aria-label="Direction description"
+                value={descDraft}
+                onChange={(e) => setDescDraft(e.target.value)}
+                className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-sm leading-relaxed focus:outline-none focus:border-[#194d79] resize-none"
+              />
+            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -757,11 +883,24 @@ function DirectionDetailPane({
                 className="rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
               >
                 <option value="">Auto-assign lead</option>
-                {directoryUsers.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    Lead: {u.name}
-                  </option>
-                ))}
+                {interestedUsers.length > 0 && (
+                  <optgroup label="Interested students">
+                    {interestedUsers.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        Lead: {u.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {otherUsers.length > 0 && (
+                  <optgroup label={interestedUsers.length > 0 ? 'Other lab members' : 'Lab members'}>
+                    {otherUsers.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        Lead: {u.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             )}
             <button
@@ -797,31 +936,40 @@ export default function ProjectsManager() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
+  const tabParam = searchParams.get('tab');
+  const directionParam = searchParams.get('direction');
+  const normalizedTabParam = normalizeTabParam(tabParam);
+
   const [projects, setProjects] = useState([]);
   const [directions, setDirections] = useState([]);
   const [directoryUsers, setDirectoryUsers] = useState([]);
   const [loadingList, setLoadingList] = useState(true);
   const [listError, setListError] = useState('');
 
-  const [tab, setTab] = useState(() => {
-    const q = searchParams.get('tab');
-    if (q === 'open' || q === 'completed' || q === 'active') return q;
-    return 'active';
-  });
+  const [tab, setTab] = useState(() => normalizedTabParam || 'active');
 
   const [selectedProjectId, setSelectedProjectId] = useState(id || null);
   const [selectedProject, setSelectedProject] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState('');
+  const [notesLimit, setNotesLimit] = useState(DEFAULT_NOTES_LIMIT);
+  const [loadingMoreNotes, setLoadingMoreNotes] = useState(false);
 
-  const [selectedDirectionId, setSelectedDirectionId] = useState(
-    () => searchParams.get('direction') || null,
-  );
+  const [selectedDirectionId, setSelectedDirectionId] = useState(() => directionParam || null);
   const [showNewDirectionForm, setShowNewDirectionForm] = useState(false);
   const [showArchivedDirections, setShowArchivedDirections] = useState(false);
   const [showArchivedProjects, setShowArchivedProjects] = useState(false);
+
   const loadedListRef = useRef(false);
-  const prevIdRef = useRef(id);
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
+  const lastRouteKeyRef = useRef(`${id || ''}|${tabParam || ''}|${directionParam || ''}`);
+  const lastSelectedByTabRef = useRef({
+    active: null,
+    directions: directionParam || null,
+    completed: null,
+  });
+
   const [listRetryKey, setListRetryKey] = useState(0);
   const [detailRetryKey, setDetailRetryKey] = useState(0);
 
@@ -831,6 +979,24 @@ export default function ProjectsManager() {
   const [newDirDesc, setNewDirDesc] = useState('');
   const [creatingDir, setCreatingDir] = useState(false);
   const [createDirError, setCreateDirError] = useState('');
+
+  const [detailDirty, setDetailDirty] = useState(false);
+  const [pendingSwitchAction, setPendingSwitchAction] = useState(null);
+
+  const newDirDirty =
+    showNewDirectionForm &&
+    (newDirTitle.trim() !== '' || newDirMethods.trim() !== '' || newDirDesc.trim() !== '');
+  const hasDirtyDraft = detailDirty || newDirDirty;
+
+  useEffect(() => {
+    if (!hasDirtyDraft) return undefined;
+    function handleBeforeUnload(e) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasDirtyDraft]);
 
   useEffect(() => {
     if (loadedListRef.current) return undefined;
@@ -845,27 +1011,54 @@ export default function ProjectsManager() {
       .then(([projList, dirList, usersList]) => {
         if (!active) return;
         loadedListRef.current = true;
-        setProjects(projList || []);
-        setDirections(dirList || []);
+        const pList = projList || [];
+        const dList = dirList || [];
+        setProjects(pList);
+        setDirections(dList);
         setDirectoryUsers(usersList || []);
-        const routeId = prevIdRef.current;
-        if (routeId) {
-          const found = (projList || []).find((p) => p.id === routeId);
+
+        const firstOpenDir = dList.find((d) => d.status === 'OPEN') || dList[0] || null;
+        const requestedDir =
+          directionParam && dList.find((d) => d.id === directionParam)
+            ? directionParam
+            : null;
+        const chosenDirId = requestedDir || firstOpenDir?.id || null;
+        setSelectedDirectionId(chosenDirId);
+        lastSelectedByTabRef.current.directions = chosenDirId;
+        if (requestedDir) {
+          const foundDir = dList.find((d) => d.id === requestedDir);
+          if (foundDir?.status === 'ARCHIVED') setShowArchivedDirections(true);
+        }
+
+        const firstActive = pList.find((p) => p.status === 'ACTIVE') || null;
+        const firstDone =
+          pList.find((p) => p.status === 'COMPLETED') ||
+          pList.find((p) => p.status === 'ARCHIVED') ||
+          null;
+        lastSelectedByTabRef.current.active = firstActive?.id || null;
+        lastSelectedByTabRef.current.completed = firstDone?.id || null;
+
+        if (normalizedTabParam === 'directions') {
+          setTab('directions');
+        } else if (id) {
+          const found = pList.find((p) => p.id === id);
           if (found) {
             setSelectedProjectId(found.id);
-            setTab(found.status === 'ACTIVE' ? 'active' : 'completed');
+            const nextTab = found.status === 'ACTIVE' ? 'active' : 'completed';
+            setTab(nextTab);
+            lastSelectedByTabRef.current[nextTab] = found.id;
             if (found.status === 'ARCHIVED') setShowArchivedProjects(true);
           } else {
-            setSelectedProjectId(routeId);
+            setSelectedProjectId(id);
           }
+        } else if (normalizedTabParam === 'completed') {
+          setTab('completed');
+          setSelectedProjectId(firstDone?.id || null);
+          if (firstDone?.status === 'ARCHIVED') setShowArchivedProjects(true);
         } else {
-          const firstActive = (projList || []).find((p) => p.status === 'ACTIVE');
-          if (firstActive) {
-            setSelectedProjectId(firstActive.id);
-          }
+          setTab('active');
+          setSelectedProjectId(firstActive?.id || null);
         }
-        const firstOpenDir = (dirList || []).find((d) => d.status === 'OPEN');
-        setSelectedDirectionId((prev) => prev || firstOpenDir?.id || dirList?.[0]?.id || null);
       })
       .catch((err) => {
         if (active) setListError(err?.message || 'Unable to load projects.');
@@ -876,27 +1069,57 @@ export default function ProjectsManager() {
     return () => {
       active = false;
     };
-  }, [listRetryKey]);
+  }, [listRetryKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (id === prevIdRef.current) return;
-    prevIdRef.current = id;
-    if (!loadedListRef.current || !id) return;
-    const found = projects.find((p) => p.id === id);
-    if (found) {
-      setSelectedProjectId(found.id);
-      setTab(found.status === 'ACTIVE' ? 'active' : 'completed');
-      if (found.status === 'ARCHIVED') setShowArchivedProjects(true);
-    } else {
-      setSelectedProjectId(id);
+    const routeKey = `${id || ''}|${tabParam || ''}|${directionParam || ''}`;
+    if (routeKey === lastRouteKeyRef.current) return;
+    lastRouteKeyRef.current = routeKey;
+    if (!loadedListRef.current) return;
+
+    if (normalizedTabParam === 'directions') {
+      setTab('directions');
+      if (directionParam) {
+        const foundDir = directions.find((d) => d.id === directionParam);
+        setSelectedDirectionId(directionParam);
+        lastSelectedByTabRef.current.directions = directionParam;
+        if (foundDir?.status === 'ARCHIVED') setShowArchivedDirections(true);
+      }
+      return;
     }
-  }, [id, projects]);
+
+    if (id) {
+      const found = projects.find((p) => p.id === id);
+      setSelectedProjectId(id);
+      if (found) {
+        const nextTab = found.status === 'ACTIVE' ? 'active' : 'completed';
+        setTab(nextTab);
+        lastSelectedByTabRef.current[nextTab] = found.id;
+        if (found.status === 'ARCHIVED') setShowArchivedProjects(true);
+      }
+      return;
+    }
+
+    if (normalizedTabParam === 'completed') {
+      setTab('completed');
+      const fallback =
+        projects.find((p) => p.status === 'COMPLETED') ||
+        projects.find((p) => p.status === 'ARCHIVED') ||
+        null;
+      setSelectedProjectId(lastSelectedByTabRef.current.completed || fallback?.id || null);
+    } else if (normalizedTabParam === 'active') {
+      setTab('active');
+      const fallback = projects.find((p) => p.status === 'ACTIVE') || null;
+      setSelectedProjectId(lastSelectedByTabRef.current.active || fallback?.id || null);
+    }
+  }, [id, tabParam, directionParam, normalizedTabParam, projects, directions]);
 
   useEffect(() => {
-    if (tab === 'open' || !selectedProjectId) return undefined;
+    if (tab === 'directions' || !selectedProjectId) return undefined;
     let active = true;
     setLoadingDetail(true);
     setDetailError('');
+    setNotesLimit(DEFAULT_NOTES_LIMIT);
     projectsApi
       .get(selectedProjectId)
       .then((detail) => {
@@ -943,6 +1166,32 @@ export default function ProjectsManager() {
     archivedDirections[0] ||
     null;
 
+  const handleLoadMoreNotes = useCallback(async () => {
+    if (!selectedProjectId) return;
+    const nextLimit = notesLimit + 20;
+    setLoadingMoreNotes(true);
+    try {
+      const detail = await projectsApi.get(selectedProjectId, { notes_limit: nextLimit });
+      setNotesLimit(nextLimit);
+      setSelectedProject((prev) =>
+        prev && prev.id === detail.id
+          ? {
+              ...prev,
+              team_notes: detail.team_notes,
+              explicit_updates: detail.explicit_updates,
+              general_context: detail.general_context,
+              has_more_explicit: detail.has_more_explicit,
+              has_more_general: detail.has_more_general,
+            }
+          : prev,
+      );
+    } catch (err) {
+      setDetailError(err?.message || 'Unable to load older notes.');
+    } finally {
+      setLoadingMoreNotes(false);
+    }
+  }, [selectedProjectId, notesLimit]);
+
   const handleReplaceProject = useCallback((updated) => {
     setSelectedProject(updated);
     setProjects((prev) =>
@@ -950,45 +1199,68 @@ export default function ProjectsManager() {
         ? prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
         : [updated, ...prev],
     );
-    if (updated.status === 'ACTIVE') setTab('active');
-    else if (updated.status === 'COMPLETED' || updated.status === 'ARCHIVED') {
+    if (updated.status === 'ACTIVE') {
+      setTab('active');
+      lastSelectedByTabRef.current.active = updated.id;
+    } else if (updated.status === 'COMPLETED' || updated.status === 'ARCHIVED') {
       setTab('completed');
+      lastSelectedByTabRef.current.completed = updated.id;
       if (updated.status === 'ARCHIVED') setShowArchivedProjects(true);
     }
   }, []);
 
   const handleDemoted = useCallback(
     (res) => {
+      setDetailDirty(false);
       setProjects((prev) =>
         prev.map((p) => (p.id === res.project.id ? res.project : p)),
       );
+      if (lastSelectedByTabRef.current.active === res.project.id) {
+        lastSelectedByTabRef.current.active = null;
+      }
       setDirections((prev) => [
         res.direction,
         ...prev.filter((d) => d.id !== res.direction.id),
       ]);
       setSelectedDirectionId(res.direction.id);
+      lastSelectedByTabRef.current.directions = res.direction.id;
       setShowNewDirectionForm(false);
-      setTab('open');
-      navigate('/admin/projects?tab=open', { replace: true });
+      setTab('directions');
+      navigate(`/admin/projects?tab=directions&direction=${encodeURIComponent(res.direction.id)}`, {
+        replace: true,
+      });
     },
     [navigate],
   );
 
   const handleDeleted = useCallback(
     (deletedId) => {
-      const next = projects.filter((p) => p.id !== deletedId);
+      setDetailDirty(false);
+      const next = projectsRef.current.filter((p) => p.id !== deletedId);
       const fallback = next.find((p) => p.status === 'ACTIVE') || next[0] || null;
+      projectsRef.current = next;
       setProjects(next);
+      if (lastSelectedByTabRef.current.active === deletedId) {
+        lastSelectedByTabRef.current.active = fallback?.status === 'ACTIVE' ? fallback.id : null;
+      }
+      if (lastSelectedByTabRef.current.completed === deletedId) {
+        lastSelectedByTabRef.current.completed =
+          fallback && fallback.status !== 'ACTIVE' ? fallback.id : null;
+      }
       setSelectedProjectId(fallback?.id || null);
       if (!fallback) setSelectedProject(null);
       if (fallback) {
-        setTab(fallback.status === 'ACTIVE' ? 'active' : 'completed');
+        const nextTab = fallback.status === 'ACTIVE' ? 'active' : 'completed';
+        setTab(nextTab);
+        lastSelectedByTabRef.current[nextTab] = fallback.id;
+        lastRouteKeyRef.current = `${fallback.id}||`;
         navigate(`/admin/projects/${fallback.id}`, { replace: true });
       } else {
+        lastRouteKeyRef.current = '||';
         navigate('/admin/projects', { replace: true });
       }
     },
-    [projects, navigate],
+    [navigate],
   );
 
   const handleReplaceDirection = useCallback((updated) => {
@@ -1002,6 +1274,7 @@ export default function ProjectsManager() {
 
   const handlePromoted = useCallback(
     (res) => {
+      setDetailDirty(false);
       setDirections((prev) =>
         prev.map((d) => (d.id === res.direction.id ? res.direction : d)),
       );
@@ -1010,7 +1283,9 @@ export default function ProjectsManager() {
         ...prev.filter((p) => p.id !== res.project.id),
       ]);
       setSelectedProjectId(res.project.id);
+      lastSelectedByTabRef.current.active = res.project.id;
       setTab('active');
+      lastRouteKeyRef.current = `${res.project.id}||`;
       navigate(`/admin/projects/${res.project.id}`, { replace: true });
     },
     [navigate],
@@ -1034,11 +1309,15 @@ export default function ProjectsManager() {
       });
       setDirections((prev) => [created, ...prev]);
       setSelectedDirectionId(created.id);
+      lastSelectedByTabRef.current.directions = created.id;
       setNewDirTitle('');
       setNewDirMethods('');
       setNewDirVisibility('ADMINS');
       setNewDirDesc('');
       setShowNewDirectionForm(false);
+      navigate(`/admin/projects?tab=directions&direction=${encodeURIComponent(created.id)}`, {
+        replace: true,
+      });
     } catch (err) {
       setCreateDirError(err?.message || 'Unable to create direction.');
     } finally {
@@ -1046,31 +1325,77 @@ export default function ProjectsManager() {
     }
   }
 
+  function runWithDirtyGuard(action) {
+    if (hasDirtyDraft) {
+      setPendingSwitchAction(() => action);
+      return;
+    }
+    action();
+  }
+
   function handleSelectProject(projectId) {
-    setSelectedProjectId(projectId);
-    navigate(`/admin/projects/${projectId}`);
+    if (projectId === selectedProjectId && tab !== 'directions') return;
+    runWithDirtyGuard(() => {
+      setDetailDirty(false);
+      setSelectedProjectId(projectId);
+      const found = projects.find((p) => p.id === projectId);
+      if (found) {
+        lastSelectedByTabRef.current[found.status === 'ACTIVE' ? 'active' : 'completed'] =
+          projectId;
+      }
+      navigate(`/admin/projects/${projectId}`);
+    });
+  }
+
+  function handleSelectDirection(dirId) {
+    if (!showNewDirectionForm && dirId === selectedDirection?.id && tab === 'directions') return;
+    runWithDirtyGuard(() => {
+      setDetailDirty(false);
+      setShowNewDirectionForm(false);
+      setSelectedDirectionId(dirId);
+      lastSelectedByTabRef.current.directions = dirId;
+      navigate(`/admin/projects?tab=directions&direction=${encodeURIComponent(dirId)}`);
+    });
   }
 
   function handleTabSwitch(nextTab) {
-    setTab(nextTab);
-    setShowNewDirectionForm(false);
-    if (nextTab === 'active') {
-      const nextProj = activeProjects[0] || null;
-      setSelectedProjectId(nextProj?.id || null);
-      navigate(nextProj ? `/admin/projects/${nextProj.id}` : '/admin/projects', {
-        replace: !nextProj,
-      });
-    } else if (nextTab === 'completed') {
-      const nextProj = completedProjects[0] || archivedProjects[0] || null;
-      setSelectedProjectId(nextProj?.id || null);
-      navigate(
-        nextProj ? `/admin/projects/${nextProj.id}` : '/admin/projects?tab=completed',
-        { replace: !nextProj },
-      );
-    } else if (nextTab === 'open') {
-      setSelectedDirectionId(openDirections[0]?.id || archivedDirections[0]?.id || null);
-      navigate('/admin/projects?tab=open', { replace: true });
-    }
+    if (nextTab === tab && !showNewDirectionForm) return;
+    runWithDirtyGuard(() => {
+      setDetailDirty(false);
+      setTab(nextTab);
+      setShowNewDirectionForm(false);
+      if (nextTab === 'active') {
+        const remembered = activeProjects.find((p) => p.id === lastSelectedByTabRef.current.active);
+        const nextProj = remembered || activeProjects[0] || null;
+        setSelectedProjectId(nextProj?.id || null);
+        if (nextProj) lastSelectedByTabRef.current.active = nextProj.id;
+        navigate(nextProj ? `/admin/projects/${nextProj.id}` : '/admin/projects', {
+          replace: !nextProj,
+        });
+      } else if (nextTab === 'completed') {
+        const allDone = [...completedProjects, ...archivedProjects];
+        const remembered = allDone.find((p) => p.id === lastSelectedByTabRef.current.completed);
+        const nextProj = remembered || completedProjects[0] || archivedProjects[0] || null;
+        setSelectedProjectId(nextProj?.id || null);
+        if (nextProj) lastSelectedByTabRef.current.completed = nextProj.id;
+        navigate(
+          nextProj ? `/admin/projects/${nextProj.id}` : '/admin/projects?tab=completed',
+          { replace: !nextProj },
+        );
+      } else if (nextTab === 'directions') {
+        const remembered = directions.find((d) => d.id === lastSelectedByTabRef.current.directions);
+        const nextDir = remembered || openDirections[0] || archivedDirections[0] || null;
+        const dirId = nextDir?.id || null;
+        setSelectedDirectionId(dirId);
+        if (dirId) lastSelectedByTabRef.current.directions = dirId;
+        navigate(
+          dirId
+            ? `/admin/projects?tab=directions&direction=${encodeURIComponent(dirId)}`
+            : '/admin/projects?tab=directions',
+          { replace: true },
+        );
+      }
+    });
   }
 
   return (
@@ -1081,7 +1406,7 @@ export default function ProjectsManager() {
           <button
             type="button"
             onClick={() => handleTabSwitch('active')}
-            className={`py-1.5 rounded-md font-medium transition cursor-pointer ${
+            className={`py-1.5 rounded-md font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#194d79] ${
               tab === 'active' ? 'bg-white text-[#194d79] shadow-xs' : 'text-[#515f74]'
             }`}
           >
@@ -1089,17 +1414,17 @@ export default function ProjectsManager() {
           </button>
           <button
             type="button"
-            onClick={() => handleTabSwitch('open')}
-            className={`py-1.5 rounded-md font-medium transition cursor-pointer ${
-              tab === 'open' ? 'bg-white text-[#194d79] shadow-xs' : 'text-[#515f74]'
+            onClick={() => handleTabSwitch('directions')}
+            className={`py-1.5 rounded-md font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#194d79] ${
+              tab === 'directions' ? 'bg-white text-[#194d79] shadow-xs' : 'text-[#515f74]'
             }`}
           >
-            Open ({openDirections.length})
+            Directions ({openDirections.length})
           </button>
           <button
             type="button"
             onClick={() => handleTabSwitch('completed')}
-            className={`py-1.5 rounded-md font-medium transition cursor-pointer ${
+            className={`py-1.5 rounded-md font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#194d79] ${
               tab === 'completed' ? 'bg-white text-[#194d79] shadow-xs' : 'text-[#515f74]'
             }`}
           >
@@ -1123,16 +1448,19 @@ export default function ProjectsManager() {
               Retry
             </button>
           </div>
-        ) : tab === 'open' ? (
+        ) : tab === 'directions' ? (
           <div className="space-y-3">
             <div className="flex items-center justify-between pt-1">
               <span className="text-xs text-[#515f74]">Proposed directions</span>
               <button
                 type="button"
-                onClick={() => {
-                  setShowNewDirectionForm(true);
-                  setCreateDirError('');
-                }}
+                onClick={() =>
+                  runWithDirtyGuard(() => {
+                    setDetailDirty(false);
+                    setShowNewDirectionForm(true);
+                    setCreateDirError('');
+                  })
+                }
                 className="text-xs font-medium text-[#194d79] hover:underline cursor-pointer"
               >
                 + New Direction
@@ -1150,11 +1478,8 @@ export default function ProjectsManager() {
                     <button
                       key={d.id}
                       type="button"
-                      onClick={() => {
-                        setShowNewDirectionForm(false);
-                        setSelectedDirectionId(d.id);
-                      }}
-                      className={`w-full text-left rounded-xl border p-3.5 space-y-2 transition cursor-pointer ${
+                      onClick={() => handleSelectDirection(d.id)}
+                      className={`w-full text-left rounded-xl border p-3.5 space-y-2 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79] ${
                         isSel
                           ? 'border-[#194d79] bg-[#eef4f9]/40'
                           : 'border-[#e2e6ee] bg-white hover:border-[#b5c2d4]'
@@ -1195,10 +1520,7 @@ export default function ProjectsManager() {
                         <button
                           key={d.id}
                           type="button"
-                          onClick={() => {
-                            setShowNewDirectionForm(false);
-                            setSelectedDirectionId(d.id);
-                          }}
+                          onClick={() => handleSelectDirection(d.id)}
                           className={`w-full text-left rounded-xl border p-3 space-y-1 transition cursor-pointer ${
                             isSel
                               ? 'border-[#194d79] bg-[#eef4f9]/40'
@@ -1276,12 +1598,19 @@ export default function ProjectsManager() {
 
       {/* Main detail pane */}
       <main className="lg:col-span-8 xl:col-span-9 p-6 sm:p-8 bg-[#f9f9fd] min-w-0">
-        {tab === 'open' ? (
+        {tab === 'directions' ? (
           showNewDirectionForm ? (
             <div className="max-w-3xl space-y-5">
               <button
                 type="button"
-                onClick={() => setShowNewDirectionForm(false)}
+                onClick={() =>
+                  runWithDirtyGuard(() => {
+                    setNewDirTitle('');
+                    setNewDirMethods('');
+                    setNewDirDesc('');
+                    setShowNewDirectionForm(false);
+                  })
+                }
                 className="text-xs font-medium text-[#376593] hover:text-[#194d79] cursor-pointer"
               >
                 ← Cancel
@@ -1357,7 +1686,14 @@ export default function ProjectsManager() {
                 <div className="pt-2 flex items-center justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowNewDirectionForm(false)}
+                    onClick={() =>
+                      runWithDirtyGuard(() => {
+                        setNewDirTitle('');
+                        setNewDirMethods('');
+                        setNewDirDesc('');
+                        setShowNewDirectionForm(false);
+                      })
+                    }
                     className="px-3.5 py-2 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] font-medium cursor-pointer"
                   >
                     Cancel
@@ -1379,6 +1715,7 @@ export default function ProjectsManager() {
               directoryUsers={directoryUsers}
               onReplaceDirection={handleReplaceDirection}
               onPromoted={handlePromoted}
+              onDirtyChange={setDetailDirty}
             />
           ) : (
             <section className="max-w-3xl bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
@@ -1406,9 +1743,12 @@ export default function ProjectsManager() {
             key={selectedProject.id}
             project={selectedProject}
             directoryUsers={directoryUsers}
+            loadingMoreNotes={loadingMoreNotes}
+            onLoadMoreNotes={handleLoadMoreNotes}
             onReplaceProject={handleReplaceProject}
             onDemoted={handleDemoted}
             onDeleted={handleDeleted}
+            onDirtyChange={setDetailDirty}
           />
         ) : (
           <section className="max-w-3xl bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
@@ -1416,6 +1756,24 @@ export default function ProjectsManager() {
           </section>
         )}
       </main>
+
+      <ConfirmDialog
+        open={Boolean(pendingSwitchAction)}
+        title="Discard unsaved changes?"
+        description="You have unsaved edits in the current item. Switching will discard those changes."
+        confirmLabel="Discard & Switch"
+        confirmVariant="danger"
+        onCancel={() => setPendingSwitchAction(null)}
+        onConfirm={() => {
+          const action = pendingSwitchAction;
+          setPendingSwitchAction(null);
+          setDetailDirty(false);
+          setNewDirTitle('');
+          setNewDirMethods('');
+          setNewDirDesc('');
+          action?.();
+        }}
+      />
     </div>
   );
 }
