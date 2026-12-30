@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -729,5 +729,63 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Deactivate' }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(trigger).toHaveFocus();
+  });
+
+  it('traps Tab/Shift+Tab inside ConfirmDialog when busy or focus leaves dialog, and blocks Escape/backdrop while busy', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+
+    function BusyHarness() {
+      const [busy, setBusy] = useState(false);
+      return (
+        <div>
+          <button type="button">Background Button</button>
+          <button type="button" onClick={() => setBusy((prev) => !prev)}>
+            Toggle Busy
+          </button>
+          <ConfirmDialog
+            open
+            title="Delete project"
+            description="Permanent action."
+            confirmLabel="Delete"
+            confirmVariant="danger"
+            busy={busy}
+            onConfirm={() => {}}
+            onCancel={onCancel}
+          />
+        </div>
+      );
+    }
+
+    render(<BusyHarness />);
+    const dialog = await screen.findByRole('dialog');
+    const bgButton = screen.getByRole('button', { name: 'Background Button' });
+    const cancelBtn = within(dialog).getByRole('button', { name: 'Cancel' });
+    const deleteBtn = within(dialog).getByRole('button', { name: 'Delete' });
+
+    // If focus moves outside dialog while idle, Tab pulls into first control and Shift+Tab pulls into last
+    bgButton.focus();
+    expect(bgButton).toHaveFocus();
+    await user.tab();
+    expect(cancelBtn).toHaveFocus();
+
+    bgButton.focus();
+    await user.tab({ shift: true });
+    expect(deleteBtn).toHaveFocus();
+
+    // Switch to busy (both dialog buttons disabled) -> Tab/Shift+Tab stay inside dialog and Escape/backdrop do not cancel
+    await user.click(screen.getByRole('button', { name: 'Toggle Busy' }));
+    expect(cancelBtn).toBeDisabled();
+    expect(deleteBtn).toBeDisabled();
+
+    bgButton.focus();
+    await user.tab();
+    expect(dialog).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(dialog).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    fireEvent.mouseDown(dialog.parentElement);
+    expect(onCancel).not.toHaveBeenCalled();
   });
 });

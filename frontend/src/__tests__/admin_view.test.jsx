@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 
 import App from '../App.jsx';
 import { AuthProvider } from '../context/AuthContext.jsx';
@@ -1354,5 +1354,121 @@ describe('Admin View', () => {
 
     expect(await screen.findByRole('heading', { name: 'Lab Summary' })).toBeInTheDocument();
     expect(timelineAttempts).toBe(2);
+  });
+
+  it('keeps requested year selected after failed year switch, clears error on returning to loaded year, and does not redirect later direct route visits', async () => {
+    let fail2025 = true;
+    const overviewW51 = makeWeekOverview();
+    const overviewW50 = makeWeekOverview({
+      week_key: '2026-W50',
+      week_start: '2026-12-07',
+      week_end: '2026-12-13',
+      bucket_year_month: '2026-12',
+    });
+    const overview2025W40 = makeWeekOverview({
+      week_key: '2025-W40',
+      week_start: '2025-09-29',
+      week_end: '2025-10-05',
+      bucket_year_month: '2025-09',
+    });
+    const timeline2025 = makeTimeline({
+      year: 2025,
+      available_years: [2026, 2025],
+      current_week_key: '2025-W52',
+      months: [
+        {
+          year_month: '2025-12',
+          label: 'December 2025',
+          weeks: [
+            {
+              week_key: '2025-W52',
+              week_start: '2025-12-22',
+              week_end: '2025-12-28',
+              bucket_year_month: '2025-12',
+              expected_count: 3,
+              submitted_count: 3,
+              open_need_pi_count: 0,
+              due_tag: null,
+            },
+          ],
+        },
+        {
+          year_month: '2025-09',
+          label: 'September 2025',
+          weeks: [
+            {
+              week_key: '2025-W40',
+              week_start: '2025-09-29',
+              week_end: '2025-10-05',
+              bucket_year_month: '2025-09',
+              expected_count: 3,
+              submitted_count: 3,
+              open_need_pi_count: 0,
+              due_tag: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') {
+        const yr = url.searchParams.get('year');
+        if (yr === '2025') {
+          if (fail2025) {
+            return jsonResponse({ detail: '2025 timeline failed' }, { status: 500 });
+          }
+          return jsonResponse(timeline2025);
+        }
+        return jsonResponse(makeTimeline());
+      }
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') return jsonResponse(overviewW51);
+      if (url.pathname === '/api/v1/admin/weeks/2026-W50') return jsonResponse(overviewW50);
+      if (url.pathname === '/api/v1/admin/weeks/2025-W40') return jsonResponse(overview2025W40);
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    function DirectJumpButton() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate('/admin/reports/2025-W40')}>
+          Jump to 2025-W40
+        </button>
+      );
+    }
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/admin/reports']}>
+        <AuthProvider>
+          <DirectJumpButton />
+          <App />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Week 51' })).toBeInTheDocument();
+    const yearSelect = screen.getByRole('combobox', { name: /Select year/i });
+    expect(yearSelect).toHaveValue('2026');
+
+    // Switch to 2025 and fail -> dropdown stays on 2025 and shows inline error
+    await user.selectOptions(yearSelect, '2025');
+    expect(await screen.findByText(/2025 timeline failed/i)).toBeInTheDocument();
+    expect(yearSelect).toHaveValue('2025');
+
+    // Click back into an already-loaded 2026 week -> clears stale error and syncs dropdown to 2026
+    await user.click(screen.getByRole('button', { name: /W50/i }));
+    expect(await screen.findByRole('heading', { name: 'Week 50' })).toBeInTheDocument();
+    expect(screen.queryByText(/2025 timeline failed/i)).not.toBeInTheDocument();
+    expect(yearSelect).toHaveValue('2026');
+
+    // Later direct route visit to /admin/reports/2025-W40 stays on Week 40 (no stale pending redirect to W52)
+    fail2025 = false;
+    await user.click(screen.getByRole('button', { name: 'Jump to 2025-W40' }));
+    expect(await screen.findByRole('heading', { name: 'Week 40' })).toBeInTheDocument();
+    expect(yearSelect).toHaveValue('2025');
+    expect(screen.queryByRole('heading', { name: 'Week 52' })).not.toBeInTheDocument();
   });
 });

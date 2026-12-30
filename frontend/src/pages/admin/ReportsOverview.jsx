@@ -343,6 +343,7 @@ export default function ReportsOverview() {
     const routeYear = parseYearFromAdminRoute(location.pathname, weekKey, yearMonth);
     if (routeYear !== null && routeYear !== prevRouteYearRef.current) {
       prevRouteYearRef.current = routeYear;
+      pendingNavYearRef.current = null;
       if (routeYear !== selectedYear) {
         setSelectedYear(routeYear);
       }
@@ -350,10 +351,13 @@ export default function ReportsOverview() {
   }, [location.pathname, weekKey, yearMonth, selectedYear]);
 
   useEffect(() => {
-    if (selectedYear !== null && loadedYearRef.current === selectedYear) {
-      return undefined;
-    }
-    if (selectedYear === null && loadedYearRef.current !== null) {
+    if (
+      (selectedYear !== null && loadedYearRef.current === selectedYear) ||
+      (selectedYear === null && loadedYearRef.current !== null)
+    ) {
+      setTimelineError('');
+      setLoadingTimeline(false);
+      pendingNavYearRef.current = null;
       return undefined;
     }
     let active = true;
@@ -382,6 +386,7 @@ export default function ReportsOverview() {
       })
       .catch((err) => {
         if (!active) return;
+        pendingNavYearRef.current = null;
         setTimelineError(err?.message || 'Unable to load timeline.');
       })
       .finally(() => {
@@ -590,7 +595,7 @@ export default function ReportsOverview() {
     <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-4rem)]">
       <Timeline
         className="lg:col-span-3 xl:col-span-2"
-        year={timeline?.year ?? selectedYear}
+        year={selectedYear ?? timeline?.year}
         availableYears={timeline?.available_years || []}
         onYearChange={handleYearChange}
         months={timeline?.months || []}

@@ -109,7 +109,11 @@ export default function StudentLayout() {
       setLastWeekKey(routeWeekKey);
       const yr = Number(routeWeekKey.slice(0, 4));
       if (Number.isFinite(yr) && yr >= 1990 && yr <= 2100) {
-        setSelectedYear((prev) => (prev === null || prev === yr ? prev : yr));
+        setSelectedYear((prev) => {
+          if (prev === null || prev === yr) return prev;
+          pendingNavYearRef.current = null;
+          return yr;
+        });
       }
     }
   }, [routeWeekKey]);
@@ -118,7 +122,11 @@ export default function StudentLayout() {
     if (routeYearMonth) {
       const yr = Number(routeYearMonth.slice(0, 4));
       if (Number.isFinite(yr) && yr >= 1990 && yr <= 2100) {
-        setSelectedYear((prev) => (prev === null || prev === yr ? prev : yr));
+        setSelectedYear((prev) => {
+          if (prev === null || prev === yr) return prev;
+          pendingNavYearRef.current = null;
+          return yr;
+        });
       }
     }
   }, [routeYearMonth]);
@@ -171,6 +179,7 @@ export default function StudentLayout() {
         return data;
       } catch (err) {
         if (reqSeq !== timelineReqSeqRef.current) return null;
+        pendingNavYearRef.current = null;
         setTimelineError(err?.message || 'Unable to load timeline.');
         return null;
       } finally {
@@ -186,6 +195,10 @@ export default function StudentLayout() {
 
   useEffect(() => {
     if (selectedYear !== null && fetchedYearRef.current === selectedYear) {
+      timelineReqSeqRef.current += 1;
+      setTimelineLoading(false);
+      setTimelineError('');
+      pendingNavYearRef.current = null;
       return;
     }
     loadTimeline(selectedYear);
@@ -407,7 +420,7 @@ export default function StudentLayout() {
     <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-4rem)]">
       <Timeline
         className="lg:col-span-3 xl:col-span-2"
-        year={timeline?.year ?? selectedYear ?? undefined}
+        year={selectedYear ?? timeline?.year ?? undefined}
         availableYears={timeline?.available_years ?? []}
         onYearChange={handleYearChange}
         months={timeline?.months ?? []}
