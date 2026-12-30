@@ -172,7 +172,7 @@ export default function AccountSettingsPage() {
       document.body.appendChild(anchor);
       anchor.click();
       document.body.removeChild(anchor);
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
       setExportError(err?.message || 'Unable to download your lab history.');
     } finally {
@@ -371,16 +371,6 @@ export default function AccountSettingsPage() {
           </div>
           <span className="px-2 py-0.5 rounded-full bg-[#eaf6ee] text-[#1f6b3b] font-medium">
             Primary
-          </span>
-        </div>
-
-        <div className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="font-medium text-[#1c2430]">WeChat</div>
-            <div className="text-[#515f74] mt-0.5">Not linked · Available in Phase 2</div>
-          </div>
-          <span className="px-2 py-0.5 rounded-full bg-[#f4f6fa] text-[#515f74] font-medium border border-[#dce2ec]">
-            Phase 2
           </span>
         </div>
 

@@ -18,6 +18,7 @@ export default function ProjectCard({
 }) {
   const completed = project?.status === 'COMPLETED';
   const progress = clampProgress(project?.progress_value ?? 0);
+  const isInteractive = Boolean(to || onClick);
   const subtitle =
     meta ??
     project?.active_stage_label ??
@@ -26,7 +27,11 @@ export default function ProjectCard({
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <div className="text-[13px] font-semibold text-[#194d79] group-hover:underline leading-snug">
+        <div
+          className={`text-[13px] font-semibold text-[#194d79] leading-snug ${
+            isInteractive ? 'group-hover:underline' : ''
+          }`.trim()}
+        >
           {project?.title}
         </div>
         {freshness?.label && (
@@ -63,7 +68,9 @@ export default function ProjectCard({
   const containerClass = `rounded-xl border transition overflow-hidden ${
     selected
       ? 'border-[#194d79] bg-[#eef4f9]/40'
-      : 'border-[#e2e6ee] bg-white hover:border-[#b5c2d4]'
+      : isInteractive
+        ? 'border-[#e2e6ee] bg-white hover:border-[#b5c2d4]'
+        : 'border-[#e2e6ee] bg-white'
   } ${className}`.trim();
 
   return (
@@ -72,14 +79,17 @@ export default function ProjectCard({
         <Link to={to} className="block w-full text-left p-3.5 space-y-2 group">
           {body}
         </Link>
-      ) : (
+      ) : onClick ? (
         <button
           type="button"
           onClick={onClick}
+          aria-pressed={selected}
           className="w-full text-left p-3.5 space-y-2 cursor-pointer group"
         >
           {body}
         </button>
+      ) : (
+        <div className="block w-full text-left p-3.5 space-y-2">{body}</div>
       )}
 
       {action && (

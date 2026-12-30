@@ -820,8 +820,10 @@ export default function ProjectsManager() {
   const [showNewDirectionForm, setShowNewDirectionForm] = useState(false);
   const [showArchivedDirections, setShowArchivedDirections] = useState(false);
   const [showArchivedProjects, setShowArchivedProjects] = useState(false);
-  const listFetchedRef = useRef(false);
+  const loadedListRef = useRef(false);
   const prevIdRef = useRef(id);
+  const [listRetryKey, setListRetryKey] = useState(0);
+  const [detailRetryKey, setDetailRetryKey] = useState(0);
 
   const [newDirTitle, setNewDirTitle] = useState('');
   const [newDirMethods, setNewDirMethods] = useState('');
@@ -831,8 +833,7 @@ export default function ProjectsManager() {
   const [createDirError, setCreateDirError] = useState('');
 
   useEffect(() => {
-    if (listFetchedRef.current) return undefined;
-    listFetchedRef.current = true;
+    if (loadedListRef.current) return undefined;
     let active = true;
     setLoadingList(true);
     setListError('');
@@ -843,17 +844,19 @@ export default function ProjectsManager() {
     ])
       .then(([projList, dirList, usersList]) => {
         if (!active) return;
+        loadedListRef.current = true;
         setProjects(projList || []);
         setDirections(dirList || []);
         setDirectoryUsers(usersList || []);
-        if (id) {
-          const found = (projList || []).find((p) => p.id === id);
+        const routeId = prevIdRef.current;
+        if (routeId) {
+          const found = (projList || []).find((p) => p.id === routeId);
           if (found) {
             setSelectedProjectId(found.id);
             setTab(found.status === 'ACTIVE' ? 'active' : 'completed');
             if (found.status === 'ARCHIVED') setShowArchivedProjects(true);
           } else {
-            setSelectedProjectId(id);
+            setSelectedProjectId(routeId);
           }
         } else {
           const firstActive = (projList || []).find((p) => p.status === 'ACTIVE');
@@ -873,13 +876,12 @@ export default function ProjectsManager() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [listRetryKey]);
 
   useEffect(() => {
-    if (!listFetchedRef.current) return;
     if (id === prevIdRef.current) return;
     prevIdRef.current = id;
-    if (!id) return;
+    if (!loadedListRef.current || !id) return;
     const found = projects.find((p) => p.id === id);
     if (found) {
       setSelectedProjectId(found.id);
@@ -912,7 +914,7 @@ export default function ProjectsManager() {
     return () => {
       active = false;
     };
-  }, [tab, selectedProjectId]);
+  }, [tab, selectedProjectId, detailRetryKey]);
 
   const activeProjects = useMemo(
     () => projects.filter((p) => p.status === 'ACTIVE'),
@@ -1108,7 +1110,19 @@ export default function ProjectsManager() {
         {loadingList ? (
           <p className="text-xs text-[#515f74] py-2">Loading...</p>
         ) : listError ? (
-          <p className="text-xs text-[#b42318] py-2">{listError}</p>
+          <div role="alert" className="py-2 space-y-2 text-xs text-[#b42318]">
+            <p>{listError}</p>
+            <button
+              type="button"
+              onClick={() => {
+                loadedListRef.current = false;
+                setListRetryKey((n) => n + 1);
+              }}
+              className="px-2.5 py-1 rounded-md border border-[#d6dce6] bg-white text-[#194d79] font-medium hover:border-[#194d79] cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
         ) : tab === 'open' ? (
           <div className="space-y-3">
             <div className="flex items-center justify-between pt-1">
@@ -1374,8 +1388,18 @@ export default function ProjectsManager() {
         ) : loadingDetail ? (
           <div className="py-12 text-sm text-[#515f74]">Loading project...</div>
         ) : detailError ? (
-          <section className="max-w-3xl bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318]">
-            {detailError}
+          <section
+            role="alert"
+            className="max-w-3xl bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318] flex flex-wrap items-center justify-between gap-3"
+          >
+            <span>{detailError}</span>
+            <button
+              type="button"
+              onClick={() => setDetailRetryKey((n) => n + 1)}
+              className="px-3.5 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#194d79] hover:border-[#194d79] cursor-pointer"
+            >
+              Retry
+            </button>
           </section>
         ) : selectedProject ? (
           <ProjectDetailPane

@@ -11,7 +11,7 @@ function resolveSafeRedirect(from, fallback) {
 }
 
 export default function SignInPage() {
-  const { user, loading, isAdmin, login } = useAuth();
+  const { user, loading, sessionExpired, isAdmin, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -20,7 +20,7 @@ export default function SignInPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  if (!loading && user) {
+  if (!loading && user && !sessionExpired) {
     const home = isAdmin ? '/admin/reports' : '/student/weeks';
     return <Navigate to={user.must_change_password ? home : resolveSafeRedirect(location.state?.from, home)} replace />;
   }
@@ -110,25 +110,6 @@ export default function SignInPage() {
               {submitting ? 'Signing in...' : 'Sign in with School Email'}
             </button>
           </form>
-
-          <div className="flex items-center gap-3 text-xs text-[#8a96a8]">
-            <div className="flex-1 h-px bg-[#eef0f5]" />
-            <span>or</span>
-            <div className="flex-1 h-px bg-[#eef0f5]" />
-          </div>
-
-          <div className="space-y-1.5">
-            <button
-              type="button"
-              disabled
-              className="w-full py-2.5 rounded-lg border border-[#cfe3d5] bg-[#f4fbf6] text-[#1f6b3b]/70 text-xs font-medium cursor-not-allowed"
-            >
-              Sign in with WeChat (Phase 2)
-            </button>
-            <p className="text-center text-xs text-[#8a96a8]">
-              WeChat sign-in will be enabled in Phase 2.
-            </p>
-          </div>
         </div>
       </main>
     </div>

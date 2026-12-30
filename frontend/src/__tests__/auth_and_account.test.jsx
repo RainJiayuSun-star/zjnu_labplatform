@@ -1,11 +1,13 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
 import App from '../App.jsx';
 import { AuthProvider } from '../context/AuthContext.jsx';
-import { apiRequest, ApiError } from '../api/client.js';
+import { apiRequest, ApiError, SESSION_EXPIRED_EVENT } from '../api/client.js';
+import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import ProjectCard from '../components/ProjectCard.jsx';
 import StatusPill from '../components/StatusPill.jsx';
 import Timeline from '../components/Timeline.jsx';
@@ -55,7 +57,12 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
     vi.stubGlobal('fetch', vi.fn());
   });
 
-  it('renders SignInPage with School Email, Password, and Phase 2 WeChat placeholder when unauthenticated', async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('renders SignInPage with School Email and Password and no WeChat/Phase 2 placeholders when unauthenticated', async () => {
     fetch.mockResolvedValueOnce(jsonResponse({ detail: 'Not authenticated' }, { status: 401 }));
 
     renderApp(['/student/weeks']);
@@ -65,10 +72,8 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
     expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /sign in with school email/i })).toBeInTheDocument();
 
-    const wechatButton = screen.getByRole('button', { name: /wechat/i });
-    expect(wechatButton).toBeInTheDocument();
-    expect(wechatButton).toBeDisabled();
-    expect(wechatButton.textContent).toMatch(/phase 2/i);
+    expect(screen.queryByText(/wechat/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/phase 2/i)).not.toBeInTheDocument();
   });
 
   it('blocks main routes with ForcePasswordChangeModal when must_change_password is true until password is updated', async () => {
@@ -363,5 +368,424 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /W51/i }));
     expect(onSelectWeek).toHaveBeenCalledWith('2026-W51');
+  });
+
+  it('removes WeChat/Phase 2 copy from AccountSettingsPage, hides redundant Alumni banner link on /account, and defers URL.revokeObjectURL', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const alumniUser = makeUser({
+      name: 'Wu Jing',
+      email: 'wu.jing@zjnu.edu.cn',
+      is_active: false,
+      participates_in_reports: false,
+      deactivated_at: '2026-06-30T10:00:00Z',
+    });
+
+    const createObjectUrlSpy = vi.fn(() => 'blob:mock-history');
+    const revokeObjectUrlSpy = vi.fn();
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: createObjectUrlSpy,
+      revokeObjectURL: revokeObjectUrlSpy,
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    fetch.mockImplementation(async (url) => {
+      if (url === '/api/v1/auth/me') return jsonResponse(alumniUser);
+      if (url.startsWith('/api/v1/me/export')) {
+        return new Response('# Lab History\n', {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/markdown; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="lab-history.md"',
+          },
+        });
+      }
+      return jsonResponse({ detail: 'Not Found' }, { status: 404 });
+    });
+
+    renderApp(['/account']);
+
+    expect(await screen.findByRole('heading', { name: 'Account Settings' })).toBeInTheDocument();
+    expect(screen.queryByText(/wechat/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/phase 2/i)).not.toBeInTheDocument();
+    // Redundant banner link hidden when already on /account
+    expect(screen.queryByRole('link', { name: /download my history/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /download my history/i }));
+    await waitFor(() => expect(createObjectUrlSpy).toHaveBeenCalledTimes(1));
+    expect(revokeObjectUrlSpy).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1500);
+    expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:mock-history');
+  });
+
+  it('gives AccountMenu an explicit aria-label and shows Back to Admin View pill and compact mobile title in Header', async () => {
+    const adminUser = makeUser({
+      name: 'Dr. Sun',
+      email: 'sun@zjnu.edu.cn',
+      role: 'ADMIN',
+      participates_in_reports: false,
+    });
+
+    fetch.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(adminUser);
+      if (url.pathname === '/api/v1/me/timeline') {
+        return jsonResponse({
+          year: 2026,
+          available_years: [2026],
+          current_week_key: '2026-W52',
+          months: [],
+          logged_weeks_total: 0,
+        });
+      }
+      if (url.pathname === '/api/v1/projects') return jsonResponse([]);
+      if (url.pathname === '/api/v1/directions') return jsonResponse([]);
+      if (url.pathname === '/api/v1/users') return jsonResponse([]);
+      if (url.pathname.startsWith('/api/v1/me/reports/')) {
+        return jsonResponse({
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_end: '2026-12-27',
+          bucket_year_month: '2026-12',
+          can_edit: true,
+          report: null,
+        });
+      }
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/student/weeks/2026-W52']);
+
+    expect(
+      await screen.findByRole('button', { name: 'Account menu for Dr. Sun' }),
+    ).toBeInTheDocument();
+    const backLink = screen.getByRole('link', { name: 'Back to Admin View' });
+    expect(backLink).toHaveAttribute('href', '/admin/reports');
+    expect(screen.getByText('ZJNU NeuroLab')).toBeInTheDocument();
+    expect(screen.getByText('ZJNU Neuroscience Laboratory for Teacher Education')).toBeInTheDocument();
+  });
+
+  it('shows startup Retry screen on non-401 /auth/me failure and handles 401 session expiry without discarding form text', async () => {
+    const user = userEvent.setup();
+    let meCalls = 0;
+    const expiredEvents = [];
+    const listener = (evt) => expiredEvents.push(evt.detail);
+    window.addEventListener(SESSION_EXPIRED_EVENT, listener);
+
+    fetch.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') {
+        meCalls += 1;
+        if (meCalls === 1) {
+          return jsonResponse({ detail: 'Server temporarily unavailable' }, { status: 503 });
+        }
+        return jsonResponse(makeUser());
+      }
+      if (url.pathname === '/api/v1/auth/login') {
+        return jsonResponse({ detail: 'Invalid credentials' }, { status: 401 });
+      }
+      if (url.pathname === '/api/v1/me/timeline') {
+        return jsonResponse({
+          year: 2026,
+          available_years: [2026],
+          current_week_key: '2026-W52',
+          months: [],
+          logged_weeks_total: 0,
+        });
+      }
+      if (url.pathname === '/api/v1/projects') return jsonResponse([]);
+      if (url.pathname === '/api/v1/directions') return jsonResponse([]);
+      if (url.pathname === '/api/v1/users') return jsonResponse([]);
+      if (url.pathname.startsWith('/api/v1/me/reports/')) {
+        return jsonResponse({
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_end: '2026-12-27',
+          bucket_year_month: '2026-12',
+          can_edit: true,
+          report: null,
+        });
+      }
+      if (url.pathname === '/api/v1/me/reports/2026-W52' || url.pathname === '/api/v1/protected-test') {
+        return jsonResponse({ detail: 'Session expired' }, { status: 401 });
+      }
+      return jsonResponse({ detail: 'Not found' }, { status: 404 });
+    });
+
+    try {
+      renderApp(['/student/weeks/2026-W52']);
+
+      // Startup 503 shows Retry instead of redirecting to /login
+      expect(await screen.findByText(/Server temporarily unavailable/i)).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: /Retry/i }));
+      const textarea = await screen.findByPlaceholderText(/What did you work on during W52/i);
+      await user.type(textarea, 'Draft note to preserve');
+
+      // 401 on /auth/login does NOT trigger session-expired banner
+      await expect(
+        apiRequest('/api/v1/auth/login', { method: 'POST', body: { email: 'a@b.c', password: 'x' } }),
+      ).rejects.toMatchObject({ status: 401 });
+      expect(expiredEvents).toHaveLength(0);
+      expect(screen.queryByText(/Your session expired/i)).not.toBeInTheDocument();
+
+      // 401 on non-auth endpoint triggers non-destructive banner and preserves textarea text
+      await act(async () => {
+        await expect(apiRequest('/api/v1/protected-test')).rejects.toMatchObject({ status: 401 });
+      });
+      expect(expiredEvents).toHaveLength(1);
+      expect(
+        await screen.findByText(/Your session expired\. Sign in again to save changes\./i),
+      ).toBeInTheDocument();
+      expect(textarea).toHaveValue('Draft note to preserve');
+
+      // Clicking Sign in opens /login without bouncing back
+      await user.click(screen.getByRole('link', { name: /^Sign in$/i }));
+      expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    } finally {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, listener);
+    }
+  });
+
+  it('renders static year, aria-current, mobile History toggle, and inline Retry on Timeline, and non-interactive div on ProjectCard', async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    const onCardClick = vi.fn();
+
+    render(
+      <div>
+        <Timeline
+          year={2026}
+          availableYears={[2026]}
+          months={[
+            {
+              year_month: '2026-12',
+              label: 'December 2026',
+              weeks: [
+                {
+                  week_key: '2026-W52',
+                  week_start: '2026-12-21',
+                  week_end: '2026-12-27',
+                },
+              ],
+            },
+          ]}
+          activeWeekKey="2026-W52"
+          error="Could not refresh timeline"
+          onRetry={onRetry}
+          mobileSummaryLabel="W52 · Dec 21 – Dec 27"
+        />
+        <ProjectCard
+          project={{ id: 'static-p', title: 'Static Blueprint', status: 'ACTIVE', progress_value: 40 }}
+        />
+        <ProjectCard
+          project={{ id: 'btn-p', title: 'Selectable Blueprint', status: 'ACTIVE', progress_value: 55 }}
+          selected
+          onClick={onCardClick}
+        />
+      </div>,
+    );
+
+    // Single year renders plain text instead of select
+    expect(screen.queryByRole('combobox', { name: /select year/i })).not.toBeInTheDocument();
+    expect(screen.getByText('2026')).toBeInTheDocument();
+
+    // Active week button has aria-current="page"
+    expect(screen.getByRole('button', { name: /W52/i })).toHaveAttribute('aria-current', 'page');
+
+    // Inline error + Retry callback
+    expect(screen.getByText('Could not refresh timeline')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    // Mobile History toggle starts collapsed with summary label
+    expect(screen.getByText('W52 · Dec 21 – Dec 27')).toBeInTheDocument();
+    const historyBtn = screen.getByRole('button', { name: /History/i });
+    expect(historyBtn).toHaveAttribute('aria-expanded', 'false');
+    await user.click(historyBtn);
+    expect(historyBtn).toHaveAttribute('aria-expanded', 'true');
+
+    // Static ProjectCard renders no button/link; interactive renders button with aria-pressed
+    expect(screen.getByText('Static Blueprint').closest('button')).toBeNull();
+    expect(screen.getByText('Static Blueprint').closest('a')).toBeNull();
+    const selBtn = screen.getByRole('button', { name: /Selectable Blueprint/i });
+    expect(selBtn).toHaveAttribute('aria-pressed', 'true');
+    await user.click(selBtn);
+    expect(onCardClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces projects and directions load errors with Retry in StudentLayout instead of fake empty lists (R16)', async () => {
+    const user = userEvent.setup();
+    let projAttempts = 0;
+    let dirAttempts = 0;
+
+    fetch.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeUser());
+      if (url.pathname === '/api/v1/me/timeline') {
+        return jsonResponse({
+          year: 2026,
+          available_years: [2026],
+          current_week_key: '2026-W52',
+          months: [],
+          logged_weeks_total: 0,
+        });
+      }
+      if (url.pathname === '/api/v1/users') return jsonResponse([]);
+      if (url.pathname === '/api/v1/projects') {
+        projAttempts += 1;
+        if (projAttempts <= 2) {
+          return jsonResponse({ detail: 'Projects unavailable' }, { status: 500 });
+        }
+        return jsonResponse([
+          { id: 'p1', title: 'Recovered Project', status: 'ACTIVE', progress_value: 30, is_member: true },
+        ]);
+      }
+      if (url.pathname === '/api/v1/directions') {
+        dirAttempts += 1;
+        if (dirAttempts === 1) {
+          return jsonResponse({ detail: 'Directions unavailable' }, { status: 500 });
+        }
+        return jsonResponse([
+          { id: 'd1', title: 'Recovered Direction', status: 'OPEN', visibility: 'LAB', methods: 'EEG' },
+        ]);
+      }
+      if (url.pathname.startsWith('/api/v1/me/reports/')) {
+        return jsonResponse({
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_end: '2026-12-27',
+          bucket_year_month: '2026-12',
+          can_edit: true,
+          report: null,
+        });
+      }
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/student/weeks/2026-W52']);
+
+    expect(await screen.findByText(/Projects unavailable/i)).toBeInTheDocument();
+    expect(screen.queryByText(/No active projects yet/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Directions unavailable/i)).toBeInTheDocument();
+    expect(screen.queryByText(/No open directions right now/i)).not.toBeInTheDocument();
+
+    const retryButtons = screen.getAllByRole('button', { name: 'Retry' });
+    await user.click(retryButtons[0]);
+    expect(await screen.findByText('Recovered Project')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Recovered Direction')).toBeInTheDocument();
+  });
+
+  it('handles ConfirmDialog Escape cancellation, confirm click, focus placement, and focus restoration', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open Dialog
+          </button>
+          <ConfirmDialog
+            open={open}
+            title="Deactivate member"
+            description="They will lose active access immediately."
+            confirmLabel="Deactivate"
+            confirmVariant="danger"
+            onConfirm={() => {
+              onConfirm();
+              setOpen(false);
+            }}
+            onCancel={() => {
+              onCancel();
+              setOpen(false);
+            }}
+          />
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    const trigger = screen.getByRole('button', { name: 'Open Dialog' });
+    await user.click(trigger);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    // Danger variant safely focuses Cancel first
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+    expect(trigger).toHaveFocus();
+
+    await user.click(trigger);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Deactivate' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveFocus();
+  });
+
+  it('traps Tab/Shift+Tab inside ConfirmDialog when busy or focus leaves dialog, and blocks Escape/backdrop while busy', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+
+    function BusyHarness() {
+      const [busy, setBusy] = useState(false);
+      return (
+        <div>
+          <button type="button">Background Button</button>
+          <button type="button" onClick={() => setBusy((prev) => !prev)}>
+            Toggle Busy
+          </button>
+          <ConfirmDialog
+            open
+            title="Delete project"
+            description="Permanent action."
+            confirmLabel="Delete"
+            confirmVariant="danger"
+            busy={busy}
+            onConfirm={() => {}}
+            onCancel={onCancel}
+          />
+        </div>
+      );
+    }
+
+    render(<BusyHarness />);
+    const dialog = await screen.findByRole('dialog');
+    const bgButton = screen.getByRole('button', { name: 'Background Button' });
+    const cancelBtn = within(dialog).getByRole('button', { name: 'Cancel' });
+    const deleteBtn = within(dialog).getByRole('button', { name: 'Delete' });
+
+    // If focus moves outside dialog while idle, Tab pulls into first control and Shift+Tab pulls into last
+    bgButton.focus();
+    expect(bgButton).toHaveFocus();
+    await user.tab();
+    expect(cancelBtn).toHaveFocus();
+
+    bgButton.focus();
+    await user.tab({ shift: true });
+    expect(deleteBtn).toHaveFocus();
+
+    // Switch to busy (both dialog buttons disabled) -> Tab/Shift+Tab stay inside dialog and Escape/backdrop do not cancel
+    await user.click(screen.getByRole('button', { name: 'Toggle Busy' }));
+    expect(cancelBtn).toBeDisabled();
+    expect(deleteBtn).toBeDisabled();
+
+    bgButton.focus();
+    await user.tab();
+    expect(dialog).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(dialog).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    fireEvent.mouseDown(dialog.parentElement);
+    expect(onCancel).not.toHaveBeenCalled();
   });
 });

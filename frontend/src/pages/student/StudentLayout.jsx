@@ -79,6 +79,8 @@ export default function StudentLayout() {
   const [directions, setDirections] = useState([]);
   const [directoryUsers, setDirectoryUsers] = useState([]);
   const [projectsLoading, setProjectsLoading] = useState(true);
+  const [projectsError, setProjectsError] = useState('');
+  const [directionsError, setDirectionsError] = useState('');
   const [projectDetailsCache, setProjectDetailsCache] = useState({});
   const projectDetailsCacheRef = useRef({});
   const [lastWeekKey, setLastWeekKey] = useState(null);
@@ -87,6 +89,7 @@ export default function StudentLayout() {
   const [currentWeekProjectIds, setCurrentWeekProjectIds] = useState(() => new Set());
   const blockSeqRef = useRef(0);
   const pendingNavYearRef = useRef(null);
+  const timelineReqSeqRef = useRef(0);
 
   const isWeekRoute = location.pathname.startsWith('/student/weeks');
   const isMonthRoute = location.pathname.startsWith('/student/months/');
@@ -106,7 +109,11 @@ export default function StudentLayout() {
       setLastWeekKey(routeWeekKey);
       const yr = Number(routeWeekKey.slice(0, 4));
       if (Number.isFinite(yr) && yr >= 1990 && yr <= 2100) {
-        setSelectedYear((prev) => (prev === null || prev === yr ? prev : yr));
+        setSelectedYear((prev) => {
+          if (prev === null || prev === yr) return prev;
+          pendingNavYearRef.current = null;
+          return yr;
+        });
       }
     }
   }, [routeWeekKey]);
@@ -115,7 +122,11 @@ export default function StudentLayout() {
     if (routeYearMonth) {
       const yr = Number(routeYearMonth.slice(0, 4));
       if (Number.isFinite(yr) && yr >= 1990 && yr <= 2100) {
-        setSelectedYear((prev) => (prev === null || prev === yr ? prev : yr));
+        setSelectedYear((prev) => {
+          if (prev === null || prev === yr) return prev;
+          pendingNavYearRef.current = null;
+          return yr;
+        });
       }
     }
   }, [routeYearMonth]);
@@ -146,10 +157,12 @@ export default function StudentLayout() {
 
   const loadTimeline = useCallback(
     async (yearArg) => {
+      const reqSeq = ++timelineReqSeqRef.current;
       setTimelineLoading(true);
       setTimelineError('');
       try {
         const data = await meApi.getTimeline(yearArg ?? undefined);
+        if (reqSeq !== timelineReqSeqRef.current) return null;
         fetchedYearRef.current = data.year;
         setTimeline(data);
         setSelectedYear((prev) => (prev === null ? data.year : prev));
@@ -165,10 +178,14 @@ export default function StudentLayout() {
         }
         return data;
       } catch (err) {
+        if (reqSeq !== timelineReqSeqRef.current) return null;
+        pendingNavYearRef.current = null;
         setTimelineError(err?.message || 'Unable to load timeline.');
         return null;
       } finally {
-        setTimelineLoading(false);
+        if (reqSeq === timelineReqSeqRef.current) {
+          setTimelineLoading(false);
+        }
       }
     },
     [navigate],
@@ -178,6 +195,10 @@ export default function StudentLayout() {
 
   useEffect(() => {
     if (selectedYear !== null && fetchedYearRef.current === selectedYear) {
+      timelineReqSeqRef.current += 1;
+      setTimelineLoading(false);
+      setTimelineError('');
+      pendingNavYearRef.current = null;
       return;
     }
     loadTimeline(selectedYear);
@@ -185,6 +206,7 @@ export default function StudentLayout() {
 
   const refreshProjects = useCallback(async () => {
     setProjectsLoading(true);
+    setProjectsError('');
     try {
       if (isAlumni) {
         const mine = await projectsApi.list({ scope: 'mine' });
@@ -204,8 +226,8 @@ export default function StudentLayout() {
           });
         setOtherProjects(others);
       }
-    } catch {
-      // Keep previous list on transient error
+    } catch (err) {
+      setProjectsError(err?.message || 'Unable to load projects.');
     } finally {
       setProjectsLoading(false);
     }
@@ -214,8 +236,10 @@ export default function StudentLayout() {
   const refreshDirections = useCallback(async () => {
     if (isAlumni) {
       setDirections([]);
+      setDirectionsError('');
       return [];
     }
+    setDirectionsError('');
     try {
       const data = await directionsApi.list();
       const openLab = (Array.isArray(data) ? data : []).filter(
@@ -223,7 +247,8 @@ export default function StudentLayout() {
       );
       setDirections(openLab);
       return openLab;
-    } catch {
+    } catch (err) {
+      setDirectionsError(err?.message || 'Unable to load open directions.');
       return [];
     }
   }, [isAlumni]);
@@ -353,6 +378,8 @@ export default function StudentLayout() {
       directoryUsers,
       usersById,
       projectsLoading,
+      projectsError,
+      directionsError,
       refreshProjects,
       refreshDirections,
       projectDetailsCache,
@@ -376,6 +403,8 @@ export default function StudentLayout() {
       directoryUsers,
       usersById,
       projectsLoading,
+      projectsError,
+      directionsError,
       refreshProjects,
       refreshDirections,
       projectDetailsCache,
@@ -391,7 +420,7 @@ export default function StudentLayout() {
     <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-4rem)]">
       <Timeline
         className="lg:col-span-3 xl:col-span-2"
-        year={timeline?.year ?? selectedYear ?? undefined}
+        year={selectedYear ?? timeline?.year ?? undefined}
         availableYears={timeline?.available_years ?? []}
         onYearChange={handleYearChange}
         months={timeline?.months ?? []}
@@ -400,6 +429,9 @@ export default function StudentLayout() {
         onSelectWeek={handleSelectWeek}
         onSelectMonth={handleSelectMonth}
         renderWeekMeta={renderStudentWeekMeta}
+        loading={timelineLoading}
+        error={timelineError}
+        onRetry={refreshTimeline}
         footer={timelineFooter}
       />
 
@@ -414,6 +446,10 @@ export default function StudentLayout() {
         usersById={usersById}
         isAlumni={isAlumni}
         loading={projectsLoading}
+        projectsError={projectsError}
+        directionsError={directionsError}
+        onRetryProjects={refreshProjects}
+        onRetryDirections={refreshDirections}
         targetWeekKey={activeWeekKey}
         loggedProjectIds={currentWeekProjectIds}
         selectedProjectId={selectedProjectId}

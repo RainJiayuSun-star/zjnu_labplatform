@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -57,9 +57,16 @@ export default function Timeline({
   renderWeekMeta,
   formatWeekShort = defaultWeekShort,
   formatWeekRange = defaultWeekRange,
+  loading = false,
+  error = '',
+  onRetry,
+  emptyMessage = 'No reporting weeks available.',
+  mobileSummaryLabel = null,
   footer = null,
   className = '',
 }) {
+  const navPanelId = useId();
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [internalExpanded, setInternalExpanded] = useState(() => {
     const initial = {};
     months.forEach((m, idx) => {
@@ -107,102 +114,187 @@ export default function Timeline({
 
   const yearOptions = availableYears.length > 0 ? availableYears : year ? [year] : [];
 
+  let resolvedMobileLabel = mobileSummaryLabel;
+  if (!resolvedMobileLabel) {
+    if (activeYearMonth) {
+      const matchedMonth = months.find((m) => m.year_month === activeYearMonth);
+      resolvedMobileLabel = matchedMonth?.label || activeYearMonth;
+    } else if (activeWeekKey) {
+      let matchedWeek = null;
+      for (const m of months) {
+        const found = (m.weeks || []).find((w) => w.week_key === activeWeekKey);
+        if (found) {
+          matchedWeek = found;
+          break;
+        }
+      }
+      if (matchedWeek) {
+        const shortLabel = formatWeekShort(matchedWeek);
+        const rangeLabel = formatWeekRange(matchedWeek);
+        resolvedMobileLabel = rangeLabel ? `${shortLabel} · ${rangeLabel}` : shortLabel;
+      } else {
+        resolvedMobileLabel = activeWeekKey;
+      }
+    } else {
+      resolvedMobileLabel = 'Timeline';
+    }
+  }
+
+  function handleSelectMonthClick(yearMonth) {
+    setMobileOpen(false);
+    onSelectMonth?.(yearMonth);
+  }
+
+  function handleSelectWeekClick(weekKey) {
+    setMobileOpen(false);
+    onSelectWeek?.(weekKey);
+  }
+
   return (
     <aside
-      className={`bg-white border-b lg:border-b-0 lg:border-r border-[#e2e6ee] p-3 flex flex-col justify-between gap-4 ${className}`.trim()}
+      className={`bg-white border-b lg:border-b-0 lg:border-r border-[#e2e6ee] p-3 flex flex-col justify-between gap-3 lg:gap-4 ${className}`.trim()}
     >
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2 px-1.5 pb-2 border-b border-[#eef0f5]">
-          <span className="text-xs uppercase tracking-wider font-semibold text-[#515f74]">
-            Timeline
+        {/* Compact mobile week switcher (<lg) */}
+        <div className="flex lg:hidden items-center justify-between gap-2 px-1">
+          <span className="text-xs font-semibold text-[#194d79] truncate">
+            {resolvedMobileLabel}
           </span>
-          {yearOptions.length > 0 && (
-            <div className="relative inline-flex items-center">
-              <select
-                aria-label="Select year"
-                value={year ?? yearOptions[0]}
-                onChange={(e) => onYearChange?.(Number(e.target.value))}
-                className="appearance-none text-xs font-medium text-[#1c2430] bg-white border border-[#d6dce6] hover:border-[#9fb0c7] rounded-lg pl-2.5 pr-7 py-1 focus:outline-none focus:border-[#194d79] cursor-pointer transition"
-              >
-                {yearOptions.map((yr) => (
-                  <option key={yr} value={yr}>
-                    {yr}
-                  </option>
-                ))}
-              </select>
-              <ChevronIcon
-                open
-                className="w-3.5 h-3.5 text-[#515f74] pointer-events-none absolute right-2"
-              />
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => setMobileOpen((prev) => !prev)}
+            aria-expanded={mobileOpen}
+            aria-controls={navPanelId}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#d6dce6] bg-[#fcfcfd] text-xs font-medium text-[#1c2430] hover:border-[#194d79] hover:text-[#194d79] transition cursor-pointer shrink-0"
+          >
+            <span>History</span>
+            <ChevronIcon open={mobileOpen} className="w-3.5 h-3.5 text-[#515f74] shrink-0" />
+          </button>
         </div>
 
-        <nav className="divide-y divide-[#eef0f5]" aria-label="Timeline months and weeks">
-          {months.map((month, idx) => {
-            const isOpen = Boolean(expandedMap[month.year_month]);
-            const isMonthActive = activeYearMonth === month.year_month;
+        {error && (
+          <div
+            role="alert"
+            className="mx-1 rounded-lg border border-[#f5c2bc] bg-[#fdecea] px-2.5 py-2 text-xs text-[#b42318] flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="min-w-0 flex-1">{error}</span>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="shrink-0 font-semibold text-[#194d79] hover:underline cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        )}
 
-            return (
-              <div key={month.year_month} className={`${idx > 0 ? 'pt-1.5' : ''} pb-1.5 space-y-0.5`}>
-                <button
-                  type="button"
-                  onClick={() => handleToggle(month.year_month)}
-                  aria-expanded={isOpen}
-                  className="w-full flex items-center justify-between px-1.5 py-1 text-[13px] font-medium text-[#1c2430] hover:text-[#194d79] transition cursor-pointer"
+        <div id={navPanelId} className={`${mobileOpen ? 'block' : 'hidden'} lg:block space-y-1.5`}>
+          <div className="flex items-center justify-between gap-2 px-1.5 pb-2 border-b border-[#eef0f5]">
+            <span className="text-xs uppercase tracking-wider font-semibold text-[#515f74]">
+              Timeline
+            </span>
+            {yearOptions.length === 1 ? (
+              <span className="text-xs font-medium text-[#515f74] tabular-nums">
+                {yearOptions[0]}
+              </span>
+            ) : yearOptions.length > 1 ? (
+              <div className="relative inline-flex items-center">
+                <select
+                  aria-label="Select year"
+                  value={year ?? yearOptions[0]}
+                  onChange={(e) => onYearChange?.(Number(e.target.value))}
+                  className="appearance-none text-xs font-medium text-[#1c2430] bg-white border border-[#d6dce6] hover:border-[#9fb0c7] rounded-lg pl-2.5 pr-7 py-1 focus:outline-none focus:border-[#194d79] cursor-pointer transition"
                 >
-                  <span>{month.label}</span>
-                  <ChevronIcon open={isOpen} />
-                </button>
-
-                {isOpen && (
-                  <div className="flex lg:flex-col gap-0.5 overflow-x-auto lg:overflow-visible pb-0.5 lg:pb-0">
-                    {onSelectMonth && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectMonth(month.year_month)}
-                        className={`shrink-0 text-left px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                          isMonthActive
-                            ? 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea] font-medium'
-                            : 'text-[#515f74] hover:bg-[#f4f6fa] border border-transparent'
-                        }`}
-                      >
-                        Monthly Summary
-                      </button>
-                    )}
-
-                    {(month.weeks || []).map((week) => {
-                      const isActive = !activeYearMonth && activeWeekKey === week.week_key;
-                      const rangeLabel = formatWeekRange(week);
-                      const shortLabel = formatWeekShort(week);
-
-                      return (
-                        <button
-                          key={week.week_key}
-                          type="button"
-                          onClick={() => onSelectWeek?.(week.week_key)}
-                          className={`shrink-0 text-left px-2.5 py-1.5 rounded-lg text-xs leading-snug transition cursor-pointer ${
-                            isActive
-                              ? 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea]'
-                              : 'text-[#1c2430] hover:bg-[#f4f6fa] border border-transparent'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold tabular-nums">{shortLabel}</span>
-                            {renderWeekMeta ? renderWeekMeta(week) : null}
-                          </div>
-                          {rangeLabel && (
-                            <div className="text-xs text-[#515f74]">{rangeLabel}</div>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                  {yearOptions.map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+                <ChevronIcon
+                  open
+                  className="w-3.5 h-3.5 text-[#515f74] pointer-events-none absolute right-2"
+                />
               </div>
-            );
-          })}
-        </nav>
+            ) : null}
+          </div>
+
+          <nav className="divide-y divide-[#eef0f5]" aria-label="Timeline months and weeks">
+            {loading && months.length === 0 ? (
+              <p className="px-1.5 py-2 text-xs text-[#515f74]">Loading timeline...</p>
+            ) : !error && months.length === 0 ? (
+              <p className="px-1.5 py-2 text-xs text-[#8a96a8]">{emptyMessage}</p>
+            ) : (
+              months.map((month, idx) => {
+                const isOpen = Boolean(expandedMap[month.year_month]);
+                const isMonthActive = activeYearMonth === month.year_month;
+
+                return (
+                  <div key={month.year_month} className={`${idx > 0 ? 'pt-1.5' : ''} pb-1.5 space-y-0.5`}>
+                    <button
+                      type="button"
+                      onClick={() => handleToggle(month.year_month)}
+                      aria-expanded={isOpen}
+                      className="w-full flex items-center justify-between px-1.5 py-1 text-[13px] font-medium text-[#1c2430] hover:text-[#194d79] transition cursor-pointer"
+                    >
+                      <span>{month.label}</span>
+                      <ChevronIcon open={isOpen} />
+                    </button>
+
+                    {isOpen && (
+                      <div className="flex lg:flex-col gap-0.5 overflow-x-auto lg:overflow-visible pb-0.5 lg:pb-0">
+                        {onSelectMonth && (
+                          <button
+                            type="button"
+                            onClick={() => handleSelectMonthClick(month.year_month)}
+                            aria-current={isMonthActive ? 'page' : undefined}
+                            className={`shrink-0 text-left px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                              isMonthActive
+                                ? 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea] font-medium'
+                                : 'text-[#515f74] hover:bg-[#f4f6fa] border border-transparent'
+                            }`}
+                          >
+                            Monthly Summary
+                          </button>
+                        )}
+
+                        {(month.weeks || []).map((week) => {
+                          const isActive = !activeYearMonth && activeWeekKey === week.week_key;
+                          const rangeLabel = formatWeekRange(week);
+                          const shortLabel = formatWeekShort(week);
+
+                          return (
+                            <button
+                              key={week.week_key}
+                              type="button"
+                              onClick={() => handleSelectWeekClick(week.week_key)}
+                              aria-current={isActive ? 'page' : undefined}
+                              className={`shrink-0 text-left px-2.5 py-1.5 rounded-lg text-xs leading-snug transition cursor-pointer ${
+                                isActive
+                                  ? 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea]'
+                                  : 'text-[#1c2430] hover:bg-[#f4f6fa] border border-transparent'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold tabular-nums">{shortLabel}</span>
+                                {renderWeekMeta ? renderWeekMeta(week) : null}
+                              </div>
+                              {rangeLabel && (
+                                <div className="text-xs text-[#515f74]">{rangeLabel}</div>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </nav>
+        </div>
       </div>
 
       {footer && (
