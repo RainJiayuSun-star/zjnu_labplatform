@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { authApi } from '../api/auth.js';
 import { SESSION_EXPIRED_EVENT } from '../api/client.js';
+import { clearAllDraftsForUser } from '../utils/drafts.js';
 
 const AuthContext = createContext(null);
 
@@ -95,9 +96,13 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(async () => {
+    const currentUserId = userRef.current?.id;
     try {
       await authApi.logout();
     } finally {
+      if (currentUserId) {
+        clearAllDraftsForUser(currentUserId);
+      }
       setUser(null);
       setAuthError('');
       setSessionExpired(false);

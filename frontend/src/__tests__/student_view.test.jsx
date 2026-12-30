@@ -320,6 +320,7 @@ function renderApp(initialEntries = ['/student/weeks/2026-W52']) {
 
 describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & Open Directions', () => {
   beforeEach(() => {
+    window.sessionStorage.clear();
     vi.stubGlobal('fetch', vi.fn());
   });
 
@@ -529,7 +530,7 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
 
     // Initially Admins only (share_with_teammates: false)
-    const shareToggle = screen.getByRole('switch', { name: /admins only/i });
+    const shareToggle = await screen.findByRole('switch', { name: /admins only/i });
     expect(shareToggle).toHaveAttribute('aria-checked', 'false');
 
     await user.click(screen.getByRole('button', { name: /need pi/i }));
@@ -1069,5 +1070,466 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
 
     expect(await screen.findByText('4. Manuscript Draft')).toBeInTheDocument();
     expect(await screen.findByText('Zheng et al. (2024) — Wavelet fNIRS')).toBeInTheDocument();
+  });
+
+  it('protects unsaved drafts in sessionStorage, shows In draft vs Saved truthfully, warns on beforeunload, and clears drafts on sign out', async () => {
+    const user = userEvent.setup();
+    const savedPayloads = [];
+    setupDefaultMocks({ savedPayloads });
+    const baseFetch = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      if (parsed.pathname === '/api/v1/auth/logout' && (options.method || 'GET') === 'POST') {
+        return jsonResponse(null, { status: 204 });
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/weeks/2026-W52']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
+
+    const overallInput = await screen.findByLabelText('Overall Progress');
+    await user.type(overallInput, 'Drafting fNIRS GLM script.');
+
+    // Add project update directly from WeekWorkspace button (no right-rail hunt)
+    await user.click(screen.getByRole('button', { name: /\+ add project update/i }));
+
+    // Truthful unsaved / draft states
+    expect(await screen.findByText(/unsaved changes/i)).toBeInTheDocument();
+    const rightRail = screen.getByRole('complementary', { name: /projects and directions/i });
+    const inDraftBtn = await within(rightRail).findByRole('button', { name: /^in draft$/i });
+    expect(inDraftBtn).toBeInTheDocument();
+    expect(rightRail.textContent).not.toMatch(/✓\s*Logged/i);
+    expect(rightRail.textContent).not.toMatch(/✓\s*Saved/i);
+
+    const projectNotes = screen.getByLabelText(/Notes for Teacher Empathy Hyperscanning/i);
+    await user.type(projectNotes, 'Ran batch QA on 4 dyads.');
+
+    // Clicking "In draft" focuses the block textarea and applies .row-highlight
+    overallInput.focus();
+    await user.click(inDraftBtn);
+    expect(projectNotes).toHaveFocus();
+    expect(projectNotes.closest('section')).toHaveClass('row-highlight');
+
+    // Draft exists under account-scoped key
+    const draftKey = 'labplatform_draft:11111111-1111-1111-1111-111111111111:2026-W52';
+    expect(window.sessionStorage.getItem(draftKey)).not.toBeNull();
+
+    // beforeunload warns when dirty
+    const unloadEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unloadEvent);
+    expect(unloadEvent.defaultPrevented).toBe(true);
+
+    // Navigate to project blueprint and return — draft restores
+    await user.click(within(rightRail).getByRole('link', { name: /Teacher Empathy Hyperscanning/i }));
+    expect(await screen.findByRole('heading', { name: 'Teacher Empathy Hyperscanning' })).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: /back to/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('Drafting fNIRS GLM script.')).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('Ran batch QA on 4 dyads.')).toBeInTheDocument();
+    expect(screen.getByText(/unsaved changes/i)).toBeInTheDocument();
+    expect(within(screen.getByRole('complementary', { name: /projects and directions/i })).getByRole('button', { name: /^in draft$/i })).toBeInTheDocument();
+
+    // Save switches to Saved and clears draft
+    await user.click(screen.getByRole('button', { name: /save w52 update/i }));
+    await waitFor(() => {
+      expect(savedPayloads).toHaveLength(1);
+    });
+    expect(await screen.findByRole('button', { name: /✓ W52 Saved/i })).toBeInTheDocument();
+    expect(screen.queryByText(/unsaved changes/i)).not.toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('complementary', { name: /projects and directions/i })).findByRole(
+        'button',
+        { name: /✓ saved in w52/i },
+      ),
+    ).toBeInTheDocument();
+    expect(window.sessionStorage.getItem(draftKey)).toBeNull();
+
+    // Create a new draft, then sign out — drafts must be cleared for that user
+    await user.type(screen.getByLabelText('Overall Progress'), ' Extra unsaved note.');
+    await waitFor(() => {
+      expect(window.sessionStorage.getItem(draftKey)).not.toBeNull();
+    });
+    await user.click(screen.getByRole('button', { name: /account menu/i }));
+    await user.click(await screen.findByRole('menuitem', { name: /sign out/i }));
+    await waitFor(() => {
+      expect(window.sessionStorage.getItem(draftKey)).toBeNull();
+    });
+  });
+
+  it('redirects Alumni to default_week_key, hides post-departure Due Fri/Missing tags, auto-expands Completed Projects, hides empty Active Projects, and shows tenure end year', async () => {
+    const alumni = makeUser({
+      is_active: false,
+      participates_in_reports: false,
+      joined_at: '2024-09-01T08:00:00Z',
+      deactivated_at: '2026-06-30T10:00:00Z',
+    });
+    const completedProject = {
+      ...OWN_PROJECT,
+      id: 'proj-done-1',
+      title: 'Finished EEG Empathy Study',
+      status: 'COMPLETED',
+      progress_value: 100,
+      completed_at: '2026-06-15',
+      active_stage_label: null,
+    };
+    const alumniTimeline = makeTimeline({
+      year: 2026,
+      current_week_key: '2026-W52',
+      default_week_key: '2026-W26',
+      tenure_end_year: 2026,
+      joined_at: '2024-09-01T08:00:00Z',
+      is_read_only: true,
+      months: [
+        {
+          year_month: '2026-12',
+          label: 'December 2026',
+          weeks: [
+            {
+              week_key: '2026-W52',
+              week_start: '2026-12-21',
+              week_end: '2026-12-27',
+              bucket_year_month: '2026-12',
+              submitted: false,
+              expected: false,
+              status: null,
+              due_tag: 'Due Fri',
+              has_reminder: false,
+              seen_by_admin: false,
+              request_resolved: false,
+              edited_after_seen: false,
+            },
+            {
+              week_key: '2026-W51',
+              week_start: '2026-12-14',
+              week_end: '2026-12-20',
+              bucket_year_month: '2026-12',
+              submitted: false,
+              expected: false,
+              status: null,
+              due_tag: 'Missing',
+              has_reminder: false,
+              seen_by_admin: false,
+              request_resolved: false,
+              edited_after_seen: false,
+            },
+          ],
+        },
+        {
+          year_month: '2026-06',
+          label: 'June 2026',
+          weeks: [
+            {
+              week_key: '2026-W26',
+              week_start: '2026-06-22',
+              week_end: '2026-06-28',
+              bucket_year_month: '2026-06',
+              submitted: true,
+              expected: true,
+              status: 'NEED_PI',
+              due_tag: null,
+              has_reminder: false,
+              seen_by_admin: true,
+              request_resolved: true,
+              edited_after_seen: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    setupDefaultMocks({
+      user: alumni,
+      timeline: alumniTimeline,
+      myProjects: [completedProject],
+      reports: {
+        '2026-W26': {
+          week_key: '2026-W26',
+          week_start: '2026-06-22',
+          week_end: '2026-06-28',
+          bucket_year_month: '2026-06',
+          due_tag: null,
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: false,
+          is_within_window: false,
+          report: {
+            id: 'rep-26',
+            user_id: alumni.id,
+            week_key: '2026-W26',
+            week_start: '2026-06-22',
+            week_end: '2026-06-28',
+            bucket_year_month: '2026-06',
+            overall_text: 'Submitted final thesis archive.',
+            share_with_teammates: false,
+            next_goal_text: null,
+            status: 'NEED_PI',
+            blocker_text: 'Final sign-off on archive drive.',
+            request_resolved: true,
+            request_resolved_at: '2026-06-29T08:00:00Z',
+            resolved_by_id: '99999999-9999-9999-9999-999999999999',
+            resolved_by_name: 'Prof. Wang',
+            seen_by_admin: true,
+            seen_at: '2026-06-29T08:00:00Z',
+            seen_by_id: '99999999-9999-9999-9999-999999999999',
+            seen_by_name: 'Prof. Wang',
+            edited_after_seen: false,
+            submitted_at: '2026-06-26T10:00:00Z',
+            updated_at: '2026-06-26T10:00:00Z',
+            project_updates: [],
+            feedback: [],
+          },
+        },
+      },
+    });
+
+    renderApp(['/student/weeks']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 26' })).toBeInTheDocument();
+    expect(await screen.findByText('Submitted final thesis archive.')).toBeInTheDocument();
+    // Single Resolved badge on read-only resolved NEED_PI (no duplicate)
+    const mainEl = screen.getByRole('main');
+    expect(within(mainEl).getAllByText('Resolved')).toHaveLength(1);
+
+    // No Due Fri / Missing tags on post-departure non-expected weeks
+    const timelineNav = screen.getByRole('navigation', { name: /timeline months and weeks/i });
+    expect(within(timelineNav).queryByText('Due Fri')).not.toBeInTheDocument();
+    expect(within(timelineNav).queryByText('Missing')).not.toBeInTheDocument();
+
+    // Footer shows 2024 – 2026 (never Present)
+    expect(screen.getByText('2024 – 2026')).toBeInTheDocument();
+    expect(screen.queryByText(/2024\s*–\s*Present/i)).not.toBeInTheDocument();
+
+    // Empty Active Projects hidden; Completed Projects auto-expanded
+    expect(screen.queryByText(/Active Projects/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Completed Projects \(1\)/i })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(screen.getByRole('link', { name: /Finished EEG Empathy Study/i })).toBeInTheDocument();
+  });
+
+  it('prioritizes unresolved NEED_PI ahead of Seen in the Student Timeline', async () => {
+    setupDefaultMocks({
+      timeline: makeTimeline({
+        months: [
+          {
+            year_month: '2026-12',
+            label: 'December 2026',
+            weeks: [
+              {
+                week_key: '2026-W50',
+                week_start: '2026-12-07',
+                week_end: '2026-12-13',
+                bucket_year_month: '2026-12',
+                submitted: true,
+                expected: true,
+                status: 'NEED_PI',
+                due_tag: null,
+                has_reminder: false,
+                seen_by_admin: true,
+                request_resolved: false,
+                edited_after_seen: true,
+              },
+            ],
+          },
+        ],
+      }),
+    });
+
+    renderApp(['/student/weeks/2026-W50']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 50' })).toBeInTheDocument();
+    const timelineNav = screen.getByRole('navigation', { name: /timeline months and weeks/i });
+    const w50Btn = await within(timelineNav).findByRole('button', { name: /W50/i });
+    expect(within(w50Btn).getByText('Need PI')).toBeInTheDocument();
+    expect(within(w50Btn).queryByText('Seen')).not.toBeInTheDocument();
+    expect(within(w50Btn).queryByText('Edited')).not.toBeInTheDocument();
+  });
+
+  it('renders StudentMonthlySummary chronological Overall Progress when project_updates is empty and guards zero/excess total_weeks', async () => {
+    setupDefaultMocks({
+      monthSummaries: {
+        '2026-12': {
+          year_month: '2026-12',
+          label: 'December 2026',
+          total_weeks: 0,
+          submitted_weeks: 2,
+          counts: { on_track: 1, slow: 1, need_pi: 0, missing: 0 },
+          submitted_week_keys: ['2026-W49', '2026-W50'],
+          weeks: [],
+          overall_updates: [
+            {
+              report_id: 'rep-50',
+              week_key: '2026-W50',
+              week_start: '2026-12-07',
+              week_end: '2026-12-13',
+              user_id: '11111111-1111-1111-1111-111111111111',
+              user_name: 'Lin Wei',
+              status: 'SLOW',
+              request_resolved: false,
+              overall_text: 'Recalibrated optode caps after pilot drift.',
+            },
+            {
+              report_id: 'rep-49',
+              week_key: '2026-W49',
+              week_start: '2026-11-30',
+              week_end: '2026-12-06',
+              user_id: '11111111-1111-1111-1111-111111111111',
+              user_name: 'Lin Wei',
+              status: 'ON_TRACK',
+              request_resolved: false,
+              overall_text: 'Finalized consent script and booking calendar.',
+            },
+          ],
+          project_updates: [],
+          feedback: [],
+        },
+      },
+    });
+
+    const { container } = renderApp(['/student/months/2026-12']);
+
+    expect(await screen.findByRole('heading', { name: 'December 2026' })).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/0\/0|0 of 0|NaN/i);
+    expect(screen.getByRole('heading', { name: 'Overall Progress' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Project Updates' })).toBeInTheDocument();
+    expect(screen.getByText('No project updates recorded for this month.')).toBeInTheDocument();
+
+    const firstIdx = container.textContent.indexOf('Finalized consent script and booking calendar.');
+    const secondIdx = container.textContent.indexOf('Recalibrated optode caps after pilot drift.');
+    expect(firstIdx).toBeGreaterThan(-1);
+    expect(secondIdx).toBeGreaterThan(firstIdx);
+  });
+
+  it('shows persistent privacy scope caption, persistent Need PI blocker label, and clears inline field errors on edit', async () => {
+    const user = userEvent.setup();
+    setupDefaultMocks();
+
+    renderApp(['/student/weeks/2026-W52']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
+
+    // Persistent privacy scope caption explains overall, project-tagged, and PI blocker audiences
+    expect(await screen.findByText(/Admins only for this overall update/i)).toBeInTheDocument();
+    expect(screen.getByText(/Project-tagged notes are visible to that project's team/i)).toBeInTheDocument();
+    expect(screen.getByText(/PI blocker notes and feedback stay strictly private/i)).toBeInTheDocument();
+
+    // Select Need PI and verify persistent visible label above 2-row textarea
+    await user.click(screen.getByRole('button', { name: /need pi/i }));
+    const blockerField = screen.getByLabelText(/Decision or help needed from PI \/ lab admins/i);
+    expect(blockerField.tagName).toBe('TEXTAREA');
+    expect(blockerField).toHaveAttribute('rows', '2');
+
+    // Submit empty to trigger inline field errors, then clear each on edit
+    await user.click(screen.getByRole('button', { name: /save w52 update/i }));
+    expect(
+      await screen.findByText('Please enter your overall progress before saving.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Please describe the decision or help you need from the PI / lab admins.'),
+    ).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Overall Progress'), 'Finished preprocessing.');
+    expect(
+      screen.queryByText('Please enter your overall progress before saving.'),
+    ).not.toBeInTheDocument();
+
+    await user.type(blockerField, 'Need approval on channel exclusion rule.');
+    expect(
+      screen.queryByText('Please describe the decision or help you need from the PI / lab admins.'),
+    ).not.toBeInTheDocument();
+
+    // Switching toggle updates scope caption audience
+    await user.click(screen.getByRole('switch', { name: /admins only/i }));
+    expect(screen.getByText(/Lab admins and your project teammates can read this overall update/i)).toBeInTheDocument();
+  });
+
+  it('uses placeholder instead of default initial stage and omits progress_value in NewProjectForm', async () => {
+    const user = userEvent.setup();
+    let createdPayload = null;
+    setupDefaultMocks();
+    const baseFetch = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, options = {}) => {
+      const parsed = new URL(url, 'http://localhost');
+      if (parsed.pathname === '/api/v1/projects' && (options.method || 'GET') === 'POST') {
+        createdPayload = JSON.parse(options.body);
+        return jsonResponse(
+          {
+            ...OWN_PROJECT,
+            id: 'proj-created-1',
+            title: createdPayload.title,
+            progress_value: 0,
+            stages: [
+              {
+                id: 'stage-c1',
+                project_id: 'proj-created-1',
+                position: 0,
+                name: 'Design & Proposal',
+                timeframe_label: '',
+                status: 'ACTIVE',
+              },
+            ],
+          },
+          { status: 201 },
+        );
+      }
+      if (parsed.pathname === '/api/v1/projects/proj-created-1' && (options.method || 'GET') === 'GET') {
+        return jsonResponse({
+          ...OWN_PROJECT,
+          id: 'proj-created-1',
+          title: createdPayload?.title || 'New Study',
+          progress_value: 0,
+        });
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/projects/new']);
+
+    const stageInput = await screen.findByLabelText('Initial Stage');
+    expect(stageInput).toHaveValue('');
+    expect(stageInput).toHaveAttribute('placeholder', 'e.g., Literature Review');
+
+    await user.type(screen.getByLabelText('Project Title'), 'Dyadic Listening Pilot');
+    await user.click(screen.getByRole('button', { name: /create project/i }));
+
+    await waitFor(() => {
+      expect(createdPayload).not.toBeNull();
+    });
+    expect(createdPayload).not.toHaveProperty('progress_value');
+  });
+
+  it('merges duplicate green notices in OpenDirectionDetail and clears notice on edit', async () => {
+    const user = userEvent.setup();
+    setupDefaultMocks({
+      directions: [
+        {
+          ...OPEN_DIRECTION,
+          my_interest: true,
+          my_interest_note: 'Interested in pilot coding.',
+        },
+      ],
+    });
+
+    renderApp(['/student/directions/dir-1']);
+
+    const noteInput = await screen.findByLabelText('Interest note');
+    await screen.findByText('Prof. Wang');
+    await user.clear(noteInput);
+    await user.type(noteInput, 'Available next semester.');
+    await user.click(screen.getByRole('button', { name: /update note/i }));
+
+    expect(
+      await screen.findByText(/interest note updated and shared with Prof\. Wang/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/your interest has been shared/i)).not.toBeInTheDocument();
+
+    await user.type(noteInput, ' Also happy to help with IRB.');
+    expect(
+      screen.queryByText(/interest note updated and shared/i),
+    ).not.toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { meApi } from '../../api/me.js';
 import { UserAvatar } from '../../components/AccountMenu.jsx';
@@ -10,6 +10,7 @@ import {
   weekLongLabel,
   weekShortLabel,
 } from '../../utils/dates.js';
+import { clearDraft, loadDraft, saveDraft } from '../../utils/drafts.js';
 
 const STATUS_OPTIONS = [
   {
@@ -32,8 +33,108 @@ const STATUS_OPTIONS = [
   },
 ];
 
+const AutoGrowTextarea = forwardRef(function AutoGrowTextarea(
+  { value, rows = 2, className = '', ...props },
+  forwardedRef,
+) {
+  const innerRef = useRef(null);
+
+  useEffect(() => {
+    const el = innerRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    if (el.scrollHeight > 0) {
+      el.style.height = `${el.scrollHeight}px`;
+    }
+  }, [value]);
+
+  function setRefs(node) {
+    innerRef.current = node;
+    if (typeof forwardedRef === 'function') {
+      forwardedRef(node);
+    } else if (forwardedRef) {
+      forwardedRef.current = node;
+    }
+  }
+
+  return (
+    <textarea
+      ref={setRefs}
+      rows={rows}
+      value={value}
+      className={`overflow-hidden ${className}`.trim()}
+      {...props}
+    />
+  );
+});
+
+function snapshotFromReport(report) {
+  if (!report) {
+    return {
+      status: 'ON_TRACK',
+      overallText: '',
+      shareWithTeammates: false,
+      nextGoalText: '',
+      blockerText: '',
+      projectBlocks: [],
+    };
+  }
+  return {
+    status: report.status || 'ON_TRACK',
+    overallText: report.overall_text || '',
+    shareWithTeammates: Boolean(report.share_with_teammates),
+    nextGoalText: report.next_goal_text || '',
+    blockerText: report.blocker_text || '',
+    projectBlocks: (report.project_updates || []).map((pu) => ({
+      project_id: pu.project_id,
+      project_title: pu.project_title,
+      stage_id: pu.stage_id || '',
+      stage_label: pu.stage_label || '',
+      body_text: pu.body_text || '',
+      autoDefaultStage: false,
+    })),
+  };
+}
+
+function normalizeDraftBlocks(blocks) {
+  if (!Array.isArray(blocks)) return [];
+  return blocks
+    .filter((b) => b && b.project_id)
+    .map((b) => ({
+      project_id: b.project_id,
+      project_title: b.project_title || 'Project',
+      stage_id: b.stage_id || '',
+      stage_label: b.stage_label || '',
+      body_text: typeof b.body_text === 'string' ? b.body_text : '',
+      autoDefaultStage: Boolean(b.autoDefaultStage),
+    }));
+}
+
+function isFormDirty(form, baseline) {
+  if (!baseline) return false;
+  if (form.status !== baseline.status) return true;
+  if (form.overallText !== baseline.overallText) return true;
+  if (Boolean(form.shareWithTeammates) !== Boolean(baseline.shareWithTeammates)) return true;
+  if (form.nextGoalText !== baseline.nextGoalText) return true;
+  if (form.status === 'NEED_PI' && form.blockerText !== baseline.blockerText) return true;
+  if (form.projectBlocks.length !== baseline.projectBlocks.length) return true;
+  for (let i = 0; i < form.projectBlocks.length; i += 1) {
+    const a = form.projectBlocks[i];
+    const b = baseline.projectBlocks[i];
+    if (
+      a.project_id !== b.project_id ||
+      (a.stage_id || '') !== (b.stage_id || '') ||
+      (a.body_text || '') !== (b.body_text || '')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export default function WeekWorkspace() {
-  const { isAlumni } = useAuth();
+  const { user, isAlumni } = useAuth();
+  const userId = user?.id || null;
   const { weekKey: paramWeekKey } = useParams();
   const navigate = useNavigate();
   const {
@@ -46,12 +147,14 @@ export default function WeekWorkspace() {
     ensureProjectDetail,
     pendingProjectBlock,
     clearPendingProjectBlock,
-    setCurrentWeekProjectIds,
+    setCurrentWeekProjectStates,
   } = useOutletContext();
 
-  const resolvedWeekKey = paramWeekKey || timeline?.current_week_key || null;
+  const defaultWeekKey = timeline?.default_week_key || timeline?.current_week_key || null;
+  const resolvedWeekKey = paramWeekKey || defaultWeekKey;
 
   const [weekDetail, setWeekDetail] = useState(null);
+  const [hydratedWeekKey, setHydratedWeekKey] = useState(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
 
@@ -64,58 +167,108 @@ export default function WeekWorkspace() {
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [savedNotice, setSavedNotice] = useState(false);
+  const [savedAt, setSavedAt] = useState(null);
 
-  // Redirect bare /student/weeks once current_week_key is known
+  const [showProjectPicker, setShowProjectPicker] = useState(false);
+  const [highlightedProjectId, setHighlightedProjectId] = useState(null);
+  const [focusRequest, setFocusRequest] = useState(null);
+
+  const overallRef = useRef(null);
+  const blockerRef = useRef(null);
+  const blockCardRefs = useRef({});
+  const blockTextareaRefs = useRef({});
+  const highlightTimerRef = useRef(null);
+  const focusSeqRef = useRef(0);
+
+  // Redirect bare /student/weeks once default_week_key / current_week_key is known
   useEffect(() => {
-    if (!paramWeekKey && timeline?.current_week_key) {
-      navigate(`/student/weeks/${timeline.current_week_key}`, { replace: true });
+    if (!paramWeekKey && defaultWeekKey) {
+      navigate(`/student/weeks/${defaultWeekKey}`, { replace: true });
     }
-  }, [paramWeekKey, timeline?.current_week_key, navigate]);
+  }, [paramWeekKey, defaultWeekKey, navigate]);
+
+  // Clear highlight timer on unmount
+  useEffect(
+    () => () => {
+      if (highlightTimerRef.current) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    },
+    [],
+  );
 
   const readOnly = Boolean(
     isAlumni || timeline?.is_read_only || (weekDetail && !weekDetail.can_edit),
   );
 
-  // Fetch week detail
+  // Fetch week detail and hydrate account-scoped draft if present
   useEffect(() => {
     if (!resolvedWeekKey) return undefined;
     let active = true;
     setLoading(true);
     setLoadError('');
     setSaveError('');
+    setFieldErrors({});
     setSavedNotice(false);
+    setShowProjectPicker(false);
+    setHydratedWeekKey(null);
 
     meApi
       .getReport(resolvedWeekKey)
       .then((detail) => {
         if (!active) return;
         setWeekDetail(detail);
-        const rep = detail?.report;
-        if (rep) {
-          setStatus(rep.status || 'ON_TRACK');
-          setOverallText(rep.overall_text || '');
-          setShareWithTeammates(Boolean(rep.share_with_teammates));
-          setNextGoalText(rep.next_goal_text || '');
-          setBlockerText(rep.blocker_text || '');
-          const blocks = (rep.project_updates || []).map((pu) => ({
-            project_id: pu.project_id,
-            project_title: pu.project_title,
-            stage_id: pu.stage_id || '',
-            stage_label: pu.stage_label || '',
-            body_text: pu.body_text || '',
-            autoDefaultStage: false,
-          }));
-          setProjectBlocks(blocks);
-          blocks.forEach((b) => ensureProjectDetail(b.project_id));
-        } else {
-          setStatus('ON_TRACK');
-          setOverallText('');
-          setShareWithTeammates(false);
-          setNextGoalText('');
-          setBlockerText('');
-          setProjectBlocks([]);
+        const baseline = snapshotFromReport(detail?.report || null);
+        const rep = detail?.report || null;
+        const targetReadOnly = Boolean(
+          isAlumni || timeline?.is_read_only || (detail && !detail.can_edit),
+        );
+
+        let initial = baseline;
+        if (!targetReadOnly && userId) {
+          const stored = loadDraft(userId, resolvedWeekKey);
+          if (stored) {
+            const candidate = {
+              status: stored.status || baseline.status,
+              overallText:
+                typeof stored.overallText === 'string'
+                  ? stored.overallText
+                  : baseline.overallText,
+              shareWithTeammates:
+                typeof stored.shareWithTeammates === 'boolean'
+                  ? stored.shareWithTeammates
+                  : baseline.shareWithTeammates,
+              nextGoalText:
+                typeof stored.nextGoalText === 'string'
+                  ? stored.nextGoalText
+                  : baseline.nextGoalText,
+              blockerText:
+                typeof stored.blockerText === 'string'
+                  ? stored.blockerText
+                  : baseline.blockerText,
+              projectBlocks: Array.isArray(stored.projectBlocks)
+                ? normalizeDraftBlocks(stored.projectBlocks)
+                : baseline.projectBlocks,
+            };
+            if (isFormDirty(candidate, baseline)) {
+              initial = candidate;
+            } else {
+              clearDraft(userId, resolvedWeekKey);
+            }
+          }
         }
+
+        setStatus(initial.status);
+        setOverallText(initial.overallText);
+        setShareWithTeammates(Boolean(initial.shareWithTeammates));
+        setNextGoalText(initial.nextGoalText);
+        setBlockerText(initial.blockerText);
+        setProjectBlocks(initial.projectBlocks);
+        setSavedAt(rep?.updated_at || rep?.submitted_at || null);
+        initial.projectBlocks.forEach((b) => ensureProjectDetail(b.project_id));
+        setHydratedWeekKey(resolvedWeekKey);
       })
       .catch((err) => {
         if (!active) return;
@@ -128,37 +281,91 @@ export default function WeekWorkspace() {
     return () => {
       active = false;
     };
-  }, [resolvedWeekKey, ensureProjectDetail]);
+  }, [resolvedWeekKey, userId, isAlumni, timeline?.is_read_only, ensureProjectDetail]);
 
-  // Sync current week's project IDs to StudentRightRail
+  const baselineSnapshot = useMemo(
+    () => (hydratedWeekKey === resolvedWeekKey ? snapshotFromReport(weekDetail?.report || null) : null),
+    [hydratedWeekKey, resolvedWeekKey, weekDetail?.report],
+  );
+
+  const currentForm = useMemo(
+    () => ({
+      status,
+      overallText,
+      shareWithTeammates,
+      nextGoalText,
+      blockerText,
+      projectBlocks,
+    }),
+    [status, overallText, shareWithTeammates, nextGoalText, blockerText, projectBlocks],
+  );
+
+  const isDirty = useMemo(
+    () => Boolean(!readOnly && baselineSnapshot && isFormDirty(currentForm, baselineSnapshot)),
+    [readOnly, baselineSnapshot, currentForm],
+  );
+
+  // Persist or clear account-scoped draft when form state changes after hydration
   useEffect(() => {
-    setCurrentWeekProjectIds(new Set(projectBlocks.map((b) => b.project_id)));
-  }, [projectBlocks, setCurrentWeekProjectIds]);
-
-  useEffect(() => () => setCurrentWeekProjectIds(new Set()), [setCurrentWeekProjectIds]);
-
-  // Mount project update block requested from StudentRightRail "+ Log in Wxx"
-  useEffect(() => {
-    if (
-      !pendingProjectBlock ||
-      !resolvedWeekKey ||
-      loading ||
-      !weekDetail ||
-      weekDetail.week_key !== resolvedWeekKey
-    ) {
+    if (hydratedWeekKey !== resolvedWeekKey || !resolvedWeekKey || !userId || readOnly) {
       return;
     }
-    if (pendingProjectBlock.weekKey !== resolvedWeekKey) return;
+    if (isDirty) {
+      saveDraft(userId, resolvedWeekKey, {
+        ...currentForm,
+        updatedAt: new Date().toISOString(),
+      });
+    } else {
+      clearDraft(userId, resolvedWeekKey);
+    }
+  }, [hydratedWeekKey, resolvedWeekKey, userId, readOnly, isDirty, currentForm]);
 
-    const targetReadOnly = Boolean(
-      isAlumni || timeline?.is_read_only || !weekDetail.can_edit,
+  // Warn before closing tab/reloading while dirty
+  useEffect(() => {
+    if (!isDirty || readOnly) return undefined;
+    function handleBeforeUnload(event) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty, readOnly]);
+
+  // Sync truthful draft vs saved project states to StudentRightRail
+  useEffect(() => {
+    const persistedMap = new Map(
+      (weekDetail?.report?.project_updates || []).map((pu) => [pu.project_id, pu]),
     );
-    if (targetReadOnly) {
-      clearPendingProjectBlock();
-      return;
-    }
+    const draftIds = new Set();
+    const savedIds = new Set();
 
-    const { projectId } = pendingProjectBlock;
+    projectBlocks.forEach((blk) => {
+      const persisted = persistedMap.get(blk.project_id);
+      if (
+        persisted &&
+        (persisted.stage_id || '') === (blk.stage_id || '') &&
+        (persisted.body_text || '') === (blk.body_text || '')
+      ) {
+        savedIds.add(blk.project_id);
+      } else {
+        draftIds.add(blk.project_id);
+      }
+    });
+
+    setCurrentWeekProjectStates({ draftIds, savedIds });
+  }, [projectBlocks, weekDetail?.report?.project_updates, setCurrentWeekProjectStates]);
+
+  useEffect(
+    () => () => setCurrentWeekProjectStates({ draftIds: new Set(), savedIds: new Set() }),
+    [setCurrentWeekProjectStates],
+  );
+
+  function requestFocusProjectBlock(projectId) {
+    focusSeqRef.current += 1;
+    setFocusRequest({ projectId, seq: focusSeqRef.current });
+  }
+
+  function addOrFocusProjectBlock(projectId) {
     const summary = myProjects.find((p) => p.id === projectId);
     const cached = projectDetailsCache[projectId];
     const defaultStage =
@@ -179,20 +386,69 @@ export default function WeekWorkspace() {
       ];
     });
     setSavedNotice(false);
+    setShowProjectPicker(false);
     ensureProjectDetail(projectId);
+    requestFocusProjectBlock(projectId);
+  }
+
+  // Mount or focus project update block requested from StudentRightRail
+  useEffect(() => {
+    if (
+      !pendingProjectBlock ||
+      !resolvedWeekKey ||
+      loading ||
+      hydratedWeekKey !== resolvedWeekKey ||
+      !weekDetail ||
+      weekDetail.week_key !== resolvedWeekKey
+    ) {
+      return;
+    }
+    if (pendingProjectBlock.weekKey !== resolvedWeekKey) return;
+
+    const targetReadOnly = Boolean(
+      isAlumni || timeline?.is_read_only || !weekDetail.can_edit,
+    );
+    if (targetReadOnly) {
+      clearPendingProjectBlock();
+      return;
+    }
+
+    addOrFocusProjectBlock(pendingProjectBlock.projectId);
     clearPendingProjectBlock();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     pendingProjectBlock,
     resolvedWeekKey,
     loading,
+    hydratedWeekKey,
     weekDetail,
     isAlumni,
     timeline?.is_read_only,
-    myProjects,
-    projectDetailsCache,
-    ensureProjectDetail,
     clearPendingProjectBlock,
   ]);
+
+  // Execute scroll, .row-highlight flash, and focus once target block is rendered
+  useEffect(() => {
+    if (!focusRequest) return;
+    const { projectId } = focusRequest;
+    const cardEl = blockCardRefs.current[projectId];
+    if (!cardEl) return;
+
+    cardEl.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    const textareaEl = blockTextareaRefs.current[projectId];
+    if (textareaEl && typeof textareaEl.focus === 'function') {
+      textareaEl.focus({ preventScroll: true });
+    }
+
+    if (highlightTimerRef.current) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    setHighlightedProjectId(projectId);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedProjectId((prev) => (prev === projectId ? null : prev));
+    }, 1400);
+    setFocusRequest(null);
+  }, [focusRequest, projectBlocks]);
 
   // Once a newly added block's project detail finishes loading, default stage_id if eligible
   useEffect(() => {
@@ -226,8 +482,37 @@ export default function WeekWorkspace() {
     });
   }, [projectDetailsCache, readOnly]);
 
+  function clearFieldError(key) {
+    setSaveError('');
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function clearProjectFieldError(projectId) {
+    setSaveError('');
+    setFieldErrors((prev) => {
+      if (!prev.projects?.[projectId]) return prev;
+      const nextProjects = { ...prev.projects };
+      delete nextProjects[projectId];
+      const next = { ...prev };
+      if (Object.keys(nextProjects).length === 0) {
+        delete next.projects;
+      } else {
+        next.projects = nextProjects;
+      }
+      return next;
+    });
+  }
+
   function updateProjectBlock(projectId, patch) {
     setSavedNotice(false);
+    if ('body_text' in patch) {
+      clearProjectFieldError(projectId);
+    }
     setProjectBlocks((prev) =>
       prev.map((blk) => (blk.project_id === projectId ? { ...blk, ...patch } : blk)),
     );
@@ -235,7 +520,20 @@ export default function WeekWorkspace() {
 
   function removeProjectBlock(projectId) {
     setSavedNotice(false);
+    clearProjectFieldError(projectId);
     setProjectBlocks((prev) => prev.filter((blk) => blk.project_id !== projectId));
+  }
+
+  function handleAddProjectUpdateClick() {
+    const attached = new Set(projectBlocks.map((b) => b.project_id));
+    const available = myProjects.filter((p) => p.status === 'ACTIVE' && !attached.has(p.id));
+    if (available.length === 1) {
+      addOrFocusProjectBlock(available[0].id);
+      return;
+    }
+    if (available.length > 1) {
+      setShowProjectPicker((prev) => !prev);
+    }
   }
 
   async function handleSave() {
@@ -243,25 +541,43 @@ export default function WeekWorkspace() {
     setSaveError('');
     setSavedNotice(false);
 
+    const nextFieldErrors = {};
     const trimmedOverall = overallText.trim();
     if (!trimmedOverall) {
-      setSaveError('Please enter your overall progress before saving.');
-      return;
+      nextFieldErrors.overall = 'Please enter your overall progress before saving.';
     }
 
     const trimmedBlocker = blockerText.trim();
     if (status === 'NEED_PI' && !trimmedBlocker) {
-      setSaveError('Please describe the decision or help you need from the PI / lab admins.');
+      nextFieldErrors.blocker =
+        'Please describe the decision or help you need from the PI / lab admins.';
+    }
+
+    const projectErrors = {};
+    let firstInvalidProjectId = null;
+    for (const blk of projectBlocks) {
+      if (!blk.body_text.trim()) {
+        projectErrors[blk.project_id] = `Please add notes for ${blk.project_title} or remove its card.`;
+        if (!firstInvalidProjectId) firstInvalidProjectId = blk.project_id;
+      }
+    }
+    if (Object.keys(projectErrors).length > 0) {
+      nextFieldErrors.projects = projectErrors;
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      if (nextFieldErrors.overall) {
+        overallRef.current?.focus();
+      } else if (nextFieldErrors.blocker) {
+        blockerRef.current?.focus();
+      } else if (firstInvalidProjectId) {
+        requestFocusProjectBlock(firstInvalidProjectId);
+      }
       return;
     }
 
-    for (const blk of projectBlocks) {
-      if (!blk.body_text.trim()) {
-        setSaveError(`Please add notes for ${blk.project_title} or remove its card.`);
-        return;
-      }
-    }
-
+    setFieldErrors({});
     const payload = {
       overall_text: trimmedOverall,
       share_with_teammates: Boolean(shareWithTeammates),
@@ -278,6 +594,7 @@ export default function WeekWorkspace() {
     setSaving(true);
     try {
       const savedReport = await meApi.saveReport(resolvedWeekKey, payload);
+      const savedSnap = snapshotFromReport(savedReport);
       setWeekDetail((prev) =>
         prev
           ? {
@@ -287,12 +604,19 @@ export default function WeekWorkspace() {
             }
           : prev,
       );
-      setShareWithTeammates(Boolean(savedReport.share_with_teammates));
-      setNextGoalText(savedReport.next_goal_text || '');
-      setBlockerText(savedReport.blocker_text || '');
+      setStatus(savedSnap.status);
+      setOverallText(savedSnap.overallText);
+      setShareWithTeammates(savedSnap.shareWithTeammates);
+      setNextGoalText(savedSnap.nextGoalText);
+      setBlockerText(savedSnap.blockerText);
+      setProjectBlocks(savedSnap.projectBlocks);
+      setSavedAt(savedReport.updated_at || new Date().toISOString());
       setSavedNotice(true);
+      clearDraft(userId, resolvedWeekKey);
       refreshTimeline();
-      projectBlocks.forEach((blk) => ensureProjectDetail(blk.project_id, { force: true }));
+      savedSnap.projectBlocks.forEach((blk) =>
+        ensureProjectDetail(blk.project_id, { force: true }),
+      );
     } catch (err) {
       setSaveError(err?.message || 'Unable to save weekly report.');
     } finally {
@@ -333,108 +657,123 @@ export default function WeekWorkspace() {
   const report = weekDetail?.report || null;
   const feedbackList = report?.feedback || [];
   const showReminderBanner = Boolean(weekDetail?.has_reminder && !report && !isAlumni);
+  const attachedIds = new Set(projectBlocks.map((b) => b.project_id));
+  const availableActiveProjects = myProjects.filter(
+    (p) => p.status === 'ACTIVE' && !attachedIds.has(p.id),
+  );
+  const isHydrating = Boolean(resolvedWeekKey && !loadError && (loading || hydratedWeekKey !== resolvedWeekKey));
+  const blockerId = `blocker-${resolvedWeekKey}`;
 
   return (
-    <>
-      <div className="space-y-5">
-        {/* Week Header + Status Pills */}
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
-                {longLabel}
-              </h2>
-              {report?.seen_by_admin && (
-                <StatusPill
-                  status={report.edited_after_seen ? 'EDITED' : 'SEEN'}
-                  label={report.edited_after_seen ? 'Edited after seen' : 'Seen'}
-                  variant="badge"
-                />
-              )}
-              {report?.status === 'NEED_PI' && report?.request_resolved && (
-                <StatusPill status="NEED_PI" resolved variant="badge" />
-              )}
-            </div>
-            {dateRange && <p className="text-xs text-[#515f74] mt-1">{dateRange}</p>}
-          </div>
-
-          {readOnly ? (
-            report?.status ? (
-              <StatusPill status={report.status} resolved={report.request_resolved} variant="badge" />
-            ) : null
-          ) : (
-            <div
-              className="flex flex-wrap items-center gap-1.5 text-xs"
-              role="group"
-              aria-label="Weekly report status"
-            >
-              {STATUS_OPTIONS.map((opt) => {
-                const isSelected = status === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => {
-                      setStatus(opt.value);
-                      setSavedNotice(false);
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition cursor-pointer ${
-                      isSelected
-                        ? opt.activeClass
-                        : 'bg-white text-[#515f74] border-[#e2e6ee] hover:border-[#b5c2d4]'
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${isSelected ? opt.dotClass : 'bg-[#aeb7c4]'}`}
-                      aria-hidden="true"
-                    />
-                    <span>{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Quiet Amber Reminder Notice Banner */}
-        {showReminderBanner && (
-          <div
-            role="status"
-            className="rounded-xl border border-[#f5d7a3] bg-[#fef6e7] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9a5b08]"
-          >
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-full bg-white border border-[#f5d7a3] font-semibold">
-                Reminder
-              </span>
-              <span>
-                Lab admins sent a reminder for {longLabel}. Please submit your update when ready.
-              </span>
-            </div>
-            {weekDetail?.reminded_at && (
-              <span className="text-[#9a5b08]/80 whitespace-nowrap">
-                {formatTimestamp(weekDetail.reminded_at)}
-              </span>
+    <div className="space-y-5 max-w-3xl w-full">
+      {/* Week Header + Status Pills */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
+              {longLabel}
+            </h2>
+            {report?.seen_by_admin && (
+              <StatusPill
+                status={report.edited_after_seen ? 'EDITED' : 'SEEN'}
+                label={report.edited_after_seen ? 'Edited after seen' : 'Seen'}
+                variant="badge"
+              />
+            )}
+            {!readOnly && report?.status === 'NEED_PI' && report?.request_resolved && (
+              <StatusPill status="NEED_PI" resolved variant="badge" />
             )}
           </div>
-        )}
+          {dateRange && <p className="text-xs text-[#515f74] mt-1">{dateRange}</p>}
+        </div>
 
-        {loading ? (
-          <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
-            Loading {longLabel}...
-          </section>
-        ) : loadError ? (
-          <section className="bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318]">
-            {loadError}
-          </section>
-        ) : readOnly && !report ? (
-          <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
-            No report was submitted for {longLabel}.
-          </section>
+        {readOnly ? (
+          report?.status ? (
+            <StatusPill status={report.status} resolved={report.request_resolved} variant="badge" />
+          ) : null
         ) : (
-          <div className="space-y-4">
-            {/* Overall Progress Card */}
-            <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
+          <div
+            className="flex flex-wrap items-center gap-1.5 text-xs"
+            role="group"
+            aria-label="Weekly report status"
+          >
+            {STATUS_OPTIONS.map((opt) => {
+              const isSelected = status === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setStatus(opt.value);
+                    setSavedNotice(false);
+                    if (opt.value !== 'NEED_PI') {
+                      clearFieldError('blocker');
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition cursor-pointer ${
+                    isSelected
+                      ? opt.activeClass
+                      : 'bg-white text-[#515f74] border-[#e2e6ee] hover:border-[#b5c2d4]'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${isSelected ? opt.dotClass : 'bg-[#aeb7c4]'}`}
+                    aria-hidden="true"
+                  />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Quiet Amber Reminder Notice Banner */}
+      {showReminderBanner && (
+        <div
+          role="status"
+          className="rounded-xl border border-[#f5d7a3] bg-[#fef6e7] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9a5b08]"
+        >
+          <div className="flex items-center gap-2">
+            <span className="px-2 py-0.5 rounded-full bg-white border border-[#f5d7a3] font-semibold">
+              Reminder
+            </span>
+            <span>
+              Lab admins sent a reminder for {longLabel}. Please submit your update when ready.
+            </span>
+          </div>
+          {weekDetail?.reminded_at && (
+            <span className="text-[#9a5b08]/80 whitespace-nowrap">
+              {formatTimestamp(weekDetail.reminded_at)}
+            </span>
+          )}
+        </div>
+      )}
+
+      {isHydrating ? (
+        <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
+          Loading {longLabel}...
+        </section>
+      ) : loadError ? (
+        <section className="bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318]">
+          {loadError}
+        </section>
+      ) : readOnly && !report ? (
+        <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
+          No report was submitted for {longLabel}.
+        </section>
+      ) : (
+        <div className="space-y-4">
+          {/* Overall Progress Card */}
+          <section
+            className={`bg-white rounded-xl border p-5 sm:p-6 space-y-3 transition-colors ${
+              fieldErrors.overall
+                ? 'border-[#e7a9a2]'
+                : 'border-[#e2e6ee] focus-within:border-[#9fb0c7]'
+            }`}
+          >
+            <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
                   Overall Progress
@@ -453,227 +792,354 @@ export default function WeekWorkspace() {
                       setShareWithTeammates((prev) => !prev);
                       setSavedNotice(false);
                     }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs transition cursor-pointer ${
-                      shareWithTeammates
-                        ? 'bg-[#eef4f9] text-[#194d79] border-[#c7d9ea] font-medium'
-                        : 'bg-[#f9f9fd] text-[#515f74] border-[#e2e6ee] hover:border-[#b5c2d4]'
-                    }`}
+                    className="inline-flex items-center gap-2 text-xs text-[#1c2430] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79] focus-visible:ring-offset-2 rounded-full"
                   >
-                    <span>
+                    <span
+                      className={`relative inline-flex h-4.5 w-8 shrink-0 items-center rounded-full border transition-colors ${
+                        shareWithTeammates
+                          ? 'bg-[#194d79] border-[#194d79]'
+                          : 'bg-[#d6dce6] border-[#c2c9d4]'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                          shareWithTeammates ? 'translate-x-3.5' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </span>
+                    <span
+                      className={
+                        shareWithTeammates ? 'font-medium text-[#194d79]' : 'text-[#515f74]'
+                      }
+                    >
                       {shareWithTeammates ? 'Share with project teammates' : 'Admins only'}
                     </span>
                   </button>
                 )}
               </div>
 
-              {readOnly ? (
-                <p className="text-sm leading-relaxed text-[#1c2430] whitespace-pre-wrap">
-                  {overallText}
-                </p>
-              ) : (
-                <textarea
-                  rows={3}
-                  value={overallText}
-                  onChange={(e) => {
-                    setOverallText(e.target.value);
-                    setSavedNotice(false);
-                  }}
-                  aria-label="Overall Progress"
-                  className="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none placeholder:text-[#8a96a8]"
-                  placeholder={`What did you work on during ${shortLabel}? (1–2 sentences)`}
-                />
-              )}
+              <p className="text-xs text-[#515f74] leading-relaxed">
+                {shareWithTeammates
+                  ? 'Audience: Lab admins and your project teammates can read this overall update. '
+                  : 'Audience: Admins only for this overall update. '}
+                Project-tagged notes are visible to that project&apos;s team. PI blocker notes and feedback stay strictly private.
+              </p>
+            </div>
 
-              {status === 'NEED_PI' &&
-                (readOnly ? (
-                  blockerText ? (
-                    <div className="rounded-lg border border-[#f5c2bc] bg-[#fffaf8] px-3 py-2 text-xs text-[#b42318]">
-                      <span className="font-semibold">Needed from PI / lab admins:</span>{' '}
-                      {blockerText}
-                    </div>
-                  ) : null
-                ) : (
-                  <input
-                    type="text"
+            {readOnly ? (
+              <p className="text-sm leading-relaxed text-[#1c2430] whitespace-pre-wrap">
+                {overallText}
+              </p>
+            ) : (
+              <AutoGrowTextarea
+                ref={overallRef}
+                rows={3}
+                value={overallText}
+                onChange={(e) => {
+                  setOverallText(e.target.value);
+                  setSavedNotice(false);
+                  clearFieldError('overall');
+                }}
+                aria-label="Overall Progress"
+                aria-invalid={Boolean(fieldErrors.overall)}
+                className="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none placeholder:text-[#8a96a8]"
+                placeholder={`What did you work on during ${shortLabel}? (1–2 sentences)`}
+              />
+            )}
+
+            {fieldErrors.overall && (
+              <p role="alert" className="text-xs text-[#b42318]">
+                {fieldErrors.overall}
+              </p>
+            )}
+
+            {status === 'NEED_PI' &&
+              (readOnly ? (
+                blockerText ? (
+                  <div className="rounded-lg border border-[#f5c2bc] bg-[#fffaf8] px-3 py-2 text-xs text-[#b42318]">
+                    <span className="font-semibold">Needed from PI / lab admins:</span>{' '}
+                    {blockerText}
+                  </div>
+                ) : null
+              ) : (
+                <div className="space-y-1.5 pt-1">
+                  <label
+                    htmlFor={blockerId}
+                    className="block text-xs font-medium text-[#b42318]"
+                  >
+                    Decision or help needed from PI / lab admins
+                  </label>
+                  <AutoGrowTextarea
+                    ref={blockerRef}
+                    id={blockerId}
+                    rows={2}
                     value={blockerText}
                     onChange={(e) => {
                       setBlockerText(e.target.value);
                       setSavedNotice(false);
+                      clearFieldError('blocker');
                     }}
-                    aria-label="Blocker or decision needed"
-                    placeholder="What decision or help do you need from the PI / lab admins?"
-                    className="w-full rounded-lg border border-[#e7a9a2] bg-[#fffaf8] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#b42318]"
+                    aria-invalid={Boolean(fieldErrors.blocker)}
+                    placeholder="Describe the decision or help you need from the PI / lab admins..."
+                    className="w-full rounded-lg border border-[#e7a9a2] bg-[#fffaf8] px-3 py-2 text-xs leading-relaxed text-[#1c2430] focus:outline-none focus:border-[#b42318] resize-none placeholder:text-[#a87c78]"
                   />
-                ))}
-            </section>
+                  {fieldErrors.blocker && (
+                    <p role="alert" className="text-xs text-[#b42318]">
+                      {fieldErrors.blocker}
+                    </p>
+                  )}
+                </div>
+              ))}
+          </section>
 
-            {/* Adaptive Project Update Blocks */}
-            {projectBlocks.map((blk) => {
-              const detail = projectDetailsCache[blk.project_id];
-              const stageOptions = detail?.stages || [];
-              return (
-                <section
-                  key={blk.project_id}
-                  className="bg-white rounded-xl border border-[#c7d9ea] p-6 space-y-2.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <h3 className="text-[15px] font-semibold text-[#194d79] tracking-tight">
-                        {blk.project_title}
-                      </h3>
-                      {readOnly ? (
-                        blk.stage_label ? (
-                          <span className="px-2 py-0.5 rounded bg-[#eef4f9] text-[#376593] border border-[#dce6f2] text-xs">
-                            {blk.stage_label}
-                          </span>
-                        ) : null
-                      ) : (
-                        <select
-                          aria-label={`Stage for ${blk.project_title}`}
-                          value={blk.stage_id || ''}
-                          onChange={(e) => {
-                            const nextId = e.target.value;
-                            const chosen = stageOptions.find((s) => s.id === nextId);
-                            updateProjectBlock(blk.project_id, {
-                              stage_id: nextId,
-                              stage_label: chosen ? chosen.name : blk.stage_label,
-                              autoDefaultStage: false,
-                            });
-                          }}
-                          className="px-2 py-0.5 rounded bg-[#eef4f9] text-[#376593] border border-[#dce6f2] text-xs focus:outline-none focus:border-[#194d79]"
-                        >
-                          {(!blk.stage_id ||
-                            !stageOptions.some((s) => s.id === blk.stage_id)) && (
-                            <option value={blk.stage_id || ''}>
-                              {blk.stage_label || 'No stage'}
-                            </option>
-                          )}
-                          {stageOptions.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                    {!readOnly && (
-                      <button
-                        type="button"
-                        onClick={() => removeProjectBlock(blk.project_id)}
-                        className="text-xs text-[#8a96a8] hover:text-[#1c2430] cursor-pointer"
+          {/* Adaptive Project Update Blocks */}
+          {projectBlocks.map((blk) => {
+            const detail = projectDetailsCache[blk.project_id];
+            const stageOptions = detail?.stages || [];
+            const blockError = fieldErrors.projects?.[blk.project_id] || '';
+            const isHighlighted = highlightedProjectId === blk.project_id;
+            return (
+              <section
+                key={blk.project_id}
+                ref={(node) => {
+                  if (node) blockCardRefs.current[blk.project_id] = node;
+                  else delete blockCardRefs.current[blk.project_id];
+                }}
+                className={`bg-white rounded-xl border p-5 sm:p-6 space-y-2.5 transition-colors ${
+                  blockError
+                    ? 'border-[#e7a9a2]'
+                    : 'border-[#c7d9ea] focus-within:border-[#9fb0c7]'
+                } ${isHighlighted ? 'row-highlight' : ''}`.trim()}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h3 className="text-[15px] font-semibold text-[#194d79] tracking-tight">
+                      {blk.project_title}
+                    </h3>
+                    {readOnly ? (
+                      blk.stage_label ? (
+                        <span className="px-2 py-0.5 rounded bg-[#eef4f9] text-[#376593] border border-[#dce6f2] text-xs">
+                          {blk.stage_label}
+                        </span>
+                      ) : null
+                    ) : (
+                      <select
+                        aria-label={`Stage for ${blk.project_title}`}
+                        value={blk.stage_id || ''}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          const chosen = stageOptions.find((s) => s.id === nextId);
+                          updateProjectBlock(blk.project_id, {
+                            stage_id: nextId,
+                            stage_label: chosen ? chosen.name : blk.stage_label,
+                            autoDefaultStage: false,
+                          });
+                        }}
+                        className="px-2 py-0.5 rounded bg-[#eef4f9] text-[#376593] border border-[#dce6f2] text-xs focus:outline-none focus:border-[#194d79]"
                       >
-                        Remove
-                      </button>
+                        {(!blk.stage_id ||
+                          !stageOptions.some((s) => s.id === blk.stage_id)) && (
+                          <option value={blk.stage_id || ''}>
+                            {blk.stage_label || 'No stage'}
+                          </option>
+                        )}
+                        {stageOptions.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
                     )}
                   </div>
-
-                  {readOnly ? (
-                    <p className="text-sm leading-relaxed text-[#1c2430] whitespace-pre-wrap">
-                      {blk.body_text}
-                    </p>
-                  ) : (
-                    <textarea
-                      rows={2}
-                      value={blk.body_text}
-                      onChange={(e) =>
-                        updateProjectBlock(blk.project_id, { body_text: e.target.value })
-                      }
-                      aria-label={`Notes for ${blk.project_title}`}
-                      className="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none placeholder:text-[#8a96a8]"
-                      placeholder={`1–2 sentences on ${blk.project_title}...`}
-                    />
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => removeProjectBlock(blk.project_id)}
+                      className="text-xs text-[#8a96a8] hover:text-[#1c2430] cursor-pointer"
+                    >
+                      Remove
+                    </button>
                   )}
-                </section>
-              );
-            })}
-
-            {projectBlocks.length === 0 && !readOnly && (
-              <p className="text-xs text-[#8a96a8] px-1">
-                Optional: click <strong>+ Log in {shortLabel}</strong> on any project card on the
-                right to attach project-specific notes.
-              </p>
-            )}
-
-            {/* Next Week's Goal (Visually Matched to Overall Progress) */}
-            {(!readOnly || nextGoalText) && (
-              <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-2.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                    Next Week&apos;s Goal
-                  </h3>
-                  {!readOnly && <span className="text-xs text-[#8a96a8]">Optional</span>}
                 </div>
+
                 {readOnly ? (
                   <p className="text-sm leading-relaxed text-[#1c2430] whitespace-pre-wrap">
-                    {nextGoalText}
+                    {blk.body_text}
                   </p>
                 ) : (
-                  <textarea
-                    rows={3}
-                    value={nextGoalText}
-                    onChange={(e) => {
-                      setNextGoalText(e.target.value);
-                      setSavedNotice(false);
+                  <AutoGrowTextarea
+                    ref={(node) => {
+                      if (node) blockTextareaRefs.current[blk.project_id] = node;
+                      else delete blockTextareaRefs.current[blk.project_id];
                     }}
-                    aria-label="Next Week's Goal"
+                    rows={2}
+                    value={blk.body_text}
+                    onChange={(e) =>
+                      updateProjectBlock(blk.project_id, { body_text: e.target.value })
+                    }
+                    aria-label={`Notes for ${blk.project_title}`}
+                    aria-invalid={Boolean(blockError)}
                     className="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none placeholder:text-[#8a96a8]"
-                    placeholder="What do you plan to focus on next week? (1–2 sentences)"
+                    placeholder={`1–2 sentences on ${blk.project_title}...`}
                   />
                 )}
-              </section>
-            )}
 
-            {/* Append-only PI Feedback */}
-            {feedbackList.length > 0 && (
-              <section className="bg-white rounded-xl border border-[#e2e6ee] overflow-hidden">
-                <div className="px-6 py-3.5 border-b border-[#eef0f5] bg-[#fcfcfd]">
-                  <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                    PI Feedback
-                  </h3>
+                {blockError && (
+                  <p role="alert" className="text-xs text-[#b42318]">
+                    {blockError}
+                  </p>
+                )}
+              </section>
+            );
+          })}
+
+          {/* In-form + Add project update control (works on mobile & desktop) */}
+          {!readOnly && availableActiveProjects.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleAddProjectUpdateClick}
+                  aria-expanded={availableActiveProjects.length > 1 ? showProjectPicker : undefined}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-[#c7d9ea] bg-white text-xs font-medium text-[#194d79] hover:border-[#194d79] hover:bg-[#eef4f9]/60 transition cursor-pointer"
+                >
+                  + Add project update
+                </button>
+                {projectBlocks.length === 0 && (
+                  <span className="text-xs text-[#8a96a8]">
+                    Optional: attach notes tied to a specific project.
+                  </span>
+                )}
+              </div>
+
+              {showProjectPicker && availableActiveProjects.length > 1 && (
+                <div
+                  className="rounded-xl border border-[#dce2ec] bg-white p-3 space-y-2"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setShowProjectPicker(false);
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-[#515f74]">Choose a project</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowProjectPicker(false)}
+                      className="text-[#8a96a8] hover:text-[#1c2430] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {availableActiveProjects.map((proj) => (
+                      <button
+                        key={proj.id}
+                        type="button"
+                        onClick={() => addOrFocusProjectBlock(proj.id)}
+                        className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-[#fcfcfd] text-xs font-medium text-[#194d79] hover:border-[#194d79] hover:bg-[#eef4f9] transition cursor-pointer"
+                      >
+                        {proj.title}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="divide-y divide-[#eef0f5]">
-                  {feedbackList.map((fb) => (
-                    <div key={fb.id} className="px-6 py-4 flex items-start gap-3">
-                      <UserAvatar
-                        user={{ name: fb.author_name, avatar_url: fb.author_avatar_url }}
-                        size="sm"
-                      />
-                      <div className="flex-1 min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-[#1c2430]">{fb.author_name}</span>
-                          <span className="text-[#8a96a8]">{formatTimestamp(fb.created_at)}</span>
-                        </div>
-                        <p className="text-sm text-[#1c2430] leading-relaxed whitespace-pre-wrap">
-                          {fb.body_text}
-                        </p>
+              )}
+            </div>
+          )}
+
+          {/* Next Week's Goal (Visually Matched to Overall Progress) */}
+          {(!readOnly || nextGoalText) && (
+            <section className="bg-white rounded-xl border border-[#e2e6ee] focus-within:border-[#9fb0c7] transition-colors p-5 sm:p-6 space-y-2.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+                  Next Week&apos;s Goal
+                </h3>
+                {!readOnly && <span className="text-xs text-[#8a96a8]">Optional</span>}
+              </div>
+              {readOnly ? (
+                <p className="text-sm leading-relaxed text-[#1c2430] whitespace-pre-wrap">
+                  {nextGoalText}
+                </p>
+              ) : (
+                <AutoGrowTextarea
+                  rows={3}
+                  value={nextGoalText}
+                  onChange={(e) => {
+                    setNextGoalText(e.target.value);
+                    setSavedNotice(false);
+                  }}
+                  aria-label="Next Week's Goal"
+                  className="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none placeholder:text-[#8a96a8]"
+                  placeholder="What do you plan to focus on next week? (1–2 sentences)"
+                />
+              )}
+            </section>
+          )}
+
+          {/* Anchored Save Bar directly below the form */}
+          {!readOnly && (
+            <div className="pt-3 border-t border-[#e2e6ee] flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="min-w-0 flex flex-wrap items-center gap-2">
+                {saveError ? (
+                  <span role="alert" className="text-[#b42318]">
+                    {saveError}
+                  </span>
+                ) : isDirty ? (
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[#9a5b08]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#d97706]" aria-hidden="true" />
+                    <span>Unsaved changes</span>
+                  </span>
+                ) : savedAt ? (
+                  <span className="text-[#515f74]">Saved {formatTimestamp(savedAt)}</span>
+                ) : null}
+              </div>
+
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleSave}
+                className="academic-blue px-4 py-2 rounded-lg font-medium transition cursor-pointer disabled:opacity-60"
+              >
+                {saving
+                  ? 'Saving...'
+                  : savedNotice && !isDirty
+                    ? `✓ ${shortLabel} Saved`
+                    : `Save ${shortLabel} Update`}
+              </button>
+            </div>
+          )}
+
+          {/* Append-only PI Feedback */}
+          {feedbackList.length > 0 && (
+            <section className="bg-white rounded-xl border border-[#e2e6ee] overflow-hidden">
+              <div className="px-6 py-3.5 border-b border-[#eef0f5] bg-[#fcfcfd]">
+                <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+                  PI Feedback
+                </h3>
+              </div>
+              <div className="divide-y divide-[#eef0f5]">
+                {feedbackList.map((fb) => (
+                  <div key={fb.id} className="px-6 py-4 flex items-start gap-3">
+                    <UserAvatar
+                      user={{ name: fb.author_name, avatar_url: fb.author_avatar_url }}
+                      size="sm"
+                    />
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-[#1c2430]">{fb.author_name}</span>
+                        <span className="text-[#8a96a8]">{formatTimestamp(fb.created_at)}</span>
                       </div>
+                      <p className="text-sm text-[#1c2430] leading-relaxed whitespace-pre-wrap">
+                        {fb.body_text}
+                      </p>
                     </div>
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Save Footer (always visible for active users, hidden for read-only / Alumni) */}
-      {!readOnly && !loading && !loadError && (
-        <div className="pt-6 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="text-[#b42318]">{saveError}</div>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSave}
-            className="academic-blue px-4 py-2 rounded-lg font-medium transition cursor-pointer disabled:opacity-60"
-          >
-            {saving
-              ? 'Saving...'
-              : savedNotice
-                ? `✓ ${shortLabel} Saved`
-                : `Save ${shortLabel} Update`}
-          </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       )}
-    </>
+    </div>
   );
 }
