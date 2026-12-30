@@ -4,7 +4,7 @@ import { adminApi } from '../../api/admin.js';
 import { UserAvatar } from '../../components/AccountMenu.jsx';
 import StatusPill, {
   StatusCountsGrid,
-  statusDotClass,
+  StatusMarker,
   statusDotLabel,
 } from '../../components/StatusPill.jsx';
 import Timeline, { ChevronIcon } from '../../components/Timeline.jsx';
@@ -22,6 +22,23 @@ function rowUrgencyRank(row) {
   if (row.report.status === 'SLOW') return 1;
   if (row.report.status === 'NEED_PI' && row.report.request_resolved) return 2;
   return 3;
+}
+
+function stripLeadingProjectTitle(title, summaryText) {
+  const text = String(summaryText || '').trim();
+  const name = String(title || '').trim();
+  if (!text || !name) return text;
+  if (text.toLowerCase().startsWith(name.toLowerCase())) {
+    return text.slice(name.length).replace(/^[\s:—–-]+/, '').trim();
+  }
+  return text;
+}
+
+function stripLeadingStatusPrefix(summaryText) {
+  return String(summaryText || '')
+    .trim()
+    .replace(/^(need\s*pi|slow|on\s*track)\s*[:—–-]\s*/i, '')
+    .trim();
 }
 
 function renderAdminWeekMeta(week) {
@@ -166,8 +183,18 @@ function MonthlyRollupView({ yearMonth }) {
     );
   }
 
-  const weekKeys = summary.week_keys || [];
   const weeks = summary.weeks || [];
+  const overallUpdates = Array.isArray(summary.overall_updates)
+    ? [...summary.overall_updates].sort((a, b) => {
+        const weekCmp = String(a.week_start || a.week_key).localeCompare(
+          String(b.week_start || b.week_key),
+        );
+        if (weekCmp !== 0) return weekCmp;
+        const nameCmp = String(a.user_name || '').localeCompare(String(b.user_name || ''));
+        if (nameCmp !== 0) return nameCmp;
+        return String(a.report_id || '').localeCompare(String(b.report_id || ''));
+      })
+    : [];
   const updates = summary.project_updates || [];
 
   return (
@@ -183,24 +210,9 @@ function MonthlyRollupView({ yearMonth }) {
       </div>
 
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-            Monthly Summary
-          </h3>
-          {weekKeys.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              {weekKeys.map((wk) => (
-                <Link
-                  key={wk}
-                  to={`/admin/reports/${wk}`}
-                  className="text-[#376593] hover:text-[#194d79] underline decoration-[#c7d9ea] underline-offset-2"
-                >
-                  {weekShortLabel(wk)}
-                </Link>
-              ))}
-            </div>
-          )}
-        </div>
+        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+          Monthly Summary
+        </h3>
         <StatusCountsGrid counts={summary.counts} />
       </section>
 
@@ -257,7 +269,55 @@ function MonthlyRollupView({ yearMonth }) {
 
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
         <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-          Key Milestones &amp; Project Updates
+          Overall Progress
+        </h3>
+        {overallUpdates.length === 0 ? (
+          <p className="text-sm text-[#8a96a8]">
+            No overall progress updates submitted for this month.
+          </p>
+        ) : (
+          <ul className="divide-y divide-[#eef0f5] -my-2">
+            {overallUpdates.map((item) => {
+              const range =
+                item.week_start && item.week_end
+                  ? formatWeekDateRange(item.week_start, item.week_end)
+                  : '';
+              return (
+                <li
+                  key={item.report_id || `${item.week_key}-${item.user_id}`}
+                  className="py-3 flex flex-wrap items-start justify-between gap-3"
+                >
+                  <div className="space-y-1 flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {item.user_name && (
+                        <span className="font-semibold text-[#1c2430]">{item.user_name}</span>
+                      )}
+                      <StatusPill
+                        status={item.status}
+                        resolved={item.request_resolved}
+                      />
+                      {range && <span className="text-[#8a96a8]">{range}</span>}
+                    </div>
+                    <p className="text-sm text-[#1c2430] leading-relaxed whitespace-pre-wrap">
+                      {item.overall_text}
+                    </p>
+                  </div>
+                  <Link
+                    to={`/admin/reports/${item.week_key}`}
+                    className="shrink-0 text-xs text-[#376593] hover:text-[#194d79] font-medium"
+                  >
+                    {weekShortLabel(item.week_key)} →
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
+        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+          Project Updates
         </h3>
         {updates.length === 0 ? (
           <p className="text-sm text-[#8a96a8]">No project updates recorded for this month.</p>
@@ -306,7 +366,7 @@ export default function ReportsOverview() {
   const { weekKey, yearMonth } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const expandParam = searchParams.get('expand');
   const isMonthMode = Boolean(yearMonth);
 
@@ -332,6 +392,7 @@ export default function ReportsOverview() {
   const prevRouteYearRef = useRef(parseYearFromAdminRoute(location.pathname, weekKey, yearMonth));
 
   const [replyDrafts, setReplyDrafts] = useState({});
+  const [replyErrors, setReplyErrors] = useState({});
   const [actionError, setActionError] = useState('');
   const [seenBusyId, setSeenBusyId] = useState(null);
   const [resolveBusyId, setResolveBusyId] = useState(null);
@@ -405,6 +466,7 @@ export default function ReportsOverview() {
     setLoadingOverview(true);
     setOverviewError('');
     setActionError('');
+    setReplyErrors({});
     setRemindNotice('');
     setExpandedUserId(null);
     setHighlightedUserId(null);
@@ -469,7 +531,34 @@ export default function ReportsOverview() {
     if (handledExpandRef.current === key) return;
     handledExpandRef.current = key;
     jumpToMemberRow(expandParam);
-  }, [isMonthMode, overview, activeWeekKey, expandParam, location.key, jumpToMemberRow]);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('expand');
+    setSearchParams(nextParams, { replace: true });
+  }, [
+    isMonthMode,
+    overview,
+    activeWeekKey,
+    expandParam,
+    location.key,
+    jumpToMemberRow,
+    searchParams,
+    setSearchParams,
+  ]);
+
+  const hasUnsavedReplyDraft = useMemo(
+    () => Object.values(replyDrafts).some((val) => String(val || '').trim().length > 0),
+    [replyDrafts],
+  );
+
+  useEffect(() => {
+    if (!hasUnsavedReplyDraft) return undefined;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedReplyDraft]);
 
   function handleRetryTimeline() {
     loadedYearRef.current = null;
@@ -514,11 +603,14 @@ export default function ReportsOverview() {
     if (feedbackBusyId) return;
     const text = (replyDrafts[reportId] || '').trim();
     if (!text) {
-      setActionError('Please enter a note before sending a reply.');
+      setReplyErrors((prev) => ({
+        ...prev,
+        [reportId]: 'Please enter a note before sending a reply.',
+      }));
       return;
     }
     setFeedbackBusyId(reportId);
-    setActionError('');
+    setReplyErrors((prev) => ({ ...prev, [reportId]: '' }));
     try {
       const updated = await adminApi.addReportFeedback(reportId, {
         body_text: text,
@@ -527,7 +619,10 @@ export default function ReportsOverview() {
       setOverview((prev) => patchReportIntoOverview(prev, updated));
       setReplyDrafts((prev) => ({ ...prev, [reportId]: '' }));
     } catch (err) {
-      setActionError(err?.message || 'Unable to send reply.');
+      setReplyErrors((prev) => ({
+        ...prev,
+        [reportId]: err?.message || 'Unable to send reply.',
+      }));
     } finally {
       setFeedbackBusyId(null);
     }
@@ -558,21 +653,32 @@ export default function ReportsOverview() {
       });
       if (userId) {
         setRemindNotice(
-          res.count_created > 0 ? 'Reminder sent.' : 'Member was already reminded.',
+          res.count_created > 0
+            ? 'In-app reminder sent (no email or WeChat).'
+            : 'In-app reminder was already sent.',
         );
       } else {
         setRemindNotice(
           res.count_created > 0
-            ? `Reminders sent (${res.count_created}).`
+            ? `In-app reminders sent (${res.count_created}) — no email or WeChat.`
             : 'All missing members were already reminded.',
         );
       }
     } catch (err) {
-      setActionError(err?.message || 'Unable to send reminders.');
+      setActionError(err?.message || 'Unable to send in-app reminders.');
     } finally {
       setRemindBusyKey(null);
     }
   }
+
+  const activeTimelineWeek = useMemo(() => {
+    if (!timeline?.months || !activeWeekKey) return null;
+    for (const m of timeline.months) {
+      const found = (m.weeks || []).find((w) => w.week_key === activeWeekKey);
+      if (found) return found;
+    }
+    return null;
+  }, [timeline, activeWeekKey]);
 
   const sortedRows = useMemo(() => {
     const rows = (overview?.member_updates || []).filter(
@@ -586,10 +692,28 @@ export default function ReportsOverview() {
   }, [overview]);
 
   const missingRows = sortedRows.filter((r) => !r.submitted && r.expected_this_week);
+  const unremindedMissingRows = missingRows.filter((r) => !r.has_reminder);
   const needsItems = overview?.needs_your_input || [];
   const openRequests = needsItems.filter((i) => !i.request_resolved);
   const resolvedRequests = needsItems.filter((i) => i.request_resolved);
   const counts = overview?.lab_summary?.counts || {};
+  const submittedCount = Number(
+    counts.submitted ?? sortedRows.filter((r) => r.submitted).length,
+  );
+  const isDraftWeek = activeTimelineWeek?.due_tag === 'Draft';
+  const hideKpiGrid = submittedCount === 0;
+  const hideRemindButtons = isDraftWeek || submittedCount === 0;
+  const attentionItems = (overview?.lab_summary?.attention_items || []).filter(
+    (item) => item.status !== 'NEED_PI' && !item.request_resolved,
+  );
+  const projectActivity = overview?.lab_summary?.project_activity || [];
+  const earlierOpenRequests = (
+    Array.isArray(overview?.earlier_open_requests) ? overview.earlier_open_requests : []
+  ).filter((item) => Number(item.open_count ?? item.member_names?.length ?? 0) > 0);
+  const totalEarlierOpen = earlierOpenRequests.reduce(
+    (sum, item) => sum + Number(item.open_count ?? item.member_names?.length ?? 0),
+    0,
+  );
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-4rem)]">
@@ -660,9 +784,12 @@ export default function ReportsOverview() {
           <div className="max-w-4xl space-y-5">
             {/* Header Row */}
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
-                {weekLongLabel(overview.week_key)}
-              </h2>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
+                  {weekLongLabel(overview.week_key)}
+                </h2>
+                {isDraftWeek && <StatusPill status="DRAFT" variant="badge" />}
+              </div>
               <span className="text-xs text-[#515f74] tabular-nums">
                 {formatWeekDateRange(overview.week_start, overview.week_end)} ·{' '}
                 {counts.submitted ?? 0} / {counts.expected ?? 0} submitted
@@ -684,20 +811,32 @@ export default function ReportsOverview() {
                 <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
                   Lab Summary
                 </h3>
-                <span className="text-xs text-[#515f74]">
-                  {overview.lab_summary?.coverage_text}
-                </span>
+                {!hideKpiGrid && (
+                  <span className="text-xs text-[#515f74]">
+                    {overview.lab_summary?.coverage_text}
+                  </span>
+                )}
               </div>
 
-              <StatusCountsGrid counts={counts} />
+              {hideKpiGrid ? (
+                <p className="text-sm text-[#515f74]">
+                  {isDraftWeek
+                    ? "Draft week — submissions aren't open yet."
+                    : Number(counts.expected ?? 0) > 0
+                      ? 'No reports have been submitted for this week yet.'
+                      : 'No tracked members are scheduled for this week.'}
+                </p>
+              ) : (
+                <StatusCountsGrid counts={counts} />
+              )}
 
-              {(overview.lab_summary?.attention_items || []).length > 0 && (
+              {attentionItems.length > 0 && (
                 <div className="space-y-2 pt-1">
                   <div className="text-xs font-semibold uppercase tracking-wider text-[#8a96a8]">
                     Needs Attention
                   </div>
                   <ul className="space-y-1.5 text-sm text-[#1c2430]">
-                    {overview.lab_summary.attention_items.map((item) => (
+                    {attentionItems.map((item) => (
                       <li
                         key={item.report_id}
                         className="flex flex-wrap items-baseline gap-2 leading-relaxed"
@@ -710,34 +849,73 @@ export default function ReportsOverview() {
                           {item.user_name}
                         </button>
                         <StatusPill status={item.status} resolved={item.request_resolved} />
-                        <span className="text-sm text-[#1c2430]">{item.summary_text}</span>
+                        <span className="text-sm text-[#1c2430]">
+                          {stripLeadingStatusPrefix(item.summary_text)}
+                        </span>
                       </li>
                     ))}
                   </ul>
                 </div>
               )}
 
-              {(overview.lab_summary?.project_activity || []).length > 0 && (
+              {projectActivity.length > 0 && (
                 <div className="space-y-2 pt-2 border-t border-[#eef0f5]">
                   <div className="text-xs font-semibold uppercase tracking-wider text-[#8a96a8]">
                     Project Activity
                   </div>
                   <ul className="space-y-1.5 text-sm text-[#1c2430]">
-                    {overview.lab_summary.project_activity.map((pa) => (
-                      <li key={pa.project_id} className="leading-relaxed">
-                        <Link
-                          to={`/admin/projects/${pa.project_id}`}
-                          className="font-semibold text-[#194d79] hover:underline"
-                        >
-                          {pa.project_title}
-                        </Link>
-                        <span className="text-[#515f74] ml-2">{pa.summary_text}</span>
-                      </li>
-                    ))}
+                    {projectActivity.map((pa) => {
+                      const cleanSummary = stripLeadingProjectTitle(
+                        pa.project_title,
+                        pa.summary_text,
+                      );
+                      return (
+                        <li key={pa.project_id} className="leading-relaxed">
+                          <Link
+                            to={`/admin/projects/${pa.project_id}`}
+                            className="font-semibold text-[#194d79] hover:underline"
+                          >
+                            {pa.project_title}
+                          </Link>
+                          {cleanSummary && (
+                            <span className="text-[#515f74] ml-2">{cleanSummary}</span>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}
             </section>
+
+            {/* Quiet 1-line cross-week link for earlier unresolved NEED_PI requests */}
+            {earlierOpenRequests.length > 0 && totalEarlierOpen > 0 && (
+              <div className="rounded-lg border border-[#e2e6ee] bg-white px-4 py-2 text-xs text-[#515f74] flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                <span>
+                  {totalEarlierOpen === 1
+                    ? '1 unresolved request from earlier weeks:'
+                    : `${totalEarlierOpen} unresolved requests from earlier weeks:`}
+                </span>
+                {earlierOpenRequests.map((req, idx) => (
+                  <span key={req.week_key} className="inline-flex items-center">
+                    <Link
+                      to={`/admin/reports/${req.week_key}`}
+                      title={
+                        req.member_names?.length
+                          ? `${req.open_count} open: ${req.member_names.join(', ')}`
+                          : `${req.open_count} open`
+                      }
+                      className="font-medium text-[#194d79] hover:underline underline-offset-2 whitespace-nowrap"
+                    >
+                      {weekShortLabel(req.week_key)} →
+                    </Link>
+                    {idx < earlierOpenRequests.length - 1 && (
+                      <span className="text-[#8a96a8]">,</span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
 
             {/* 2. Needs Your Input (Independent of Seen) */}
             {needsItems.length > 0 && (
@@ -826,402 +1004,454 @@ export default function ReportsOverview() {
 
             {/* 3. Member Updates */}
             <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                  Member Updates
-                </h3>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="space-y-0.5">
+                  <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+                    Member Updates
+                  </h3>
+                  {!hideRemindButtons && missingRows.length > 0 && (
+                    <p className="text-xs text-[#8a96a8]">
+                      In-app reminders only — no email or WeChat message is sent.
+                    </p>
+                  )}
+                </div>
                 <div className="flex items-center gap-3">
                   {remindNotice && (
                     <span className="text-xs text-[#1f6b3b]">{remindNotice}</span>
                   )}
-                  {missingRows.length > 0 ? (
+                  {missingRows.length === 0 ? (
+                    sortedRows.length > 0 && (
+                      <span className="text-xs text-[#515f74]">
+                        All {counts.expected ?? sortedRows.length} submitted
+                      </span>
+                    )
+                  ) : hideRemindButtons ? null : unremindedMissingRows.length > 0 ? (
                     <button
                       type="button"
                       disabled={remindBusyKey === 'all'}
                       onClick={() => handleRemind(null)}
+                      title="Records an in-app reminder only (no email or WeChat message is sent)"
                       className="text-xs text-[#376593] hover:text-[#194d79] font-medium cursor-pointer disabled:opacity-60"
                     >
                       {remindBusyKey === 'all'
                         ? 'Sending...'
-                        : `Remind All (${missingRows.length})`}
+                        : `Remind All (${unremindedMissingRows.length})`}
                     </button>
                   ) : (
-                    <span className="text-xs text-[#515f74]">
-                      All {counts.expected ?? sortedRows.length} submitted
-                    </span>
+                    <span className="text-xs text-[#515f74]">All missing reminded</span>
                   )}
                 </div>
               </div>
 
-              <div className="hidden md:grid md:grid-cols-12 gap-4 pb-2 border-b border-[#eef0f5] text-xs font-semibold uppercase tracking-wider text-[#8a96a8]">
-                <div className="col-span-3">Student</div>
-                <div className="col-span-5">This week</div>
-                <div className="col-span-3">Project / next step</div>
-                <div className="col-span-1 text-right">Seen</div>
-              </div>
-
-              {sortedRows.length === 0 ? (
-                <p className="py-4 text-sm text-[#8a96a8]">
-                  No tracked members for this week.
+              {hideKpiGrid ? (
+                <p className="py-3 text-sm text-[#8a96a8]">
+                  {isDraftWeek
+                    ? 'No submissions yet for this upcoming week.'
+                    : sortedRows.length === 0
+                      ? 'No tracked members for this week.'
+                      : 'Submissions will appear here as members check in.'}
                 </p>
               ) : (
-                <div className="divide-y divide-[#eef0f5]">
-                  {sortedRows.map((row) => {
-                    const rep = row.report;
-                    const isExp = expandedUserId === row.user_id;
-                    const isHi = highlightedUserId === row.user_id;
+                <>
+                  <div className="hidden md:grid md:grid-cols-12 gap-4 pb-2 border-b border-[#eef0f5] text-xs font-semibold uppercase tracking-wider text-[#8a96a8]">
+                    <div className="col-span-3">Student</div>
+                    <div className="col-span-4">This week</div>
+                    <div className="col-span-3">Project / next step</div>
+                    <div className="col-span-2 text-right">Seen</div>
+                  </div>
 
-                    if (!row.submitted || !rep) {
-                      return (
-                        <div
-                          key={row.user_id}
-                          id={`member-row-${row.user_id}`}
-                          className="py-3 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-center text-xs text-[#8a96a8]"
-                        >
-                          <div className="md:col-span-3 flex items-center justify-between md:block space-y-0.5">
-                            <div className="font-medium text-[#515f74]">{row.user_name}</div>
-                            <StatusPill status="MISSING" />
-                          </div>
-                          <div className="md:col-span-5 italic">Not submitted yet</div>
-                          <div className="md:col-span-3">
-                            {row.has_reminder ? 'Reminder sent' : '—'}
-                          </div>
-                          <div className="md:col-span-1 md:text-right">
-                            <button
-                              type="button"
-                              disabled={remindBusyKey === row.user_id}
-                              onClick={() => handleRemind(row.user_id)}
-                              className="text-[#376593] hover:text-[#194d79] font-medium cursor-pointer disabled:opacity-60"
+                  {sortedRows.length === 0 ? (
+                    <p className="py-4 text-sm text-[#8a96a8]">
+                      No tracked members for this week.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#eef0f5]">
+                      {sortedRows.map((row) => {
+                        const rep = row.report;
+                        const isExp = expandedUserId === row.user_id;
+                        const isHi = highlightedUserId === row.user_id;
+
+                        if (!row.submitted || !rep) {
+                          return (
+                            <div
+                              key={row.user_id}
+                              id={`member-row-${row.user_id}`}
+                              className="scroll-mt-20 py-3 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-center text-xs text-[#8a96a8]"
                             >
-                              {remindBusyKey === row.user_id
-                                ? '...'
-                                : row.has_reminder
-                                  ? 'Sent'
-                                  : 'Remind'}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    }
-
-                    const firstPu = rep.project_updates?.[0];
-                    const projectTag = firstPu
-                      ? `${firstPu.project_title}${firstPu.stage_label ? ` · ${firstPu.stage_label}` : ''}`
-                      : rep.next_goal_text || '—';
-                    const metaLine = formatAcademicMeta(row);
-                    const hasOpenPiRequest =
-                      rep.status === 'NEED_PI' && !rep.request_resolved;
-                    const strip = row.four_week_strip;
-
-                    return (
-                      <div
-                        key={row.user_id}
-                        id={`member-row-${row.user_id}`}
-                        className={isHi ? 'row-highlight' : ''}
-                      >
-                        {/* Compact Row */}
-                        <div
-                          role="button"
-                          tabIndex={0}
-                          aria-expanded={isExp}
-                          onClick={() => {
-                            setExpandedUserId((prev) =>
-                              prev === row.user_id ? null : row.user_id,
-                            );
-                            setHighlightedUserId(null);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key !== 'Enter' && e.key !== ' ') return;
-                            if (
-                              e.target !== e.currentTarget &&
-                              e.target.closest?.('button, a, input, select, textarea')
-                            ) {
-                              return;
-                            }
-                            e.preventDefault();
-                            setExpandedUserId((prev) =>
-                              prev === row.user_id ? null : row.user_id,
-                            );
-                            setHighlightedUserId(null);
-                          }}
-                          className="py-3.5 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-start cursor-pointer hover:bg-[#fcfcfd] -mx-2 px-2 rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79]/40"
-                        >
-                          <div className="md:col-span-3 space-y-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-xs font-semibold text-[#1c2430]">
-                                {row.user_name}
-                              </span>
-                              <ChevronIcon
-                                open={isExp}
-                                className="w-3.5 h-3.5 text-[#515f74] shrink-0"
-                              />
-                              {rep.edited_after_seen && (
-                                <StatusPill status="EDITED" variant="badge" />
-                              )}
-                            </div>
-                            <StatusPill
-                              status={rep.status}
-                              resolved={rep.request_resolved}
-                            />
-                          </div>
-
-                          <div
-                            className={`md:col-span-5 text-xs leading-relaxed text-[#1c2430] ${
-                              isExp ? '' : 'line-clamp-3'
-                            }`}
-                          >
-                            {rep.overall_text}
-                          </div>
-
-                          <div className="md:col-span-3 text-xs text-[#515f74] leading-relaxed min-w-0">
-                            <div className="font-medium text-[#376593] truncate">
-                              {projectTag}
-                            </div>
-                            {(rep.feedback?.length || 0) > 0 && (
-                              <div className="text-[#194d79] mt-0.5 truncate">
-                                Replied ✓
+                              <div className="md:col-span-3 flex items-center justify-between md:block space-y-0.5">
+                                <div className="font-medium text-[#515f74]">{row.user_name}</div>
+                                <StatusPill status="MISSING" />
                               </div>
-                            )}
-                          </div>
-
-                          <div
-                            className="md:col-span-1 flex md:justify-end"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <button
-                              type="button"
-                              disabled={seenBusyId === rep.id}
-                              onClick={() => handleToggleSeen(rep.id, !rep.seen_by_admin)}
-                              title="Acknowledge report (does not resolve open requests)"
-                              className={`px-2 py-1 rounded-md text-xs font-medium transition cursor-pointer disabled:opacity-60 whitespace-nowrap ${
-                                rep.seen_by_admin
-                                  ? 'bg-[#eef4f9] text-[#194d79]'
-                                  : 'text-[#515f74] hover:bg-[#f1f3f7] hover:text-[#194d79]'
-                              }`}
-                            >
-                              {rep.seen_by_admin ? '✓ Seen' : 'Seen'}
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Expanded Inline Report & Append-Only Thread */}
-                        {isExp && (
-                          <div className="mb-4 mt-1 rounded-xl border border-[#e2e6ee] bg-[#f9f9fd] p-5 space-y-4 text-xs">
-                            <div className="flex flex-wrap items-center justify-between gap-3 text-[#515f74] pb-3 border-b border-[#e8ecf2]">
-                              <div className="flex flex-wrap items-center gap-2">
-                                {metaLine && <span>{metaLine}</span>}
-                                <span className="text-[#8a96a8]">{row.email}</span>
-                              </div>
-                              {strip && (
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <div className="flex items-center gap-1.5">
-                                    {(strip.dots || []).map((dot) => {
-                                      const short = weekShortLabel(dot.week_key);
-                                      const label = statusDotLabel(dot);
-                                      return (
-                                        <button
-                                          key={dot.week_key}
-                                          type="button"
-                                          onClick={() =>
-                                            navigate(
-                                              `/admin/reports/${dot.week_key}?expand=${row.user_id}`,
-                                            )
-                                          }
-                                          aria-label={`${row.user_name} ${short}: ${label}`}
-                                          title={`${short}: ${label}`}
-                                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-[#eef4f9] text-[#515f74] hover:text-[#194d79] transition cursor-pointer"
-                                        >
-                                          <span className="tabular-nums">{short}</span>
-                                          <span
-                                            className={`inline-block w-2 h-2 rounded-full ${statusDotClass(dot)}`}
-                                            aria-hidden="true"
-                                          />
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                  <span className="text-[#515f74] tabular-nums">
-                                    {strip.summary_text ||
-                                      `${strip.submitted_count} of ${strip.window_size} submitted`}
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-
-                            {(rep.status === 'NEED_PI' || rep.blocker_text) && (
-                              <div
-                                className={`rounded-lg border p-3.5 flex flex-wrap items-start justify-between gap-3 ${
-                                  rep.request_resolved
-                                    ? 'border-[#d6dce6] bg-white'
-                                    : 'border-[#e7a9a2] bg-[#fffaf8]'
-                                }`}
-                              >
-                                <div className="space-y-0.5 min-w-0 flex-1">
-                                  <div
-                                    className={`font-semibold ${
-                                      rep.request_resolved
-                                        ? 'text-[#515f74]'
-                                        : 'text-[#b42318]'
-                                    }`}
-                                  >
-                                    {rep.request_resolved
-                                      ? 'Request (Resolved)'
-                                      : 'Open Request for PI'}
-                                  </div>
-                                  <p className="text-sm text-[#1c2430] leading-relaxed">
-                                    {rep.blocker_text}
-                                  </p>
-                                  {rep.request_resolved && rep.resolved_by_name && (
-                                    <div className="text-xs text-[#515f74] pt-0.5">
-                                      Resolved by {rep.resolved_by_name}
-                                    </div>
-                                  )}
-                                </div>
-                                {rep.status === 'NEED_PI' && (
+                              <div className="md:col-span-4 italic">Not submitted yet</div>
+                              <div className="md:col-span-3">—</div>
+                              <div className="md:col-span-2 md:text-right">
+                                {!hideRemindButtons ? (
                                   <button
                                     type="button"
-                                    disabled={resolveBusyId === rep.id}
-                                    onClick={() =>
-                                      handleToggleResolve(rep.id, !rep.request_resolved)
+                                    disabled={row.has_reminder || remindBusyKey === row.user_id}
+                                    onClick={() => handleRemind(row.user_id)}
+                                    title={
+                                      row.has_reminder
+                                        ? 'In-app reminder already sent (no email or WeChat message sent)'
+                                        : 'Send in-app reminder only (no email or WeChat message sent)'
                                     }
-                                    className={`shrink-0 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer disabled:opacity-60 ${
-                                      rep.request_resolved
-                                        ? 'border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79]'
-                                        : 'border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#194d79] hover:text-white'
+                                    className={`text-xs font-medium whitespace-nowrap ${
+                                      row.has_reminder
+                                        ? 'text-[#8a96a8] cursor-not-allowed'
+                                        : 'text-[#376593] hover:text-[#194d79] cursor-pointer disabled:opacity-60'
                                     }`}
                                   >
-                                    {rep.request_resolved ? 'Reopen' : 'Mark Resolved'}
+                                    {remindBusyKey === row.user_id
+                                      ? 'Sending...'
+                                      : row.has_reminder
+                                        ? 'In-app reminder sent'
+                                        : 'Remind (in-app)'}
                                   </button>
+                                ) : (
+                                  '—'
                                 )}
                               </div>
-                            )}
-
-                            {(rep.project_updates || []).length > 0 && (
-                              <div className="space-y-1.5">
-                                <div className="font-semibold text-[#515f74] uppercase tracking-wider text-xs">
-                                  Project Updates
-                                </div>
-                                {rep.project_updates.map((pu) => (
-                                  <div
-                                    key={pu.id}
-                                    className="bg-white rounded-lg border border-[#e2e6ee] p-3 space-y-0.5"
-                                  >
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <Link
-                                        to={`/admin/projects/${pu.project_id}`}
-                                        className="font-semibold text-[#194d79] hover:underline"
-                                      >
-                                        {pu.project_title}
-                                      </Link>
-                                      {pu.stage_label && (
-                                        <span className="text-[#515f74]">
-                                          · {pu.stage_label}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <p className="text-sm text-[#1c2430] leading-relaxed">
-                                      {pu.body_text}
-                                    </p>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-
-                            <div className="space-y-1">
-                              <div className="font-semibold text-[#515f74] uppercase tracking-wider text-xs">
-                                Next Week&apos;s Goal
-                              </div>
-                              <p className="text-sm text-[#1c2430] leading-relaxed">
-                                {rep.next_goal_text || 'No goal specified.'}
-                              </p>
                             </div>
+                          );
+                        }
 
-                            {/* Append-Only Feedback Thread & Composer */}
-                            <div className="pt-3 border-t border-[#e8ecf2] space-y-3">
-                              {(rep.feedback || []).length > 0 && (
-                                <div className="space-y-2">
-                                  {rep.feedback.map((fb) => (
-                                    <div
-                                      key={fb.id}
-                                      className="flex items-start gap-2.5 bg-white border border-[#dce6f2] rounded-lg px-3 py-2.5"
-                                    >
-                                      <UserAvatar
-                                        user={{
-                                          name: fb.author_name,
-                                          avatar_url: fb.author_avatar_url,
-                                          role: 'ADMIN',
-                                          is_active: true,
-                                        }}
-                                        size="sm"
-                                        className="w-6 h-6 mt-0.5"
-                                      />
-                                      <div className="flex-1 min-w-0 space-y-0.5">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                          <span className="font-semibold text-[#194d79]">
-                                            {fb.author_name}
-                                          </span>
-                                          <span className="text-[#8a96a8]">
-                                            {formatTimestamp(fb.created_at)}
-                                          </span>
-                                        </div>
-                                        <p className="text-[#1c2430] leading-relaxed">
-                                          {fb.body_text}
-                                        </p>
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
+                        const firstPu = rep.project_updates?.[0];
+                        const projectTag = firstPu
+                          ? `${firstPu.project_title}${firstPu.stage_label ? ` · ${firstPu.stage_label}` : ''}`
+                          : rep.next_goal_text || '—';
+                        const metaLine = formatAcademicMeta(row);
+                        const hasOpenPiRequest =
+                          rep.status === 'NEED_PI' && !rep.request_resolved;
+                        const strip = row.four_week_strip;
+                        const draftText = replyDrafts[rep.id] || '';
+                        const isDraftEmpty = !draftText.trim();
+                        const rowReplyError = replyErrors[rep.id] || '';
 
-                              <textarea
-                                rows={2}
-                                value={replyDrafts[rep.id] || ''}
-                                onChange={(e) =>
-                                  setReplyDrafts((prev) => ({
-                                    ...prev,
-                                    [rep.id]: e.target.value,
-                                  }))
+                        return (
+                          <div
+                            key={row.user_id}
+                            id={`member-row-${row.user_id}`}
+                            className={`scroll-mt-20 ${isHi ? 'row-highlight' : ''}`.trim()}
+                          >
+                            {/* Compact Row */}
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              aria-expanded={isExp}
+                              onClick={() => {
+                                setExpandedUserId((prev) =>
+                                  prev === row.user_id ? null : row.user_id,
+                                );
+                                setHighlightedUserId(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key !== 'Enter' && e.key !== ' ') return;
+                                if (
+                                  e.target !== e.currentTarget &&
+                                  e.target.closest?.('button, a, input, select, textarea')
+                                ) {
+                                  return;
                                 }
-                                placeholder={`Write a short note to ${row.user_name}...`}
-                                className="w-full rounded-lg border border-[#d6dce6] bg-white px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] resize-none"
-                              />
-                              <div className="flex flex-wrap items-center justify-end gap-2">
+                                e.preventDefault();
+                                setExpandedUserId((prev) =>
+                                  prev === row.user_id ? null : row.user_id,
+                                );
+                                setHighlightedUserId(null);
+                              }}
+                              className="py-3.5 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-start cursor-pointer hover:bg-[#fcfcfd] -mx-2 px-2 rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79]/40"
+                            >
+                              <div className="md:col-span-3 space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-xs font-semibold text-[#1c2430]">
+                                    {row.user_name}
+                                  </span>
+                                  <ChevronIcon
+                                    open={isExp}
+                                    className="w-3.5 h-3.5 text-[#515f74] shrink-0"
+                                  />
+                                  {rep.edited_after_seen && (
+                                    <StatusPill status="EDITED" variant="badge" />
+                                  )}
+                                </div>
+                                <StatusPill
+                                  status={rep.status}
+                                  resolved={rep.request_resolved}
+                                />
+                              </div>
+
+                              <div
+                                className={`md:col-span-4 text-xs leading-relaxed text-[#1c2430] ${
+                                  isExp ? '' : 'line-clamp-3'
+                                }`}
+                              >
+                                {rep.overall_text}
+                              </div>
+
+                              <div className="md:col-span-3 text-xs text-[#515f74] leading-relaxed min-w-0">
+                                <div className="font-medium text-[#376593] truncate">
+                                  {projectTag}
+                                </div>
+                                {(rep.feedback?.length || 0) > 0 && (
+                                  <div className="text-[#194d79] mt-0.5 truncate">
+                                    Replied ✓
+                                  </div>
+                                )}
+                              </div>
+
+                              <div
+                                className="md:col-span-2 flex md:justify-end"
+                                onClick={(e) => e.stopPropagation()}
+                              >
                                 <button
                                   type="button"
                                   disabled={seenBusyId === rep.id}
-                                  onClick={() =>
-                                    handleToggleSeen(rep.id, !rep.seen_by_admin)
-                                  }
-                                  className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#376593] hover:border-[#194d79] font-medium cursor-pointer disabled:opacity-60"
+                                  onClick={() => handleToggleSeen(rep.id, !rep.seen_by_admin)}
+                                  title="Acknowledge report (does not resolve open requests)"
+                                  className={`px-2 py-1 rounded-md text-xs font-medium transition cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                                    rep.seen_by_admin
+                                      ? 'bg-[#eef4f9] text-[#194d79]'
+                                      : 'text-[#515f74] hover:bg-[#f1f3f7] hover:text-[#194d79]'
+                                  }`}
                                 >
-                                  {rep.seen_by_admin ? '✓ Seen' : 'Mark Seen'}
+                                  {rep.seen_by_admin ? '✓ Seen' : 'Seen'}
                                 </button>
-                                <button
-                                  type="button"
-                                  disabled={feedbackBusyId === rep.id}
-                                  onClick={() => handleSendFeedback(rep.id, false)}
-                                  className="px-3.5 py-1.5 rounded-lg border border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#dfe9f4] font-medium cursor-pointer disabled:opacity-60"
-                                >
-                                  Send Reply
-                                </button>
-                                {hasOpenPiRequest && (
-                                  <button
-                                    type="button"
-                                    disabled={feedbackBusyId === rep.id}
-                                    onClick={() => handleSendFeedback(rep.id, true)}
-                                    className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
-                                  >
-                                    Reply &amp; Resolve
-                                  </button>
-                                )}
                               </div>
                             </div>
+
+                            {/* Expanded Inline Report & Append-Only Thread */}
+                            {isExp && (
+                              <div className="mb-4 mt-1 rounded-xl border border-[#e2e6ee] bg-[#f9f9fd] p-5 space-y-4 text-xs">
+                                <div className="flex flex-wrap items-center justify-between gap-3 text-[#515f74] pb-3 border-b border-[#e8ecf2]">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {metaLine && <span>{metaLine}</span>}
+                                    <span className="text-[#8a96a8]">{row.email}</span>
+                                  </div>
+                                  {strip && (
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <div className="flex items-center gap-1.5">
+                                        {(strip.dots || []).map((dot) => {
+                                          const short = weekShortLabel(dot.week_key);
+                                          const label = statusDotLabel(dot);
+                                          const isActiveDot = dot.week_key === overview.week_key;
+                                          return (
+                                            <button
+                                              key={dot.week_key}
+                                              type="button"
+                                              aria-current={isActiveDot ? 'page' : undefined}
+                                              onClick={() =>
+                                                navigate(
+                                                  `/admin/reports/${dot.week_key}?expand=${row.user_id}`,
+                                                )
+                                              }
+                                              aria-label={`${row.user_name} ${short}: ${label}`}
+                                              title={`${short}: ${label}`}
+                                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded transition cursor-pointer ${
+                                                isActiveDot
+                                                  ? 'bg-[#eef4f9] text-[#194d79] ring-1 ring-[#c7d9ea] font-semibold'
+                                                  : 'text-[#515f74] hover:bg-[#eef4f9] hover:text-[#194d79]'
+                                              }`}
+                                            >
+                                              <span className="tabular-nums">{short}</span>
+                                              <StatusMarker item={dot} size="sm" />
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                      <span className="text-[#515f74] tabular-nums">
+                                        {strip.summary_text ||
+                                          `${strip.submitted_count} of ${strip.window_size} submitted`}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {rep.edited_after_seen && (
+                                  <p className="text-xs text-[#376593] bg-[#eef4f9] border border-[#c7d9ea] rounded-lg px-3 py-2">
+                                    {rep.seen_by_name
+                                      ? `Edited since seen by ${rep.seen_by_name}`
+                                      : 'Edited since seen'}
+                                  </p>
+                                )}
+
+                                {(rep.status === 'NEED_PI' || rep.blocker_text) && (
+                                  <div
+                                    className={`rounded-lg border p-3.5 flex flex-wrap items-start justify-between gap-3 ${
+                                      rep.request_resolved
+                                        ? 'border-[#d6dce6] bg-white'
+                                        : 'border-[#e7a9a2] bg-[#fffaf8]'
+                                    }`}
+                                  >
+                                    <div className="space-y-0.5 min-w-0 flex-1">
+                                      <div
+                                        className={`font-semibold ${
+                                          rep.request_resolved
+                                            ? 'text-[#515f74]'
+                                            : 'text-[#b42318]'
+                                        }`}
+                                      >
+                                        {rep.request_resolved
+                                          ? 'Request (Resolved)'
+                                          : 'Open Request for PI'}
+                                      </div>
+                                      <p className="text-sm text-[#1c2430] leading-relaxed">
+                                        {rep.blocker_text}
+                                      </p>
+                                      {rep.request_resolved && rep.resolved_by_name && (
+                                        <div className="text-xs text-[#515f74] pt-0.5">
+                                          Resolved by {rep.resolved_by_name}
+                                        </div>
+                                      )}
+                                    </div>
+                                    {rep.status === 'NEED_PI' && (
+                                      <button
+                                        type="button"
+                                        disabled={resolveBusyId === rep.id}
+                                        onClick={() =>
+                                          handleToggleResolve(rep.id, !rep.request_resolved)
+                                        }
+                                        className={`shrink-0 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer disabled:opacity-60 ${
+                                          rep.request_resolved
+                                            ? 'border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79]'
+                                            : 'border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#194d79] hover:text-white'
+                                        }`}
+                                      >
+                                        {rep.request_resolved ? 'Reopen' : 'Mark Resolved'}
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+
+                                {(rep.project_updates || []).length > 0 && (
+                                  <div className="space-y-1.5">
+                                    <div className="font-semibold text-[#515f74] uppercase tracking-wider text-xs">
+                                      Project Updates
+                                    </div>
+                                    {rep.project_updates.map((pu) => (
+                                      <div
+                                        key={pu.id}
+                                        className="bg-white rounded-lg border border-[#e2e6ee] p-3 space-y-0.5"
+                                      >
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <Link
+                                            to={`/admin/projects/${pu.project_id}`}
+                                            className="font-semibold text-[#194d79] hover:underline"
+                                          >
+                                            {pu.project_title}
+                                          </Link>
+                                          {pu.stage_label && (
+                                            <span className="text-[#515f74]">
+                                              · {pu.stage_label}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="text-sm text-[#1c2430] leading-relaxed">
+                                          {pu.body_text}
+                                        </p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+
+                                <div className="space-y-1">
+                                  <div className="font-semibold text-[#515f74] uppercase tracking-wider text-xs">
+                                    Next Week&apos;s Goal
+                                  </div>
+                                  <p className="text-sm text-[#1c2430] leading-relaxed">
+                                    {rep.next_goal_text || 'No goal specified.'}
+                                  </p>
+                                </div>
+
+                                {/* Append-Only Feedback Thread & Composer */}
+                                <div className="pt-3 border-t border-[#e8ecf2] space-y-3">
+                                  {(rep.feedback || []).length > 0 && (
+                                    <div className="space-y-2">
+                                      {rep.feedback.map((fb) => (
+                                        <div
+                                          key={fb.id}
+                                          className="flex items-start gap-2.5 bg-white border border-[#dce6f2] rounded-lg px-3 py-2.5"
+                                        >
+                                          <UserAvatar
+                                            user={{
+                                              name: fb.author_name,
+                                              avatar_url: fb.author_avatar_url,
+                                              role: 'ADMIN',
+                                              is_active: true,
+                                            }}
+                                            size="sm"
+                                            className="w-6 h-6 mt-0.5"
+                                          />
+                                          <div className="flex-1 min-w-0 space-y-0.5">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                              <span className="font-semibold text-[#194d79]">
+                                                {fb.author_name}
+                                              </span>
+                                              <span className="text-[#8a96a8]">
+                                                {formatTimestamp(fb.created_at)}
+                                              </span>
+                                            </div>
+                                            <p className="text-[#1c2430] leading-relaxed">
+                                              {fb.body_text}
+                                            </p>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+
+                                  <div className="space-y-1.5">
+                                    <textarea
+                                      rows={2}
+                                      value={draftText}
+                                      onChange={(e) => {
+                                        setReplyDrafts((prev) => ({
+                                          ...prev,
+                                          [rep.id]: e.target.value,
+                                        }));
+                                        if (rowReplyError) {
+                                          setReplyErrors((prev) => ({
+                                            ...prev,
+                                            [rep.id]: '',
+                                          }));
+                                        }
+                                      }}
+                                      placeholder={`Write a short note to ${row.user_name}...`}
+                                      className="w-full rounded-lg border border-[#d6dce6] bg-white px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] resize-none"
+                                    />
+                                    {rowReplyError && (
+                                      <p role="alert" className="text-xs text-[#b42318]">
+                                        {rowReplyError}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap items-center justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={feedbackBusyId === rep.id || isDraftEmpty}
+                                      onClick={() => handleSendFeedback(rep.id, false)}
+                                      className="px-3.5 py-1.5 rounded-lg border border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#dfe9f4] font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                    >
+                                      Send Reply
+                                    </button>
+                                    {hasOpenPiRequest && (
+                                      <button
+                                        type="button"
+                                        disabled={feedbackBusyId === rep.id || isDraftEmpty}
+                                        onClick={() => handleSendFeedback(rep.id, true)}
+                                        className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                      >
+                                        Reply &amp; Resolve
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
               )}
             </section>
           </div>
