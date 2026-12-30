@@ -530,8 +530,14 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
 
     // Initially Admins only (share_with_teammates: false)
-    const shareToggle = await screen.findByRole('switch', { name: /admins only/i });
-    expect(shareToggle).toHaveAttribute('aria-checked', 'false');
+    const visibilityGroup = await screen.findByRole('radiogroup', {
+      name: /overall progress visibility/i,
+    });
+    expect(visibilityGroup).toBeInTheDocument();
+    const adminsOnlyBtn = screen.getByRole('radio', { name: /admins only/i });
+    const teammatesBtn = screen.getByRole('radio', { name: /project teammates/i });
+    expect(adminsOnlyBtn).toHaveAttribute('aria-checked', 'true');
+    expect(teammatesBtn).toHaveAttribute('aria-checked', 'false');
 
     await user.click(screen.getByRole('button', { name: /need pi/i }));
 
@@ -544,10 +550,9 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
       'Finished artifact rejection on Subjects 14–19.',
     );
     await user.type(blockerInput, 'Confirm FDR threshold before finalizing Fig. 3.');
-    await user.click(shareToggle);
-    expect(
-      screen.getByRole('switch', { name: /share with project teammates/i }),
-    ).toHaveAttribute('aria-checked', 'true');
+    await user.click(teammatesBtn);
+    expect(adminsOnlyBtn).toHaveAttribute('aria-checked', 'false');
+    expect(teammatesBtn).toHaveAttribute('aria-checked', 'true');
 
     await user.click(screen.getByRole('button', { name: /save w52 update/i }));
 
@@ -1440,9 +1445,21 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
       screen.queryByText('Please describe the decision or help you need from the PI / lab admins.'),
     ).not.toBeInTheDocument();
 
-    // Switching toggle updates scope caption audience
-    await user.click(screen.getByRole('switch', { name: /admins only/i }));
+    // Selecting visibility button updates scope caption audience and radio state
+    const adminsOnlyRadio = screen.getByRole('radio', { name: /admins only/i });
+    const teammatesRadio = screen.getByRole('radio', { name: /project teammates/i });
+    expect(adminsOnlyRadio).toHaveAttribute('aria-checked', 'true');
+    expect(teammatesRadio).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(teammatesRadio);
+    expect(adminsOnlyRadio).toHaveAttribute('aria-checked', 'false');
+    expect(teammatesRadio).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByText(/Lab admins and your project teammates can read this overall update/i)).toBeInTheDocument();
+
+    await user.click(adminsOnlyRadio);
+    expect(adminsOnlyRadio).toHaveAttribute('aria-checked', 'true');
+    expect(teammatesRadio).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(/Admins only for this overall update/i)).toBeInTheDocument();
   });
 
   it('uses placeholder instead of default initial stage and omits progress_value in NewProjectForm', async () => {

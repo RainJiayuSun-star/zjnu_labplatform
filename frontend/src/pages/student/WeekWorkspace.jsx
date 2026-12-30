@@ -33,6 +33,48 @@ const STATUS_OPTIONS = [
   },
 ];
 
+const AUDIENCE_OPTIONS = [
+  { shared: false, label: 'Admins only' },
+  { shared: true, label: 'Project teammates' },
+];
+
+function AudienceIcon({ shared }) {
+  if (!shared) {
+    return (
+      <svg
+        className="w-3.5 h-3.5 shrink-0"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      className="w-3.5 h-3.5 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  );
+}
+
 const AutoGrowTextarea = forwardRef(function AutoGrowTextarea(
   { value, rows = 2, className = '', ...props },
   forwardedRef,
@@ -838,42 +880,44 @@ export default function WeekWorkspace() {
                 </h3>
 
                 {readOnly ? (
-                  <span className="text-xs text-[#515f74]">
-                    {shareWithTeammates ? 'Shared with project teammates' : 'Admins only'}
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-[#f3f5f8] text-[#515f74] font-medium">
+                    <AudienceIcon shared={shareWithTeammates} />
+                    <span>
+                      {shareWithTeammates ? 'Shared with project teammates' : 'Admins only'}
+                    </span>
                   </span>
                 ) : (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={shareWithTeammates}
-                    onClick={() => {
-                      setShareWithTeammates((prev) => !prev);
-                      setSavedNotice(false);
-                    }}
-                    className="inline-flex items-center gap-2 text-xs text-[#1c2430] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79] focus-visible:ring-offset-2 rounded-full"
+                  <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    role="radiogroup"
+                    aria-label="Overall progress visibility"
                   >
-                    <span
-                      className={`relative inline-flex h-4.5 w-8 shrink-0 items-center rounded-full border transition-colors ${
-                        shareWithTeammates
-                          ? 'bg-[#194d79] border-[#194d79]'
-                          : 'bg-[#d6dce6] border-[#c2c9d4]'
-                      }`}
-                      aria-hidden="true"
-                    >
-                      <span
-                        className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
-                          shareWithTeammates ? 'translate-x-3.5' : 'translate-x-0.5'
-                        }`}
-                      />
-                    </span>
-                    <span
-                      className={
-                        shareWithTeammates ? 'font-medium text-[#194d79]' : 'text-[#515f74]'
-                      }
-                    >
-                      {shareWithTeammates ? 'Share with project teammates' : 'Admins only'}
-                    </span>
-                  </button>
+                    {AUDIENCE_OPTIONS.map((opt) => {
+                      const checked = shareWithTeammates === opt.shared;
+                      return (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          role="radio"
+                          aria-checked={checked}
+                          onClick={() => {
+                            if (shareWithTeammates !== opt.shared) {
+                              setShareWithTeammates(opt.shared);
+                              setSavedNotice(false);
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79] focus-visible:ring-offset-1 ${
+                            checked
+                              ? 'bg-[#e6f0f9] text-[#194d79] font-semibold'
+                              : 'bg-[#f3f5f8] text-[#1c2430] font-medium hover:bg-[#e8edf4]'
+                          }`}
+                        >
+                          <AudienceIcon shared={opt.shared} />
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
 
