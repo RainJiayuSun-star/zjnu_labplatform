@@ -27,10 +27,10 @@ export default function Header({ navItems = [], inert = false, children }) {
                 <Link
                   key={item.to}
                   to={item.to}
-                  className={`px-3.5 py-1.5 text-[13px] rounded-full transition whitespace-nowrap ${
+                  className={`px-3.5 py-1.5 text-[13px] font-medium rounded-full transition-colors whitespace-nowrap ${
                     item.active
-                      ? 'font-semibold bg-[#eef4f9] text-[#194d79]'
-                      : 'font-medium text-[#515f74] hover:text-[#194d79] hover:bg-[#f1f3f7]'
+                      ? 'bg-[#eef4f9] text-[#194d79]'
+                      : 'text-[#515f74] hover:text-[#194d79] hover:bg-[#f1f3f7]'
                   }`}
                 >
                   {item.label}

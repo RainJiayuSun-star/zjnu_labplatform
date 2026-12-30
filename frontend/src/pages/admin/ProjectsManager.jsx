@@ -605,6 +605,13 @@ function DirectionDetailPane({
   const [leadUserId, setLeadUserId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const visibilityReqSeqRef = useRef(0);
+  const directionIdRef = useRef(direction.id);
+
+  useEffect(() => {
+    directionIdRef.current = direction.id;
+    visibilityReqSeqRef.current += 1;
+  }, [direction.id]);
 
   const isDirty =
     editing &&
@@ -626,16 +633,22 @@ function DirectionDetailPane({
   const otherUsers = directoryUsers.filter((u) => !interestedIds.has(u.id));
 
   async function handleVisibility(visibility) {
-    if (busy || visibility === direction.visibility) return;
-    setBusy(true);
+    if (visibility === direction.visibility) return;
+    const prevDirection = direction;
+    const targetId = direction.id;
+    const reqSeq = ++visibilityReqSeqRef.current;
     setError('');
+    onReplaceDirection({ ...direction, visibility });
     try {
-      const updated = await directionsApi.update(direction.id, { visibility });
-      onReplaceDirection(updated);
+      const updated = await directionsApi.update(targetId, { visibility });
+      if (reqSeq === visibilityReqSeqRef.current && directionIdRef.current === targetId) {
+        onReplaceDirection(updated);
+      }
     } catch (err) {
-      setError(err?.message || 'Unable to update visibility.');
-    } finally {
-      setBusy(false);
+      if (reqSeq === visibilityReqSeqRef.current && directionIdRef.current === targetId) {
+        onReplaceDirection(prevDirection);
+        setError(err?.message || 'Unable to update visibility.');
+      }
     }
   }
 

@@ -868,11 +868,16 @@ describe('Admin View', () => {
     const radioGroup = screen.getByRole('radiogroup', { name: /Direction visibility/i });
     expect(within(radioGroup).getByRole('radio', { name: 'Only me' })).toBeInTheDocument();
     expect(within(radioGroup).getByRole('radio', { name: 'Admins only' })).toBeInTheDocument();
-    await user.click(within(radioGroup).getByRole('radio', { name: 'Everyone in lab' }));
+    const everyoneRadio = within(radioGroup).getByRole('radio', { name: 'Everyone in lab' });
+    await user.click(everyoneRadio);
+    expect(everyoneRadio).toHaveAttribute('aria-checked', 'true');
+    // Optimistic visibility update must not disable Start Active Project while PATCH is in flight
+    expect(screen.getByRole('button', { name: 'Start Active Project' })).toBeEnabled();
     await waitFor(() => expect(calls).toContain('PATCH /api/v1/admin/directions/dir-1'));
 
     await user.click(screen.getByRole('button', { name: 'Start Active Project' }));
     await waitFor(() => expect(calls).toContain('POST /api/v1/admin/directions/dir-1/promote'));
+    expect(await screen.findByRole('button', { name: 'Active (2)' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Novice Teacher Emotional Regulation (fNIRS)' })).toBeInTheDocument();
   });
 
