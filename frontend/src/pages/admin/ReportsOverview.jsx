@@ -121,6 +121,7 @@ function MonthlyRollupView({ yearMonth }) {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     if (!yearMonth) return undefined;
@@ -141,7 +142,7 @@ function MonthlyRollupView({ yearMonth }) {
     return () => {
       active = false;
     };
-  }, [yearMonth]);
+  }, [yearMonth, retryKey]);
 
   if (loading) {
     return <div className="py-12 text-sm text-[#515f74]">Loading monthly digest...</div>;
@@ -149,8 +150,18 @@ function MonthlyRollupView({ yearMonth }) {
 
   if (error || !summary) {
     return (
-      <section className="bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318]">
-        {error || 'Monthly digest not found.'}
+      <section
+        role="alert"
+        className="bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318] flex flex-wrap items-center justify-between gap-3"
+      >
+        <span>{error || 'Monthly digest not found.'}</span>
+        <button
+          type="button"
+          onClick={() => setRetryKey((n) => n + 1)}
+          className="px-3.5 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#194d79] hover:border-[#194d79] cursor-pointer"
+        >
+          Retry
+        </button>
       </section>
     );
   }
@@ -302,14 +313,17 @@ export default function ReportsOverview() {
   const [selectedYear, setSelectedYear] = useState(() =>
     parseYearFromAdminRoute(location.pathname, weekKey, yearMonth),
   );
-  const fetchedYearRef = useRef(undefined);
   const loadedYearRef = useRef(null);
+  const pendingNavYearRef = useRef(null);
   const [timeline, setTimeline] = useState(null);
+  const [loadingTimeline, setLoadingTimeline] = useState(true);
   const [timelineError, setTimelineError] = useState('');
+  const [timelineRetryKey, setTimelineRetryKey] = useState(0);
 
   const [overview, setOverview] = useState(null);
   const [loadingOverview, setLoadingOverview] = useState(!isMonthMode);
   const [overviewError, setOverviewError] = useState('');
+  const [overviewRetryKey, setOverviewRetryKey] = useState(0);
 
   const [expandedUserId, setExpandedUserId] = useState(null);
   const [highlightedUserId, setHighlightedUserId] = useState(null);
@@ -329,13 +343,6 @@ export default function ReportsOverview() {
     const routeYear = parseYearFromAdminRoute(location.pathname, weekKey, yearMonth);
     if (routeYear !== null && routeYear !== prevRouteYearRef.current) {
       prevRouteYearRef.current = routeYear;
-      if (loadedYearRef.current === routeYear) {
-        fetchedYearRef.current = routeYear;
-        if (routeYear !== selectedYear) {
-          setSelectedYear(routeYear);
-        }
-        return;
-      }
       if (routeYear !== selectedYear) {
         setSelectedYear(routeYear);
       }
@@ -343,13 +350,14 @@ export default function ReportsOverview() {
   }, [location.pathname, weekKey, yearMonth, selectedYear]);
 
   useEffect(() => {
-    if (fetchedYearRef.current === selectedYear) return undefined;
     if (selectedYear !== null && loadedYearRef.current === selectedYear) {
-      fetchedYearRef.current = selectedYear;
       return undefined;
     }
-    fetchedYearRef.current = selectedYear;
+    if (selectedYear === null && loadedYearRef.current !== null) {
+      return undefined;
+    }
     let active = true;
+    setLoadingTimeline(true);
     setTimelineError('');
     adminApi
       .getTimeline(selectedYear ?? undefined)
@@ -360,15 +368,29 @@ export default function ReportsOverview() {
         if (prevRouteYearRef.current === null) {
           prevRouteYearRef.current = data.year;
         }
+        if (pendingNavYearRef.current === data.year) {
+          pendingNavYearRef.current = null;
+          const firstWeek = data.months?.[0]?.weeks?.[0]?.week_key;
+          const target =
+            data.current_week_key && data.current_week_key.startsWith(`${data.year}-`)
+              ? data.current_week_key
+              : firstWeek;
+          if (target) {
+            navigate(`/admin/reports/${target}`);
+          }
+        }
       })
       .catch((err) => {
         if (!active) return;
         setTimelineError(err?.message || 'Unable to load timeline.');
+      })
+      .finally(() => {
+        if (active) setLoadingTimeline(false);
       });
     return () => {
       active = false;
     };
-  }, [selectedYear]);
+  }, [selectedYear, timelineRetryKey, navigate]);
 
   const activeWeekKey = isMonthMode ? null : weekKey || timeline?.current_week_key || null;
 
@@ -400,7 +422,7 @@ export default function ReportsOverview() {
     return () => {
       active = false;
     };
-  }, [isMonthMode, activeWeekKey]);
+  }, [isMonthMode, activeWeekKey, overviewRetryKey]);
 
   const triggerHighlight = useCallback((userId) => {
     setHighlightedUserId(userId);
@@ -444,26 +466,15 @@ export default function ReportsOverview() {
     jumpToMemberRow(expandParam);
   }, [isMonthMode, overview, activeWeekKey, expandParam, location.key, jumpToMemberRow]);
 
-  async function handleYearChange(year) {
+  function handleRetryTimeline() {
+    loadedYearRef.current = null;
+    setTimelineRetryKey((n) => n + 1);
+  }
+
+  function handleYearChange(year) {
     prevRouteYearRef.current = year;
+    pendingNavYearRef.current = year;
     setSelectedYear(year);
-    fetchedYearRef.current = year;
-    setTimelineError('');
-    try {
-      const data = await adminApi.getTimeline(year);
-      setTimeline(data);
-      loadedYearRef.current = data.year;
-      const firstWeek = data.months?.[0]?.weeks?.[0]?.week_key;
-      const target =
-        data.current_week_key && data.current_week_key.startsWith(`${year}-`)
-          ? data.current_week_key
-          : firstWeek;
-      if (target) {
-        navigate(`/admin/reports/${target}`);
-      }
-    } catch (err) {
-      setTimelineError(err?.message || 'Unable to switch timeline year.');
-    }
   }
 
   async function handleToggleSeen(reportId, nextSeen) {
@@ -588,6 +599,9 @@ export default function ReportsOverview() {
         onSelectWeek={(wk) => navigate(`/admin/reports/${wk}`)}
         onSelectMonth={(ym) => navigate(`/admin/months/${ym}`)}
         renderWeekMeta={renderAdminWeekMeta}
+        loading={loadingTimeline}
+        error={timelineError}
+        onRetry={handleRetryTimeline}
         footer={
           timeline ? (
             <div className="flex items-center justify-between">
@@ -601,22 +615,41 @@ export default function ReportsOverview() {
       />
 
       <main className="lg:col-span-9 xl:col-span-10 p-6 sm:p-8 bg-[#f9f9fd] min-w-0">
-        {timelineError && (
-          <div
-            role="alert"
-            className="mb-4 max-w-4xl rounded-lg border border-[#f5c2bc] bg-[#fdecea] px-4 py-2.5 text-xs text-[#b42318]"
-          >
-            {timelineError}
-          </div>
-        )}
-
         {isMonthMode ? (
           <MonthlyRollupView yearMonth={yearMonth} />
+        ) : !activeWeekKey && timelineError ? (
+          <section
+            role="alert"
+            className="max-w-4xl bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318] flex flex-wrap items-center justify-between gap-3"
+          >
+            <span>{timelineError}</span>
+            <button
+              type="button"
+              onClick={handleRetryTimeline}
+              className="px-3.5 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#194d79] hover:border-[#194d79] cursor-pointer"
+            >
+              Retry
+            </button>
+          </section>
+        ) : !activeWeekKey && !loadingTimeline ? (
+          <section className="max-w-4xl bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
+            No reporting weeks available.
+          </section>
         ) : loadingOverview ? (
           <div className="py-12 text-sm text-[#515f74]">Loading weekly reports...</div>
         ) : overviewError || !overview ? (
-          <section className="max-w-4xl bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318]">
-            {overviewError || 'Weekly overview not found.'}
+          <section
+            role="alert"
+            className="max-w-4xl bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318] flex flex-wrap items-center justify-between gap-3"
+          >
+            <span>{overviewError || 'Weekly overview not found.'}</span>
+            <button
+              type="button"
+              onClick={() => setOverviewRetryKey((n) => n + 1)}
+              className="px-3.5 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#194d79] hover:border-[#194d79] cursor-pointer"
+            >
+              Retry
+            </button>
           </section>
         ) : (
           <div className="max-w-4xl space-y-5">

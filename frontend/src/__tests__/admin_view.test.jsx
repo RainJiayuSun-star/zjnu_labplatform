@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -491,14 +492,15 @@ const ROSTER_USERS = [
   },
 ];
 
-function renderApp(initialEntries = ['/admin/reports']) {
-  return render(
+function renderApp(initialEntries = ['/admin/reports'], { strictMode = false } = {}) {
+  const tree = (
     <MemoryRouter initialEntries={initialEntries}>
       <AuthProvider>
         <App />
       </AuthProvider>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  return render(strictMode ? <StrictMode>{tree}</StrictMode> : tree);
 }
 
 describe('Admin View', () => {
@@ -854,6 +856,7 @@ describe('Admin View', () => {
     await user.click(screen.getByRole('button', { name: 'Delete Project' }));
     await user.click(screen.getByRole('button', { name: 'Confirm Delete' }));
     await waitFor(() => expect(calls).toContain('DELETE /api/v1/admin/projects/proj-empty'));
+    expect(await screen.findByRole('button', { name: 'Active (1)' })).toBeInTheDocument();
 
     // Open Directions tab with visibility radio pills and Start Active Project
     await user.click(screen.getByRole('button', { name: /Open \(1\)/i }));
@@ -1285,5 +1288,71 @@ describe('Admin View', () => {
     await waitFor(() =>
       expect(within(main).getByText(/Lead: Li Tao/i)).toBeInTheDocument(),
     );
+  });
+
+  it('completes initial load for ReportsOverview under React StrictMode (R01)', async () => {
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') return jsonResponse(makeWeekOverview());
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/admin/reports'], { strictMode: true });
+
+    expect(await screen.findByRole('heading', { name: 'Lab Summary' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Week 51' })).toBeInTheDocument();
+    expect(screen.queryByText(/Loading weekly reports/i)).not.toBeInTheDocument();
+  });
+
+  it('completes initial load for ProjectsManager under React StrictMode (R01)', async () => {
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/users') return jsonResponse(ROSTER_USERS.filter((u) => u.is_active));
+      if (url.pathname === '/api/v1/projects') return jsonResponse([ACTIVE_PROJ_1, ACTIVE_PROJ_EMPTY]);
+      if (url.pathname === '/api/v1/directions') return jsonResponse([OPEN_DIR]);
+      if (url.pathname === '/api/v1/projects/proj-1') return jsonResponse(ACTIVE_PROJ_1);
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/admin/projects'], { strictMode: true });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Teacher Empathy Hyperscanning' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Active (2)' })).toBeInTheDocument();
+    expect(screen.queryByText('No project selected.')).not.toBeInTheDocument();
+  });
+
+  it('surfaces inline timeline load error with Retry instead of infinite loading in ReportsOverview (R16)', async () => {
+    let timelineAttempts = 0;
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') {
+        timelineAttempts += 1;
+        if (timelineAttempts === 1) {
+          return jsonResponse({ detail: 'Timeline service unavailable' }, { status: 500 });
+        }
+        return jsonResponse(makeTimeline());
+      }
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') return jsonResponse(makeWeekOverview());
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/reports']);
+
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts.some((el) => /Timeline service unavailable/i.test(el.textContent))).toBe(true);
+    expect(screen.queryByText(/Loading weekly reports/i)).not.toBeInTheDocument();
+
+    const retryButtons = screen.getAllByRole('button', { name: /Retry/i });
+    await user.click(retryButtons[0]);
+
+    expect(await screen.findByRole('heading', { name: 'Lab Summary' })).toBeInTheDocument();
+    expect(timelineAttempts).toBe(2);
   });
 });

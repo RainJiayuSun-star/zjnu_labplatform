@@ -1,3 +1,10 @@
+export const SESSION_EXPIRED_EVENT = 'labplatform:session-expired';
+
+function isSessionProbeEndpoint(path) {
+  const cleanPath = String(path || '').split('?')[0];
+  return cleanPath.endsWith('/auth/login') || cleanPath.endsWith('/auth/me');
+}
+
 export class ApiError extends Error {
   constructor(status, message, data = null) {
     super(message);
@@ -57,7 +64,7 @@ function prepareRequestInit(options = {}) {
   };
 }
 
-async function parseErrorResponse(response) {
+async function parseErrorResponse(response, path = '') {
   const contentType = response.headers.get('Content-Type') || '';
   let data = null;
   try {
@@ -70,7 +77,22 @@ async function parseErrorResponse(response) {
   } catch {
     data = null;
   }
-  return new ApiError(response.status, extractErrorMessage(data, response.status), data);
+  const error = new ApiError(response.status, extractErrorMessage(data, response.status), data);
+  if (
+    response.status === 401 &&
+    !isSessionProbeEndpoint(path) &&
+    typeof window !== 'undefined'
+  ) {
+    window.dispatchEvent(
+      new CustomEvent(SESSION_EXPIRED_EVENT, {
+        detail: {
+          path: String(path || '').split('?')[0],
+          message: error.message,
+        },
+      }),
+    );
+  }
+  return error;
 }
 
 /**
@@ -81,7 +103,7 @@ export async function apiRequest(path, options = {}) {
   const response = await fetch(`${path}${query}`, init);
 
   if (!response.ok) {
-    throw await parseErrorResponse(response);
+    throw await parseErrorResponse(response, path);
   }
 
   if (response.status === 204) {
@@ -104,7 +126,7 @@ export async function apiDownload(path, options = {}) {
   const response = await fetch(`${path}${query}`, init);
 
   if (!response.ok) {
-    throw await parseErrorResponse(response);
+    throw await parseErrorResponse(response, path);
   }
 
   const disposition = response.headers.get('Content-Disposition') || '';

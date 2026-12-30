@@ -11,6 +11,10 @@ export default function StudentRightRail({
   usersById,
   isAlumni = false,
   loading = false,
+  projectsError = '',
+  directionsError = '',
+  onRetryProjects,
+  onRetryDirections,
   targetWeekKey = null,
   loggedProjectIds,
   selectedProjectId = null,
@@ -43,15 +47,33 @@ export default function StudentRightRail({
           )}
         </div>
 
+        {projectsError && (
+          <div
+            role="alert"
+            className="rounded-lg border border-[#f5c2bc] bg-[#fdecea] px-2.5 py-2 text-xs text-[#b42318] flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="min-w-0 flex-1">{projectsError}</span>
+            {onRetryProjects && (
+              <button
+                type="button"
+                onClick={onRetryProjects}
+                className="shrink-0 font-semibold text-[#194d79] hover:underline cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        )}
+
         {loading && activeProjects.length === 0 ? (
           <p className="text-xs text-[#8a96a8]">Loading projects...</p>
-        ) : activeProjects.length === 0 ? (
+        ) : activeProjects.length === 0 && !projectsError ? (
           <p className="text-xs text-[#8a96a8] leading-relaxed">
             {isAlumni
               ? 'No active projects.'
               : 'No active projects yet. Click + New to create one.'}
           </p>
-        ) : (
+        ) : activeProjects.length > 0 ? (
           <div className="space-y-2.5">
             {activeProjects.map((project) => {
               const alreadyLogged = Boolean(loggedProjectIds?.has(project.id));
@@ -80,7 +102,7 @@ export default function StudentRightRail({
               );
             })}
           </div>
-        )}
+        ) : null}
       </div>
 
       {/* Other Lab Projects — Read-Only Browser (hidden for Alumni) */}
@@ -98,7 +120,9 @@ export default function StudentRightRail({
 
           {showOtherProjects && (
             <div className="space-y-2">
-              {otherProjects.length === 0 ? (
+              {otherProjects.length === 0 && projectsError ? (
+                <p className="text-xs text-[#b42318]">Unable to load other lab projects.</p>
+              ) : otherProjects.length === 0 ? (
                 <p className="text-xs text-[#8a96a8]">No other active lab projects yet.</p>
               ) : (
                 otherProjects.map((project) => {
@@ -139,9 +163,27 @@ export default function StudentRightRail({
 
           {showOpenDirections && (
             <div className="space-y-2">
-              {directions.length === 0 ? (
+              {directionsError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-[#f5c2bc] bg-[#fdecea] px-2.5 py-2 text-xs text-[#b42318] flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span className="min-w-0 flex-1">{directionsError}</span>
+                  {onRetryDirections && (
+                    <button
+                      type="button"
+                      onClick={onRetryDirections}
+                      className="shrink-0 font-semibold text-[#194d79] hover:underline cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {directions.length === 0 && !directionsError ? (
                 <p className="text-xs text-[#8a96a8]">No open directions right now.</p>
-              ) : (
+              ) : directions.length > 0 ? (
                 directions.map((dir) => {
                   const isSel = selectedDirectionId === dir.id;
                   const proposer = usersById?.get(dir.proposed_by)?.name || 'Lab Admin';
@@ -173,7 +215,7 @@ export default function StudentRightRail({
                     </Link>
                   );
                 })
-              )}
+              ) : null}
             </div>
           )}
         </div>
