@@ -126,7 +126,7 @@ export function statusDotClass(item) {
 }
 
 export function statusDotLabel(item, { checkExpected = false } = {}) {
-  if (checkExpected && !item?.expected) return 'Not expected';
+  if (checkExpected && !item?.expected && !item?.submitted) return 'Not expected';
   if (!item?.submitted) return 'Missing';
   if (item.status === 'NEED_PI') return item.request_resolved ? 'Resolved' : 'Need PI';
   if (item.status === 'SLOW') return 'Slow';

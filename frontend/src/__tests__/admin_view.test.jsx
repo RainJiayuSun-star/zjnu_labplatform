@@ -1939,4 +1939,149 @@ describe('Admin View', () => {
     expect(screen.queryByRole('heading', { name: /Key Milestones/i })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Project Updates' })).toBeInTheDocument();
   });
+
+  it('shows early submitted report on a Draft week while keeping Remind and Remind All hidden', async () => {
+    const draftTimeline = makeTimeline({
+      current_week_key: '2026-W51',
+      months: [
+        {
+          year_month: '2026-12',
+          label: 'December 2026',
+          weeks: [
+            {
+              week_key: '2026-W52',
+              week_start: '2026-12-21',
+              week_end: '2026-12-27',
+              bucket_year_month: '2026-12',
+              expected_count: 2,
+              submitted_count: 1,
+              open_need_pi_count: 0,
+              due_tag: 'Draft',
+            },
+          ],
+        },
+      ],
+    });
+
+    const draftWithEarlySubmission = makeWeekOverview({
+      week_key: '2026-W52',
+      week_start: '2026-12-21',
+      week_end: '2026-12-27',
+      lab_summary: {
+        week_key: '2026-W52',
+        coverage_text: 'Based on 1 of 2 submitted reports',
+        counts: {
+          expected: 2,
+          submitted: 1,
+          on_track: 1,
+          slow: 0,
+          need_pi: 0,
+          open_need_pi: 0,
+          resolved_need_pi: 0,
+          missing: 1,
+        },
+        attention_items: [],
+        project_activity: [],
+      },
+      earlier_open_requests: [],
+      needs_your_input: [],
+      member_updates: [
+        {
+          ...makeWeekOverview().member_updates[1],
+          report: {
+            ...makeWeekOverview().member_updates[1].report,
+            id: 'rep-lin-early',
+            week_key: '2026-W52',
+            overall_text: 'Submitted early ahead of conference travel.',
+          },
+        },
+        {
+          ...makeWeekOverview().member_updates[2],
+          user_id: 'stu-li',
+          user_name: 'Li Tao',
+          has_reminder: false,
+        },
+      ],
+    });
+
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(draftTimeline);
+      if (url.pathname === '/api/v1/admin/weeks/2026-W52') return jsonResponse(draftWithEarlySubmission);
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/admin/reports/2026-W52']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
+    expect(await within(screen.getByRole('main')).findByText('Draft')).toBeInTheDocument();
+
+    const summaryCard = screen.getByRole('heading', { name: 'Lab Summary' }).closest('section');
+    expect(within(summaryCard).getByText('On Track')).toBeInTheDocument();
+
+    const memberSection = screen.getByRole('heading', { name: 'Member Updates' }).closest('section');
+    expect(within(memberSection).getByText('Lin Wei')).toBeInTheDocument();
+    expect(
+      within(memberSection).getByText('Submitted early ahead of conference travel.'),
+    ).toBeInTheDocument();
+    expect(
+      within(memberSection).queryByText(/No submissions yet for this upcoming week/i),
+    ).not.toBeInTheDocument();
+    const liRow = document.getElementById('member-row-stu-li');
+    expect(within(liRow).getByText('Li Tao')).toBeInTheDocument();
+    expect(within(liRow).queryByRole('button', { name: /Remind/i })).not.toBeInTheDocument();
+    expect(within(memberSection).queryByRole('button', { name: /Remind/i })).not.toBeInTheDocument();
+  });
+
+  it('labels optional submitted Analytics cells with their actual status instead of Not expected', async () => {
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/analytics') {
+        return jsonResponse({
+          weeks_window: 8,
+          avg_submitted: 0,
+          avg_expected: 0,
+          avg_submission_rate: 0,
+          weeks: [
+            { week_key: '2026-W50', week_start: '2026-12-07', week_end: '2026-12-13', expected_count: 0, submitted_count: 0 },
+            { week_key: '2026-W51', week_start: '2026-12-14', week_end: '2026-12-20', expected_count: 0, submitted_count: 1 },
+          ],
+          matrix: [
+            {
+              user_id: 'stu-opt',
+              user_name: 'Song Mei',
+              avatar_url: null,
+              is_active: true,
+              degree_track: 'Master',
+              cohort_year: 2029,
+              cells: [
+                { week_key: '2026-W50', expected: false, submitted: false, status: null, request_resolved: false, report_id: null },
+                { week_key: '2026-W51', expected: false, submitted: true, status: 'ON_TRACK', request_resolved: false, report_id: 'rep-opt' },
+              ],
+            },
+          ],
+          active_projects: [],
+        });
+      }
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/admin/analytics']);
+    await screen.findByRole('columnheader', { name: 'Member' });
+
+    const songRow = screen.getByText('Song Mei').closest('tr');
+    const notExpectedCell = within(songRow).getByTitle('Song Mei · W50: Not expected');
+    expect(notExpectedCell).toHaveTextContent('—');
+
+    const backfillBtn = within(songRow).getByRole('button', { name: 'Song Mei · W51: On Track' });
+    expect(backfillBtn).toHaveAttribute('title', 'Song Mei · W51: On Track');
+    expect(backfillBtn.getAttribute('aria-label')).not.toMatch(/Not expected/i);
+    expect(backfillBtn.getAttribute('title')).not.toMatch(/Not expected/i);
+
+    const cells = within(songRow).getAllByRole('cell');
+    expect(cells[cells.length - 1]).toHaveTextContent('—');
+    expect(cells[cells.length - 1]).toHaveAttribute('title', '1 submitted (none expected)');
+  });
 });

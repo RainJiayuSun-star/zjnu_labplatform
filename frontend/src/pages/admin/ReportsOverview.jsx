@@ -1043,7 +1043,7 @@ export default function ReportsOverview() {
                 </div>
               </div>
 
-              {hideRemindButtons ? (
+              {hideKpiGrid ? (
                 <p className="py-3 text-sm text-[#8a96a8]">
                   {isDraftWeek
                     ? 'No submissions yet for this upcoming week.'
@@ -1085,27 +1085,31 @@ export default function ReportsOverview() {
                               <div className="md:col-span-4 italic">Not submitted yet</div>
                               <div className="md:col-span-3">—</div>
                               <div className="md:col-span-2 md:text-right">
-                                <button
-                                  type="button"
-                                  disabled={row.has_reminder || remindBusyKey === row.user_id}
-                                  onClick={() => handleRemind(row.user_id)}
-                                  title={
-                                    row.has_reminder
-                                      ? 'In-app reminder already sent (no email or WeChat message sent)'
-                                      : 'Send in-app reminder only (no email or WeChat message sent)'
-                                  }
-                                  className={`text-xs font-medium whitespace-nowrap ${
-                                    row.has_reminder
-                                      ? 'text-[#8a96a8] cursor-not-allowed'
-                                      : 'text-[#376593] hover:text-[#194d79] cursor-pointer disabled:opacity-60'
-                                  }`}
-                                >
-                                  {remindBusyKey === row.user_id
-                                    ? 'Sending...'
-                                    : row.has_reminder
-                                      ? 'In-app reminder sent'
-                                      : 'Remind (in-app)'}
-                                </button>
+                                {!hideRemindButtons ? (
+                                  <button
+                                    type="button"
+                                    disabled={row.has_reminder || remindBusyKey === row.user_id}
+                                    onClick={() => handleRemind(row.user_id)}
+                                    title={
+                                      row.has_reminder
+                                        ? 'In-app reminder already sent (no email or WeChat message sent)'
+                                        : 'Send in-app reminder only (no email or WeChat message sent)'
+                                    }
+                                    className={`text-xs font-medium whitespace-nowrap ${
+                                      row.has_reminder
+                                        ? 'text-[#8a96a8] cursor-not-allowed'
+                                        : 'text-[#376593] hover:text-[#194d79] cursor-pointer disabled:opacity-60'
+                                    }`}
+                                  >
+                                    {remindBusyKey === row.user_id
+                                      ? 'Sending...'
+                                      : row.has_reminder
+                                        ? 'In-app reminder sent'
+                                        : 'Remind (in-app)'}
+                                  </button>
+                                ) : (
+                                  '—'
+                                )}
                               </div>
                             </div>
                           );
