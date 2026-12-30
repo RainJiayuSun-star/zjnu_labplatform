@@ -652,9 +652,11 @@ async def test_reminder_flow_and_fixed_lab_summary_and_4w_dots(
     assert ls["counts"]["need_pi"] == 1
     assert ls["counts"]["missing"] == 1
     assert ls["coverage_text"] == "Based on 3 of 4 submitted reports (+1 additional report)"
+    # attention_items owns SLOW only; Needs Your Input owns NEED_PI.
     attention_ids = [a["user_id"] for a in ls["attention_items"]]
-    assert str(lin.id) in attention_ids
+    assert str(lin.id) not in attention_ids
     assert str(zhao.id) in attention_ids
+    assert [n["user_id"] for n in overview["needs_your_input"]] == [str(lin.id)]
     assert len(ls["project_activity"]) == 1
     pa = ls["project_activity"][0]
     assert pa["project_id"] == str(proj.id)
@@ -1478,3 +1480,351 @@ async def test_direct_update_count_4w_excludes_future_drafted_week_updates(
     analytics = (await client.get("/api/v1/admin/analytics?weeks=4")).json()
     proj_row = next(p for p in analytics["active_projects"] if p["project_id"] == str(project.id))
     assert proj_row["direct_update_count_4w"] == 1
+
+
+@pytest.mark.asyncio
+async def test_student_timeline_and_monthly_respect_reporting_periods_for_alumni_and_non_reporting_admin(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.models import ReportingPeriod
+    from app.services import reports as reports_service
+
+    fixed_now = datetime(2026, 12, 23, 10, 0, tzinfo=TZ_SHANGHAI)  # 2026-W52
+    monkeypatch.setattr(reports_service, "now_shanghai", lambda: fixed_now)
+
+    await _create_user(
+        db_session,
+        email="pi.period@zjnu.edu.cn",
+        name="Dr. Sun",
+        role=UserRole.ADMIN,
+        participates_in_reports=False,
+    )
+    alumni = User(
+        email="al.period@zjnu.edu.cn",
+        password_hash=hash_password(PASSWORD),
+        name="Wu Jing",
+        role=UserRole.STUDENT,
+        is_active=False,
+        participates_in_reports=False,
+        must_change_password=False,
+        joined_at=datetime(2025, 9, 1, 9, 0, tzinfo=TZ_SHANGHAI),
+        deactivated_at=datetime(2026, 12, 16, 9, 0, tzinfo=TZ_SHANGHAI),
+    )
+    alumni_empty = User(
+        email="al.empty@zjnu.edu.cn",
+        password_hash=hash_password(PASSWORD),
+        name="Zhang Hao",
+        role=UserRole.STUDENT,
+        is_active=False,
+        participates_in_reports=False,
+        must_change_password=False,
+        joined_at=datetime(2025, 9, 1, 9, 0, tzinfo=TZ_SHANGHAI),
+        deactivated_at=datetime(2026, 6, 15, 9, 0, tzinfo=TZ_SHANGHAI),
+    )
+    db_session.add_all([alumni, alumni_empty])
+    await db_session.flush()
+    db_session.add(
+        ReportingPeriod(
+            user_id=alumni.id,
+            started_week_key="2026-W49",
+            ended_week_key="2026-W50",
+        )
+    )
+    for wk in ("2026-W49", "2026-W50"):
+        wi = week_info_from_key(wk)
+        db_session.add(
+            WeeklyReport(
+                user_id=alumni.id,
+                week_key=wk,
+                week_start=wi.week_start,
+                week_end=wi.week_end,
+                bucket_year_month=wi.bucket_year_month,
+                overall_text=f"Alumni report {wk}",
+                status=ReportStatus.ON_TRACK,
+            )
+        )
+    await db_session.commit()
+
+    # Alumni with reports in W49 and W50
+    await _login(client, "al.period@zjnu.edu.cn")
+    tl = (await client.get("/api/v1/me/timeline?year=2026")).json()
+    assert tl["default_week_key"] == "2026-W50"
+    assert tl["tenure_end_year"] == 2026
+    weeks_by_key = {w["week_key"]: w for m in tl["months"] for w in m["weeks"]}
+    assert weeks_by_key["2026-W49"]["expected"] is True
+    assert weeks_by_key["2026-W50"]["expected"] is True
+    assert weeks_by_key["2026-W51"]["expected"] is False
+    assert weeks_by_key["2026-W51"]["due_tag"] is None
+    assert weeks_by_key["2026-W52"]["expected"] is False
+    assert weeks_by_key["2026-W52"]["due_tag"] is None
+
+    mo = (await client.get("/api/v1/me/months/2026-12")).json()
+    assert mo["total_weeks"] == 2
+    assert mo["submitted_weeks"] == 2
+    assert mo["counts"]["missing"] == 0
+    mo_weeks = {w["week_key"]: w for w in mo["weeks"]}
+    assert mo_weeks["2026-W51"]["expected"] is False
+    assert mo_weeks["2026-W51"]["due_tag"] is None
+    assert mo_weeks["2026-W52"]["expected"] is False
+    assert mo_weeks["2026-W52"]["due_tag"] is None
+
+    wk51 = (await client.get("/api/v1/me/reports/2026-W51")).json()
+    assert wk51["due_tag"] is None
+
+    # Alumni with 0 reports falls back to current_week_key
+    await _login(client, "al.empty@zjnu.edu.cn")
+    tl_empty = (await client.get("/api/v1/me/timeline?year=2026")).json()
+    assert tl_empty["default_week_key"] == "2026-W52"
+    assert tl_empty["tenure_end_year"] == 2026
+
+    # Non-reporting Admin sees expected=False, due_tag=None on elapsed weeks, missing=0
+    await _login(client, "pi.period@zjnu.edu.cn")
+    adm_tl = (await client.get("/api/v1/me/timeline?year=2026")).json()
+    assert adm_tl["default_week_key"] == "2026-W52"
+    assert adm_tl["tenure_end_year"] is None
+    adm_weeks = {w["week_key"]: w for m in adm_tl["months"] for w in m["weeks"]}
+    for wk in ("2026-W49", "2026-W50", "2026-W51", "2026-W52"):
+        assert adm_weeks[wk]["expected"] is False
+        assert adm_weeks[wk]["due_tag"] is None
+
+    adm_mo = (await client.get("/api/v1/me/months/2026-12")).json()
+    assert adm_mo["total_weeks"] == 0
+    assert adm_mo["submitted_weeks"] == 0
+    assert adm_mo["counts"]["missing"] == 0
+
+
+@pytest.mark.asyncio
+async def test_admin_week_overview_surfaces_earlier_open_requests_and_clean_summary_text(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.models import ProjectUpdate
+    from app.services import reports as reports_service
+
+    fixed_now = datetime(2026, 12, 23, 10, 0, tzinfo=TZ_SHANGHAI)  # 2026-W52
+    monkeypatch.setattr(reports_service, "now_shanghai", lambda: fixed_now)
+
+    await _create_user(
+        db_session,
+        email="pi.earlier@zjnu.edu.cn",
+        name="Dr. Sun",
+        role=UserRole.ADMIN,
+        participates_in_reports=False,
+    )
+    lin = await _create_user(
+        db_session, email="lin.earlier@zjnu.edu.cn", name="Lin Wei", started_week_key="2026-W50"
+    )
+    zhao = await _create_user(
+        db_session, email="zhao.earlier@zjnu.edu.cn", name="Zhao Lei", started_week_key="2026-W50"
+    )
+    chen = await _create_user(
+        db_session, email="chen.earlier@zjnu.edu.cn", name="Chen Yu", started_week_key="2026-W50"
+    )
+    proj, stage = await _create_project(
+        db_session,
+        creator=lin,
+        title="Teacher Empathy Hyperscanning",
+        members=[(lin, MemberRole.LEAD), (chen, MemberRole.COLLABORATOR)],
+        stage_name="Stage 2",
+    )
+
+    def _make_rep(user: User, wk: str, status: ReportStatus, *, overall: str, blocker: str | None = None, resolved: bool = False):
+        wi = week_info_from_key(wk)
+        return WeeklyReport(
+            user_id=user.id,
+            week_key=wk,
+            week_start=wi.week_start,
+            week_end=wi.week_end,
+            bucket_year_month=wi.bucket_year_month,
+            overall_text=overall,
+            status=status,
+            blocker_text=blocker,
+            request_resolved=resolved,
+        )
+
+    db_session.add_all(
+        [
+            _make_rep(zhao, "2026-W50", ReportStatus.NEED_PI, overall="W50 issue", blocker="Need W50 help"),
+            _make_rep(lin, "2026-W51", ReportStatus.NEED_PI, overall="W51 Lin", blocker="Need W51 Lin"),
+            _make_rep(chen, "2026-W51", ReportStatus.NEED_PI, overall="W51 Chen", blocker="Need W51 Chen"),
+            _make_rep(
+                zhao,
+                "2026-W51",
+                ReportStatus.NEED_PI,
+                overall="W51 resolved",
+                blocker="Already fixed",
+                resolved=True,
+            ),
+        ]
+    )
+    rep_w52_need = _make_rep(
+        lin, "2026-W52", ReportStatus.NEED_PI, overall="Need probe sign-off", blocker="Approve probe"
+    )
+    rep_w52_resolved = _make_rep(
+        chen,
+        "2026-W52",
+        ReportStatus.NEED_PI,
+        overall="Resolved W52 request",
+        blocker="Done already",
+        resolved=True,
+    )
+    rep_w52_slow = _make_rep(
+        zhao, "2026-W52", ReportStatus.SLOW, overall="Recruitment slowed by exams."
+    )
+    db_session.add_all([rep_w52_need, rep_w52_resolved, rep_w52_slow])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            ProjectUpdate(
+                report_id=rep_w52_need.id,
+                project_id=proj.id,
+                stage_id=stage.id,
+                stage_label=stage.name,
+                body_text="Flagged Channel 12.",
+            ),
+            ProjectUpdate(
+                report_id=rep_w52_resolved.id,
+                project_id=proj.id,
+                stage_id=stage.id,
+                stage_label=stage.name,
+                body_text="Coded Cohort B.",
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    await _login(client, "pi.earlier@zjnu.edu.cn")
+    overview = (await client.get("/api/v1/admin/weeks/2026-W52")).json()
+
+    # Earlier open requests strictly before 2026-W52, newest-first, unresolved only
+    assert overview["earlier_open_requests"] == [
+        {
+            "week_key": "2026-W51",
+            "week_start": "2026-12-14",
+            "week_end": "2026-12-20",
+            "open_count": 2,
+            "member_names": ["Chen Yu", "Lin Wei"],
+        },
+        {
+            "week_key": "2026-W50",
+            "week_start": "2026-12-07",
+            "week_end": "2026-12-13",
+            "open_count": 1,
+            "member_names": ["Zhao Lei"],
+        },
+    ]
+
+    # attention_items owns SLOW only (excludes open & resolved NEED_PI), no redundant prefix
+    attention = overview["lab_summary"]["attention_items"]
+    assert len(attention) == 1
+    assert attention[0]["user_id"] == str(zhao.id)
+    assert attention[0]["status"] == "SLOW"
+    assert attention[0]["summary_text"] == "Recruitment slowed by exams."
+    assert not attention[0]["summary_text"].startswith("Slow: ")
+    assert not attention[0]["summary_text"].startswith("Need PI: ")
+
+    # project_activity summary_text does NOT repeat project_title
+    pa = overview["lab_summary"]["project_activity"][0]
+    assert pa["project_title"] == "Teacher Empathy Hyperscanning"
+    assert "Teacher Empathy Hyperscanning" not in pa["summary_text"]
+    assert "2 updates logged" in pa["summary_text"]
+    assert "Stage 2" in pa["summary_text"]
+
+
+@pytest.mark.asyncio
+async def test_monthly_summaries_include_chronological_overall_updates_for_overall_only_reporters(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import reports as reports_service
+
+    fixed_now = datetime(2026, 12, 23, 10, 0, tzinfo=TZ_SHANGHAI)  # 2026-W52
+    monkeypatch.setattr(reports_service, "now_shanghai", lambda: fixed_now)
+
+    await _create_user(
+        db_session,
+        email="pi.overall@zjnu.edu.cn",
+        name="Dr. Sun",
+        role=UserRole.ADMIN,
+        participates_in_reports=False,
+    )
+    stu = await _create_user(
+        db_session,
+        email="stu.overall@zjnu.edu.cn",
+        name="Zhou Min",
+        started_week_key="2026-W49",
+    )
+    await db_session.commit()
+
+    await _login(client, "stu.overall@zjnu.edu.cn")
+    assert (
+        await client.put(
+            "/api/v1/me/reports/2026-W51",
+            json={
+                "overall_text": "Second overall-only note.",
+                "status": "NEED_PI",
+                "blocker_text": "Need ethics feedback.",
+            },
+        )
+    ).status_code == 200
+    assert (
+        await client.put(
+            "/api/v1/me/reports/2026-W49",
+            json={
+                "overall_text": "First overall-only note.",
+                "status": "ON_TRACK",
+            },
+        )
+    ).status_code == 200
+
+    me_m = (await client.get("/api/v1/me/months/2026-12")).json()
+    assert me_m["project_updates"] == []
+    assert [
+        (
+            u["week_key"],
+            u["week_start"],
+            u["week_end"],
+            u["user_id"],
+            u["user_name"],
+            u["status"],
+            u["request_resolved"],
+            u["overall_text"],
+        )
+        for u in me_m["overall_updates"]
+    ] == [
+        (
+            "2026-W49",
+            "2026-11-30",
+            "2026-12-06",
+            str(stu.id),
+            "Zhou Min",
+            "ON_TRACK",
+            False,
+            "First overall-only note.",
+        ),
+        (
+            "2026-W51",
+            "2026-12-14",
+            "2026-12-20",
+            str(stu.id),
+            "Zhou Min",
+            "NEED_PI",
+            False,
+            "Second overall-only note.",
+        ),
+    ]
+
+    await _login(client, "pi.overall@zjnu.edu.cn")
+    ad_m = (await client.get("/api/v1/admin/months/2026-12")).json()
+    assert ad_m["project_updates"] == []
+    assert [u["overall_text"] for u in ad_m["overall_updates"]] == [
+        "First overall-only note.",
+        "Second overall-only note.",
+    ]
+    assert ad_m["overall_updates"][0]["user_name"] == "Zhou Min"
+    assert ad_m["overall_updates"][1]["status"] == "NEED_PI"
+    assert ad_m["overall_updates"][1]["request_resolved"] is False

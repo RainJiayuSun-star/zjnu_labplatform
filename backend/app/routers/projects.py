@@ -40,9 +40,11 @@ from app.services.auth import (
 from app.services.calendar import now_shanghai
 from app.services.directions import build_direction_out
 from app.services.projects import (
+    DEFAULT_NOTES_LIMIT,
     build_project_detail,
     build_project_summaries,
     build_project_summary_for_viewer,
+    compute_stage_progress,
     create_project_record,
     demote_project_with_direction,
     get_membership,
@@ -154,6 +156,7 @@ async def create_project(
 @router.get("/api/v1/projects/{project_id}", response_model=ProjectDetailOut)
 async def get_project_detail(
     project_id: UUID,
+    notes_limit: int = Query(default=DEFAULT_NOTES_LIMIT, ge=1, le=100),
     user: User = Depends(allow_password_change_only_if_forced),
     db: AsyncSession = Depends(get_db),
 ) -> ProjectDetailOut:
@@ -173,7 +176,7 @@ async def get_project_detail(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found",
         )
-    return await build_project_detail(db, project, user, membership)
+    return await build_project_detail(db, project, user, membership, notes_limit=notes_limit)
 
 
 @router.patch("/api/v1/projects/{project_id}", response_model=ProjectDetailOut)
@@ -203,7 +206,7 @@ async def update_project(
     before = serialize_project_audit(project)
     changed = False
 
-    for field_name in ("title", "thesis", "proposal_note", "progress_value"):
+    for field_name in ("title", "thesis", "proposal_note"):
         if field_name not in fields_set:
             continue
         new_val = getattr(payload, field_name)
@@ -218,15 +221,28 @@ async def update_project(
             project.status = new_status
             changed = True
         if new_status == ProjectStatus.COMPLETED:
-            if project.progress_value != 100:
-                project.progress_value = 100
-                changed = True
             if old_status != ProjectStatus.COMPLETED or project.completed_at is None:
                 project.completed_at = now_shanghai().date()
                 changed = True
         elif old_status == ProjectStatus.COMPLETED and new_status == ProjectStatus.ACTIVE:
             project.completed_at = None
             changed = True
+
+    stages = list(
+        (
+            await db.execute(
+                select(ProjectStage)
+                .where(ProjectStage.project_id == project.id)
+                .order_by(ProjectStage.position.asc(), ProjectStage.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    recomputed_progress = compute_stage_progress(stages, project.status)
+    if project.progress_value != recomputed_progress:
+        project.progress_value = recomputed_progress
+        changed = True
 
     if changed:
         record_audit(
@@ -366,6 +382,9 @@ async def replace_project_stages(
             resulting.append(row)
 
     await db.flush()
+    old_progress = project.progress_value
+    project.progress_value = compute_stage_progress(resulting, project.status)
+    await db.flush()
     after_snapshot = [
         {
             "id": str(s.id),
@@ -382,8 +401,8 @@ async def replace_project_stages(
         action="project.stages.replace",
         entity_type="project",
         entity_id=project.id,
-        before={"stages": before_snapshot},
-        after={"stages": after_snapshot},
+        before={"stages": before_snapshot, "progress_value": old_progress},
+        after={"stages": after_snapshot, "progress_value": project.progress_value},
     )
     await db.commit()
     return resulting

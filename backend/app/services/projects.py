@@ -5,7 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -38,7 +38,21 @@ from app.services.audit import record_audit
 from app.services.calendar import now_shanghai, week_info_for_date
 
 DEFAULT_INITIAL_STAGE_NAME = "Literature Review"
-_OVERALL_PROGRESS_LIMIT = 100
+DEFAULT_NOTES_LIMIT = 20
+
+
+def compute_stage_progress(
+    stages: Sequence[ProjectStage],
+    status: ProjectStatus,
+) -> int:
+    if status == ProjectStatus.COMPLETED:
+        return 100
+    total = len(stages)
+    if total == 0:
+        return 15
+    done = sum(1 for s in stages if s.status == StageStatus.DONE)
+    active = sum(1 for s in stages if s.status == StageStatus.ACTIVE)
+    return max(12, min(95, round(100 * (done + 0.4 * active) / total)))
 
 
 def is_active_admin(user: User) -> bool:
@@ -327,8 +341,12 @@ async def _load_team_notes(
     include_updates: bool,
     include_overall_progress: bool,
     require_shared_overall: bool,
-) -> list[ProjectTeamNoteOut]:
-    notes: list[ProjectTeamNoteOut] = []
+    notes_limit: int = DEFAULT_NOTES_LIMIT,
+) -> tuple[list[ProjectTeamNoteOut], list[ProjectTeamNoteOut], bool, bool]:
+    explicit_updates: list[ProjectTeamNoteOut] = []
+    general_context: list[ProjectTeamNoteOut] = []
+    has_more_explicit = False
+    has_more_general = False
 
     if include_updates:
         update_rows = (
@@ -337,11 +355,17 @@ async def _load_team_notes(
                 .join(WeeklyReport, WeeklyReport.id == ProjectUpdate.report_id)
                 .join(User, User.id == WeeklyReport.user_id)
                 .where(ProjectUpdate.project_id == project_id)
-                .order_by(WeeklyReport.week_start.desc(), ProjectUpdate.created_at.desc())
+                .order_by(
+                    WeeklyReport.week_start.desc(),
+                    ProjectUpdate.created_at.desc(),
+                    ProjectUpdate.id.desc(),
+                )
+                .limit(notes_limit + 1)
             )
         ).all()
-        for pu, report, author in update_rows:
-            notes.append(
+        has_more_explicit = len(update_rows) > notes_limit
+        for pu, report, author in update_rows[:notes_limit]:
+            explicit_updates.append(
                 ProjectTeamNoteOut(
                     id=pu.id,
                     kind="project_update",
@@ -353,6 +377,7 @@ async def _load_team_notes(
                     report_id=report.id,
                     week_key=report.week_key,
                     week_start=report.week_start,
+                    week_year=int(report.week_key[:4]),
                     stage_id=pu.stage_id,
                     stage_label=pu.stage_label,
                     share_with_teammates=None,
@@ -361,22 +386,34 @@ async def _load_team_notes(
             )
 
     if include_overall_progress and member_user_ids:
+        duplicate_explicit = exists(
+            select(1).where(
+                ProjectUpdate.report_id == WeeklyReport.id,
+                ProjectUpdate.project_id == project_id,
+                func.btrim(ProjectUpdate.body_text) == func.btrim(WeeklyReport.overall_text),
+            )
+        )
         overall_stmt = (
             select(WeeklyReport, User)
             .join(User, User.id == WeeklyReport.user_id)
-            .where(WeeklyReport.user_id.in_(member_user_ids))
+            .where(
+                WeeklyReport.user_id.in_(member_user_ids),
+                func.btrim(WeeklyReport.overall_text) != "",
+                ~duplicate_explicit,
+            )
         )
         if require_shared_overall:
             overall_stmt = overall_stmt.where(WeeklyReport.share_with_teammates.is_(True))
         overall_stmt = overall_stmt.order_by(
-            WeeklyReport.week_start.desc(), WeeklyReport.submitted_at.desc()
-        ).limit(_OVERALL_PROGRESS_LIMIT)
+            WeeklyReport.week_start.desc(),
+            WeeklyReport.submitted_at.desc(),
+            WeeklyReport.id.desc(),
+        ).limit(notes_limit + 1)
 
         overall_rows = (await db.execute(overall_stmt)).all()
-        for report, author in overall_rows:
-            if not report.overall_text or not report.overall_text.strip():
-                continue
-            notes.append(
+        has_more_general = len(overall_rows) > notes_limit
+        for report, author in overall_rows[:notes_limit]:
+            general_context.append(
                 ProjectTeamNoteOut(
                     id=report.id,
                     kind="overall_progress",
@@ -388,6 +425,7 @@ async def _load_team_notes(
                     report_id=report.id,
                     week_key=report.week_key,
                     week_start=report.week_start,
+                    week_year=int(report.week_key[:4]),
                     stage_id=None,
                     stage_label=None,
                     share_with_teammates=report.share_with_teammates,
@@ -395,15 +433,7 @@ async def _load_team_notes(
                 )
             )
 
-    notes.sort(
-        key=lambda n: (
-            n.week_start,
-            n.created_at,
-            1 if n.kind == "project_update" else 0,
-        ),
-        reverse=True,
-    )
-    return notes
+    return explicit_updates, general_context, has_more_explicit, has_more_general
 
 
 async def build_project_detail(
@@ -411,6 +441,8 @@ async def build_project_detail(
     project: Project,
     viewer: User,
     membership: ProjectMember | None,
+    *,
+    notes_limit: int = DEFAULT_NOTES_LIMIT,
 ) -> ProjectDetailOut:
     admin_view = is_active_admin(viewer)
     is_member = membership is not None
@@ -446,39 +478,61 @@ async def build_project_detail(
     )
 
     if admin_view:
-        team_notes = await _load_team_notes(
-            db,
-            project_id=project.id,
-            member_user_ids=[m.user_id for m in members],
-            include_updates=True,
-            include_overall_progress=True,
-            require_shared_overall=False,
+        explicit_updates, general_context, has_more_explicit, has_more_general = (
+            await _load_team_notes(
+                db,
+                project_id=project.id,
+                member_user_ids=[m.user_id for m in members],
+                include_updates=True,
+                include_overall_progress=True,
+                require_shared_overall=False,
+                notes_limit=notes_limit,
+            )
         )
         summary_dict = await build_project_recent_summary(db, project.id)
         recent_summary: ProjectRecentSummaryOut | None = ProjectRecentSummaryOut(**summary_dict)
     elif viewer.is_active and is_member:
-        team_notes = await _load_team_notes(
-            db,
-            project_id=project.id,
-            member_user_ids=[m.user_id for m in members],
-            include_updates=True,
-            include_overall_progress=True,
-            require_shared_overall=True,
+        explicit_updates, general_context, has_more_explicit, has_more_general = (
+            await _load_team_notes(
+                db,
+                project_id=project.id,
+                member_user_ids=[m.user_id for m in members],
+                include_updates=True,
+                include_overall_progress=True,
+                require_shared_overall=True,
+                notes_limit=notes_limit,
+            )
         )
         recent_summary = None
     elif not viewer.is_active and is_member:
-        team_notes = await _load_team_notes(
-            db,
-            project_id=project.id,
-            member_user_ids=[],
-            include_updates=True,
-            include_overall_progress=False,
-            require_shared_overall=True,
+        explicit_updates, general_context, has_more_explicit, has_more_general = (
+            await _load_team_notes(
+                db,
+                project_id=project.id,
+                member_user_ids=[],
+                include_updates=True,
+                include_overall_progress=False,
+                require_shared_overall=True,
+                notes_limit=notes_limit,
+            )
         )
         recent_summary = None
     else:
-        team_notes = []
+        explicit_updates = []
+        general_context = []
+        has_more_explicit = False
+        has_more_general = False
         recent_summary = None
+
+    team_notes = sorted(
+        [*explicit_updates, *general_context],
+        key=lambda n: (
+            n.week_start,
+            n.created_at,
+            1 if n.kind == "project_update" else 0,
+        ),
+        reverse=True,
+    )
 
     summary = _to_project_summary(
         project,
@@ -495,6 +549,10 @@ async def build_project_detail(
         stages=[ProjectStageOut.model_validate(s) for s in stages],
         references=[ProjectReferenceOut.model_validate(r) for r in references],
         team_notes=team_notes,
+        explicit_updates=explicit_updates,
+        general_context=general_context,
+        has_more_explicit=has_more_explicit,
+        has_more_general=has_more_general,
         recent_summary=recent_summary,
     )
 
@@ -506,44 +564,48 @@ async def create_project_record(
     title: str,
     thesis: str = "",
     proposal_note: str = "",
-    progress_value: int = 15,
+    progress_value: int | None = None,
     origin_direction_id: UUID | None = None,
     stages: Sequence[ProjectStageInput] | None = None,
     initial_members: Sequence[tuple[UUID, MemberRole]] | None = None,
 ) -> Project:
+    del progress_value  # Derived strictly from stages and status.
     project = Project(
         title=title,
         thesis=thesis,
         proposal_note=proposal_note,
         status=ProjectStatus.ACTIVE,
-        progress_value=progress_value,
+        progress_value=15,
         origin_direction_id=origin_direction_id,
         created_by=created_by.id,
     )
     db.add(project)
     await db.flush()
 
-    if stages:
+    created_stages: list[ProjectStage] = []
+    if stages is not None:
         for idx, stage in enumerate(stages):
-            db.add(
-                ProjectStage(
-                    project_id=project.id,
-                    position=idx,
-                    name=stage.name,
-                    timeframe_label=stage.timeframe_label,
-                    status=stage.status,
-                )
-            )
-    else:
-        db.add(
-            ProjectStage(
+            row = ProjectStage(
                 project_id=project.id,
-                position=0,
-                name=DEFAULT_INITIAL_STAGE_NAME,
-                timeframe_label="",
-                status=StageStatus.ACTIVE,
+                position=idx,
+                name=stage.name,
+                timeframe_label=stage.timeframe_label,
+                status=stage.status,
             )
+            db.add(row)
+            created_stages.append(row)
+    else:
+        default_stage = ProjectStage(
+            project_id=project.id,
+            position=0,
+            name=DEFAULT_INITIAL_STAGE_NAME,
+            timeframe_label="",
+            status=StageStatus.ACTIVE,
         )
+        db.add(default_stage)
+        created_stages.append(default_stage)
+
+    project.progress_value = compute_stage_progress(created_stages, project.status)
 
     members_to_add = (
         list(initial_members)
