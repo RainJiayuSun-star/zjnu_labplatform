@@ -1353,6 +1353,89 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(within(w50Btn).queryByText('Edited')).not.toBeInTheDocument();
   });
 
+  it('renders visible EDITED marker and sr-only labels for compact timeline statuses', async () => {
+    setupDefaultMocks({
+      timeline: makeTimeline({
+        months: [
+          {
+            year_month: '2026-12',
+            label: 'December 2026',
+            weeks: [
+              {
+                week_key: '2026-W51',
+                week_start: '2026-12-14',
+                week_end: '2026-12-20',
+                bucket_year_month: '2026-12',
+                submitted: true,
+                expected: true,
+                status: 'ON_TRACK',
+                due_tag: null,
+                has_reminder: false,
+                seen_by_admin: true,
+                request_resolved: false,
+                edited_after_seen: true,
+              },
+              {
+                week_key: '2026-W50',
+                week_start: '2026-12-07',
+                week_end: '2026-12-13',
+                bucket_year_month: '2026-12',
+                submitted: true,
+                expected: true,
+                status: 'ON_TRACK',
+                due_tag: null,
+                has_reminder: false,
+                seen_by_admin: true,
+                request_resolved: false,
+                edited_after_seen: false,
+              },
+            ],
+          },
+        ],
+      }),
+    });
+
+    renderApp(['/student/weeks/2026-W51']);
+    expect(await screen.findByRole('heading', { name: 'Week 51' })).toBeInTheDocument();
+
+    const timelineNav = screen.getByRole('navigation', { name: /timeline months and weeks/i });
+    const w51Btn = await within(timelineNav).findByRole('button', { name: /W51/i });
+    const editedSvg = w51Btn.querySelector('svg[aria-hidden="true"]');
+    expect(editedSvg).not.toBeNull();
+    expect(editedSvg.querySelectorAll('circle').length).toBeGreaterThanOrEqual(2);
+    expect(within(w51Btn).getByText('Edited since seen')).toBeInTheDocument();
+
+    const w50Btn = await within(timelineNav).findByRole('button', { name: /W50/i });
+    expect(within(w50Btn).getByText('Seen')).toBeInTheDocument();
+  });
+
+  it('caps both StudentLayout sidebars at 340px and clamps oversized saved widths', async () => {
+    window.localStorage.setItem(
+      'labplatform_student_left_sidebar',
+      JSON.stringify({ collapsed: false, width: 420 }),
+    );
+    window.localStorage.setItem(
+      'labplatform_student_right_sidebar',
+      JSON.stringify({ collapsed: false, width: 410 }),
+    );
+    setupDefaultMocks();
+
+    try {
+      renderApp(['/student/weeks/2026-W51']);
+      expect(await screen.findByRole('heading', { name: 'Week 51' })).toBeInTheDocument();
+
+      const leftHandle = screen.getByRole('separator', { name: 'Resize sidebar' });
+      const rightHandle = screen.getByRole('separator', { name: 'Resize projects sidebar' });
+      expect(leftHandle).toHaveAttribute('aria-valuemax', '340');
+      expect(leftHandle).toHaveAttribute('aria-valuenow', '340');
+      expect(rightHandle).toHaveAttribute('aria-valuemax', '340');
+      expect(rightHandle).toHaveAttribute('aria-valuenow', '340');
+    } finally {
+      window.localStorage.removeItem('labplatform_student_left_sidebar');
+      window.localStorage.removeItem('labplatform_student_right_sidebar');
+    }
+  });
+
   it('renders StudentMonthlySummary chronological Overall Progress when project_updates is empty and guards zero/excess total_weeks', async () => {
     setupDefaultMocks({
       monthSummaries: {

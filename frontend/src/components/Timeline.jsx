@@ -307,9 +307,7 @@ export default function Timeline({
                               className={`shrink-0 w-auto lg:w-full text-left px-2.5 py-1.5 rounded-lg text-xs leading-snug transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                                 isActive
                                   ? 'bg-[#eef4f9] text-[#194d79]'
-                                  : isCurrentWeek
-                                    ? 'text-[#1c2430] hover:bg-[#f4f6fa]'
-                                    : 'text-[#1c2430] hover:bg-[#f4f6fa]'
+                                  : 'text-[#1c2430] hover:bg-[#f4f6fa]'
                               }`}
                             >
                               <div className="flex items-center gap-2 min-w-0">

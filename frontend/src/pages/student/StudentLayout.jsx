@@ -23,6 +23,15 @@ function getJoinedYear(joinedAt) {
   return d.getFullYear();
 }
 
+function renderCompactMarker(status, label) {
+  return (
+    <span title={label} className="inline-flex items-center">
+      <StatusMarker status={status} size="sm" />
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
 function renderStudentWeekMeta(week) {
   if (!week.submitted && week.expected !== false && week.has_reminder) {
     return (
@@ -36,21 +45,21 @@ function renderStudentWeekMeta(week) {
       return <StatusPill status="NEED_PI" resolved={false} />;
     }
     if (week.seen_by_admin && week.edited_after_seen) {
-      return <span title="Edited since seen"><StatusMarker status="EDITED" size="sm" /></span>;
+      return renderCompactMarker('EDITED', 'Edited since seen');
     }
     if (week.seen_by_admin) {
-      return <span title="Seen"><StatusMarker status="RESOLVED" size="sm" /></span>;
+      return renderCompactMarker('RESOLVED', 'Seen');
     }
     if (week.status === 'NEED_PI') {
-      return <span title="Resolved"><StatusMarker status="RESOLVED" size="sm" /></span>;
+      return renderCompactMarker('RESOLVED', 'Resolved');
     }
     if (week.status === 'SLOW') {
-      return <span title="Slow"><StatusMarker status="SLOW" size="sm" /></span>;
+      return renderCompactMarker('SLOW', 'Slow');
     }
     if (week.status === 'ON_TRACK') {
-      return <span title="On Track"><StatusMarker status="ON_TRACK" size="sm" /></span>;
+      return renderCompactMarker('ON_TRACK', 'On Track');
     }
-    return <span title="Saved"><StatusMarker status="ON_TRACK" size="sm" /></span>;
+    return renderCompactMarker('ON_TRACK', 'Saved');
   }
   if (week.expected === false) {
     return null;
@@ -81,8 +90,8 @@ export default function StudentLayout() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const leftSidebar = useSidebarState('labplatform_student_left_sidebar');
-  const rightSidebar = useSidebarState('labplatform_student_right_sidebar');
+  const leftSidebar = useSidebarState('labplatform_student_left_sidebar', { maxWidth: 340 });
+  const rightSidebar = useSidebarState('labplatform_student_right_sidebar', { maxWidth: 340 });
   const shellRef = useRef(null);
   const leftCollapseRef = useRef(null);
   const leftExpandRef = useRef(null);
@@ -497,9 +506,7 @@ export default function StudentLayout() {
           ref={leftExpandRef}
           collapsed
           onClick={leftSidebar.toggleCollapsed}
-          className={`hidden lg:inline-flex lg:absolute lg:left-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs ${
-            isAlumni ? 'lg:top-4' : 'lg:top-4'
-          }`}
+          className="hidden lg:inline-flex lg:absolute lg:top-4 lg:left-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs"
         />
       )}
 
@@ -548,6 +555,7 @@ export default function StudentLayout() {
       {!leftSidebar.collapsed && (
         <SidebarResizeHandle
           width={leftSidebar.width}
+          maxWidth={340}
           onResizeEnd={leftSidebar.setWidth}
           onReset={leftSidebar.resetWidth}
           containerRef={shellRef}
@@ -567,6 +575,7 @@ export default function StudentLayout() {
       {!rightSidebar.collapsed && (
         <SidebarResizeHandle
           width={rightSidebar.width}
+          maxWidth={340}
           onResizeEnd={rightSidebar.setWidth}
           onReset={rightSidebar.resetWidth}
           containerRef={shellRef}

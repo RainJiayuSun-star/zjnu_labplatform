@@ -988,12 +988,15 @@ export default function WeekWorkspace() {
                 ) : null
               ) : (
                 <div className="space-y-1.5 pt-1">
-                  <label
-                    htmlFor={blockerId}
-                    className="block text-xs font-medium text-[#b42318]"
-                  >
-                    Decision or help needed from PI / lab admins
-                  </label>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <label
+                      htmlFor={blockerId}
+                      className="block text-xs font-medium text-[#b42318]"
+                    >
+                      Decision or help needed from PI / lab admins
+                    </label>
+                    <span className="text-[11px] text-[#8a96a8]">Private — admins only</span>
+                  </div>
                   <AutoGrowTextarea
                     ref={blockerRef}
                     id={blockerId}
@@ -1237,9 +1240,12 @@ export default function WeekWorkspace() {
           {feedbackList.length > 0 && (
             <div className="pt-5 border-t border-[#e2e6ee]">
               <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
-                <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                  Feedback
-                </h3>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+                    Feedback
+                  </h3>
+                  <span className="text-xs text-[#8a96a8]">Private — admins &amp; you</span>
+                </div>
                 <div className="divide-y divide-[#eef0f5] -my-2">
                   {feedbackList.map((fb) => (
                     <div key={fb.id} className="py-3.5 flex items-start gap-3">

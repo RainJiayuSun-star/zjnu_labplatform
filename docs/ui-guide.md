@@ -44,7 +44,7 @@ Reuse `useSidebarState`, `SidebarToggleButton`, and `SidebarResizeHandle` from `
 
 ## 5. Anti-Clutter Rules
 - **Show each fact once:** no duplicate summary prose cards repeating rows right below (e.g., removed `Lab Summary`, `Recent Summary`, `X of Y stages done` subtitle, and redundant `● Active` / `○ Alumni` bullet badges).
-- **Hide occasional disclaimers in tooltips:** move rare caveats (e.g., in-app-only reminders, non-deletion account policy) into a `relative group` + `role="tooltip"` + `aria-describedby` hover/focus tooltip instead of permanent subtitle text.
+- **Hide occasional disclaimers in tooltips:** move rare caveats (e.g., in-app-only reminders, non-deletion account policy) into a `relative group` + `role="tooltip"` + `aria-describedby` hover/focus tooltip (`group-hover:opacity-100 group-has-[:focus-visible]:opacity-100`, not `group-focus-within`, so mouse clicks don't leave tooltips stuck open) instead of permanent subtitle text.
 - **Restrained emphasis:** mark active stages with **bold text** (`font-bold text-[#1c2430]`), not colored boxes, thick left borders, or extra dots.
 - **Avoid AI-style punctuation:** prefer structured columns with explicit labels (e.g., `Stage: <name>`) over inline `Name · Stage — Note` or semicolon prose chains.
 - **Explicit access scope:** use labeled pill button groups (`Admins only` | `Project teammates`) instead of ambiguous toggle switches.

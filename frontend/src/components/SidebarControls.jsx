@@ -3,53 +3,32 @@ import {
   DEFAULT_SIDEBAR_WIDTH,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
+  SIDEBAR_STORAGE_KEY,
   clampSidebarWidth,
   loadSidebarPrefs,
   saveSidebarPrefs,
 } from '../utils/sidebar.js';
 
-function loadPrefsForKey(key) {
-  if (key === 'labplatform_admin_sidebar') return loadSidebarPrefs();
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return { collapsed: false, width: DEFAULT_SIDEBAR_WIDTH };
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') {
-      return { collapsed: false, width: DEFAULT_SIDEBAR_WIDTH };
-    }
-    return {
-      collapsed: Boolean(parsed.collapsed),
-      width: clampSidebarWidth(parsed.width),
-    };
-  } catch {
-    return { collapsed: false, width: DEFAULT_SIDEBAR_WIDTH };
-  }
-}
-
-function savePrefsForKey(key, prefs) {
-  if (key === 'labplatform_admin_sidebar') {
-    saveSidebarPrefs(prefs);
-    return;
-  }
-  try {
-    window.localStorage.setItem(key, JSON.stringify(prefs));
-  } catch {
-    // Ignore storage quota/privacy errors
-  }
-}
-
-export function useSidebarState(storageKey = 'labplatform_admin_sidebar') {
-  const [prefs, setPrefs] = useState(() => loadPrefsForKey(storageKey));
+export function useSidebarState(storageKey = SIDEBAR_STORAGE_KEY, options = {}) {
+  const minWidth = options.minWidth ?? MIN_SIDEBAR_WIDTH;
+  const maxWidth = options.maxWidth ?? MAX_SIDEBAR_WIDTH;
+  const defaultWidth = options.defaultWidth ?? DEFAULT_SIDEBAR_WIDTH;
+  const [prefs, setPrefs] = useState(() =>
+    loadSidebarPrefs(storageKey, { minWidth, maxWidth, defaultWidth }),
+  );
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
 
-  const updatePrefs = useCallback((updater) => {
-    const prev = prefsRef.current;
-    const next = typeof updater === 'function' ? updater(prev) : updater;
-    prefsRef.current = next;
-    savePrefsForKey(storageKey, next);
-    setPrefs(next);
-  }, [storageKey]);
+  const updatePrefs = useCallback(
+    (updater) => {
+      const prev = prefsRef.current;
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      prefsRef.current = next;
+      saveSidebarPrefs(next, storageKey, { minWidth, maxWidth, defaultWidth });
+      setPrefs(next);
+    },
+    [storageKey, minWidth, maxWidth, defaultWidth],
+  );
 
   const toggleCollapsed = useCallback(() => {
     updatePrefs((prev) => ({ ...prev, collapsed: !prev.collapsed }));
@@ -57,15 +36,15 @@ export function useSidebarState(storageKey = 'labplatform_admin_sidebar') {
 
   const setWidth = useCallback(
     (nextWidth) => {
-      const clamped = clampSidebarWidth(nextWidth);
+      const clamped = clampSidebarWidth(nextWidth, { minWidth, maxWidth, defaultWidth });
       updatePrefs((prev) => ({ ...prev, width: clamped }));
     },
-    [updatePrefs],
+    [updatePrefs, minWidth, maxWidth, defaultWidth],
   );
 
   const resetWidth = useCallback(() => {
-    updatePrefs((prev) => ({ ...prev, width: DEFAULT_SIDEBAR_WIDTH }));
-  }, [updatePrefs]);
+    updatePrefs((prev) => ({ ...prev, width: defaultWidth }));
+  }, [updatePrefs, defaultWidth]);
 
   return {
     collapsed: prefs.collapsed,
