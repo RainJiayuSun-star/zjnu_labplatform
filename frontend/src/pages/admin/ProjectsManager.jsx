@@ -21,7 +21,6 @@ import {
   computeLeadNames,
   computeStageProgress,
 } from '../../components/ProjectSections.jsx';
-import { weekShortLabel } from '../../utils/dates.js';
 
 const DEFAULT_NOTES_LIMIT = 20;
 

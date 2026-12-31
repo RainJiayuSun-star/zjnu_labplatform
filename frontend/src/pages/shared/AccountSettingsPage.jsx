@@ -4,6 +4,7 @@ import { authApi } from '../../api/auth.js';
 import { meApi } from '../../api/me.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { UserAvatar } from '../../components/AccountMenu.jsx';
+import { ChevronIcon } from '../../components/Timeline.jsx';
 
 const DEGREE_TRACK_OPTIONS = [
   'PhD Candidate',
@@ -197,22 +198,22 @@ export default function AccountSettingsPage() {
           </Link>
         </div>
 
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight text-[#194d79]">
-          Account Settings
-        </h1>
-        <span
-          className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-            isAlumni
-              ? 'bg-[#f1f3f7] text-[#515f74] border border-[#d6dce6]'
-              : isAdmin
-                ? 'bg-[#194d79] text-white'
-                : 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea]'
-          }`}
-        >
-          {isAlumni ? 'Alumni Account' : isAdmin ? 'Administrator Account' : 'Student Account'}
-        </span>
-      </div>
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight text-[#194d79]">
+            Account Settings
+          </h1>
+          <span
+            className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+              isAlumni
+                ? 'bg-[#f1f3f7] text-[#515f74] border border-[#d6dce6]'
+                : isAdmin
+                  ? 'bg-[#194d79] text-white'
+                  : 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea]'
+            }`}
+          >
+            {isAlumni ? 'Alumni Account' : isAdmin ? 'Administrator Account' : 'Student Account'}
+          </span>
+        </div>
 
       {/* Profile & Academic Info */}
       <form
@@ -317,20 +318,26 @@ export default function AccountSettingsPage() {
                 <label htmlFor="account-degree-track" className="block font-medium text-[#515f74]">
                   Program / Track
                 </label>
-                <select
-                  id="account-degree-track"
-                  value={degreeTrack}
-                  onChange={(e) => setDegreeTrack(e.target.value)}
-                  disabled={isAlumni || profileSaving}
-                  className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] disabled:bg-[#f4f6fa] disabled:text-[#8a96a8] disabled:cursor-not-allowed"
-                >
-                  <option value="">Select program or track</option>
-                  {trackOptions.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative inline-flex items-center w-full">
+                  <select
+                    id="account-degree-track"
+                    value={degreeTrack}
+                    onChange={(e) => setDegreeTrack(e.target.value)}
+                    disabled={isAlumni || profileSaving}
+                    className="appearance-none w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] pl-3 pr-8 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] disabled:bg-[#f4f6fa] disabled:text-[#8a96a8] disabled:cursor-not-allowed"
+                  >
+                    <option value="">Select program or track</option>
+                    {trackOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronIcon
+                    open
+                    className="w-3.5 h-3.5 text-[#515f74] pointer-events-none absolute right-2.5"
+                  />
+                </div>
               </div>
             </>
           )}
@@ -484,16 +491,22 @@ export default function AccountSettingsPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <select
-              aria-label="Export format"
-              value={exportFormat}
-              onChange={(e) => setExportFormat(e.target.value)}
-              disabled={exporting}
-              className="rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
-            >
-              <option value="md">Markdown (.md)</option>
-              <option value="json">JSON (.json)</option>
-            </select>
+            <div className="relative inline-flex items-center">
+              <select
+                aria-label="Export format"
+                value={exportFormat}
+                onChange={(e) => setExportFormat(e.target.value)}
+                disabled={exporting}
+                className="appearance-none rounded-lg border border-[#d6dce6] bg-[#fcfcfd] pl-3 pr-8 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] cursor-pointer"
+              >
+                <option value="md">Markdown (.md)</option>
+                <option value="json">JSON (.json)</option>
+              </select>
+              <ChevronIcon
+                open
+                className="w-3.5 h-3.5 text-[#515f74] pointer-events-none absolute right-2.5"
+              />
+            </div>
             <button
               type="button"
               onClick={handleExport}

@@ -1447,3 +1447,87 @@ async def test_project_detail_notes_limit_bounds(
     finally:
         await admin_c.aclose()
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_project_stage_statuses_ordering_in_summary_and_detail(
+    db_session: AsyncSession,
+    test_engine: AsyncEngine,
+) -> None:
+    admin = await _seed_user(
+        db_session,
+        email="stage-statuses-admin@zjnu.edu.cn",
+        name="Stage Admin",
+        role=UserRole.ADMIN,
+    )
+    project = Project(
+        title="Ordered Stages Study",
+        thesis="Verify stage_statuses order in summaries and details",
+        status=ProjectStatus.ACTIVE,
+        progress_value=47,
+        created_by=admin.id,
+    )
+    db_session.add(project)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            ProjectStage(
+                project_id=project.id,
+                position=0,
+                name="1. Literature",
+                timeframe_label="Jan",
+                status=StageStatus.DONE,
+            ),
+            ProjectStage(
+                project_id=project.id,
+                position=1,
+                name="2. Data Collection",
+                timeframe_label="Feb",
+                status=StageStatus.ACTIVE,
+            ),
+            ProjectStage(
+                project_id=project.id,
+                position=2,
+                name="3. Manuscript",
+                timeframe_label="Mar",
+                status=StageStatus.PLANNED,
+            ),
+        ]
+    )
+    await db_session.commit()
+    await db_session.refresh(project)
+
+    admin_c = await _open_client_for_user(test_engine, admin.email)
+    try:
+        list_res = await admin_c.get("/api/v1/projects?scope=all")
+        assert list_res.status_code == 200, list_res.text
+        match = next(p for p in list_res.json() if p["id"] == str(project.id))
+        assert match["stage_statuses"] == ["DONE", "ACTIVE", "PLANNED"]
+        assert match["active_stage_label"] == "2. Data Collection"
+
+        put_res = await admin_c.put(
+            f"/api/v1/projects/{project.id}/stages",
+            json={
+                "stages": [
+                    {"name": "1. Literature", "timeframe_label": "Jan", "status": "DONE"},
+                    {"name": "2. Data Collection", "timeframe_label": "Feb", "status": "DONE"},
+                    {"name": "3. Manuscript", "timeframe_label": "Mar", "status": "ACTIVE"},
+                ]
+            },
+        )
+        assert put_res.status_code == 200, put_res.text
+        assert [s["status"] for s in put_res.json()] == ["DONE", "DONE", "ACTIVE"]
+
+        list_after = await admin_c.get("/api/v1/projects?scope=all")
+        assert list_after.status_code == 200, list_after.text
+        match_after = next(p for p in list_after.json() if p["id"] == str(project.id))
+        assert match_after["stage_statuses"] == ["DONE", "DONE", "ACTIVE"]
+        assert match_after["active_stage_label"] == "3. Manuscript"
+
+        detail_after = await admin_c.get(f"/api/v1/projects/{project.id}")
+        assert detail_after.status_code == 200, detail_after.text
+        assert [s["status"] for s in detail_after.json()["stages"]] == ["DONE", "DONE", "ACTIVE"]
+        assert detail_after.json()["stage_statuses"] == ["DONE", "DONE", "ACTIVE"]
+    finally:
+        await admin_c.aclose()
+        app.dependency_overrides.clear()

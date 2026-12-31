@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 
 import App from '../App.jsx';
+import SegmentedProgressBar from '../components/SegmentedProgressBar.jsx';
 import { AuthProvider } from '../context/AuthContext.jsx';
 import {
   DEFAULT_SIDEBAR_WIDTH,
@@ -3092,5 +3093,187 @@ describe('Admin View', () => {
     expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
     expect(yearSelect).toHaveValue('2025');
     expect(screen.getByText('December 2025')).toBeInTheDocument();
+  });
+
+  it('isolates Add Lab Member modal errors, traps Tab focus, closes on Escape, and restores focus', async () => {
+    const user = userEvent.setup();
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/users') return jsonResponse([]);
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/admin/settings']);
+    const addBtn = await screen.findByRole('button', { name: '+ Add Member' });
+    await user.click(addBtn);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Add Lab Member' });
+    const nameInput = within(dialog).getByLabelText('Full Name');
+    expect(nameInput).toHaveFocus();
+
+    // Validation error stays local inside modal
+    await user.click(within(dialog).getByRole('button', { name: 'Create Member' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Full name and school email are required.',
+    );
+
+    // Tab cycles inside dialog (from Cancel back to close X button)
+    const cancelBtn = within(dialog).getByRole('button', { name: 'Cancel' });
+    const closeBtn = within(dialog).getByRole('button', { name: 'Close Add Lab Member dialog' });
+    cancelBtn.focus();
+    await user.tab();
+    expect(closeBtn).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(cancelBtn).toHaveFocus();
+
+    // Escape closes modal, clears local error (no leak to main page), and restores focus
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Add Lab Member' })).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText('Full name and school email are required.')).not.toBeInTheDocument();
+    expect(addBtn).toHaveFocus();
+  });
+
+  it('isolates MemberEditModal API errors, traps Tab focus, and restores focus on Escape', async () => {
+    const user = userEvent.setup();
+    const member = {
+      id: 'stu-1',
+      name: 'Lin Wei',
+      email: 'lin.wei@zjnu.edu.cn',
+      role: 'STUDENT',
+      is_active: true,
+      degree_track: 'PhD',
+      enrolled_year: 2024,
+      cohort_year: 2028,
+      track_weekly_reports: true,
+    };
+
+    global.fetch = vi.fn(async (input, init = {}) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/users' && (!init.method || init.method === 'GET')) {
+        return jsonResponse([member]);
+      }
+      if (url.pathname === '/api/v1/admin/users/stu-1' && init.method === 'PATCH') {
+        return jsonResponse({ detail: 'Server rejected update' }, { status: 400 });
+      }
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/admin/settings']);
+    const editBtn = await screen.findByRole('button', { name: 'Edit' });
+    await user.click(editBtn);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Member' });
+    expect(within(dialog).getByLabelText('Full Name')).toHaveFocus();
+
+    // API failure appears inside dialog only
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Server rejected update');
+
+    // Focus trap holds inside Edit Member modal
+    const cancelBtn = within(dialog).getByRole('button', { name: 'Cancel' });
+    const closeBtn = within(dialog).getByRole('button', { name: 'Close Edit Member dialog' });
+    cancelBtn.focus();
+    await user.tab();
+    expect(closeBtn).toHaveFocus();
+
+    // Closing via Escape does NOT leak stale error banner onto main page
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Edit Member' })).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText('Server rejected update')).not.toBeInTheDocument();
+    expect(editBtn).toHaveFocus();
+  });
+
+  it('manages peek panel focus, honors defaultPrevented Escape, aligns Stage label, and supports right-edge resize persistence', async () => {
+    window.localStorage.clear();
+    const user = userEvent.setup();
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') return jsonResponse(makeWeekOverview());
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/admin/reports/2026-W51']);
+    const memberSection = (await screen.findByText('Member Updates')).closest('section');
+    const row = within(memberSection).getByText('Zhao Lei').closest('[role="button"]');
+    expect(row).not.toBeNull();
+    row.focus();
+    await user.click(row);
+
+    const peek = await screen.findByRole('complementary', { name: 'Member report detail' });
+    const closeBtn = within(peek).getByRole('button', { name: 'Close detail panel' });
+    await waitFor(() => expect(closeBtn).toHaveFocus());
+
+    // Consistent Stage: label inside peek panel Project Updates
+    expect(within(peek).getAllByText(/^Stage: /i).length).toBeGreaterThan(0);
+
+    // Right-edge resize handle keyboard navigation + localStorage persistence
+    const handle = screen.getByRole('separator', { name: 'Resize detail panel' });
+    const shell = handle.parentElement;
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+    const widened = Number(shell.style.getPropertyValue('--peek-panel-w').replace('px', ''));
+    expect(widened).toBe(456);
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    expect(shell.style.getPropertyValue('--peek-panel-w')).toBe('440px');
+    fireEvent.keyDown(handle, { key: 'End' });
+    expect(shell.style.getPropertyValue('--peek-panel-w')).toBe('680px');
+    fireEvent.keyDown(handle, { key: 'Home' });
+    expect(shell.style.getPropertyValue('--peek-panel-w')).toBe('340px');
+    fireEvent.keyDown(handle, { key: 'Enter' });
+    expect(shell.style.getPropertyValue('--peek-panel-w')).toBe('440px');
+    expect(window.localStorage.getItem('labplatform_admin_peek_w')).toBe('440');
+
+    // defaultPrevented Escape does NOT close peek panel
+    const prevented = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+    prevented.preventDefault();
+    window.dispatchEvent(prevented);
+    expect(screen.getByRole('complementary', { name: 'Member report detail' })).toBeInTheDocument();
+
+    // Normal Escape closes peek panel and restores focus to originating row
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('complementary', { name: 'Member report detail' })).not.toBeInTheDocument();
+    });
+    await waitFor(() => expect(row).toHaveFocus());
+
+    // Switching directly from row A -> row B updates restore target to row B
+    const linRow = within(memberSection).getByText('Lin Wei').closest('[role="button"]');
+    await user.click(row);
+    await screen.findByRole('complementary', { name: 'Member report detail' });
+    await user.click(linRow);
+    await waitFor(() => {
+      expect(within(screen.getByRole('complementary', { name: 'Member report detail' })).getByRole('heading', { name: 'Lin Wei' })).toBeInTheDocument();
+    });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(linRow).toHaveFocus());
+  });
+
+  it('renders SegmentedProgressBar segments, falls back to PLANNED for unknown status, and uses continuous bar when empty', () => {
+    const { container, rerender } = render(
+      <SegmentedProgressBar
+        stageStatuses={['DONE', 'ACTIVE', 'UNKNOWN_STATUS']}
+        progressValue={47}
+      />,
+    );
+    const segments = container.querySelectorAll('[data-stage-segment]');
+    expect(segments).toHaveLength(3);
+    expect(segments[0]).toHaveAttribute('data-stage-status', 'DONE');
+    expect(segments[1]).toHaveAttribute('data-stage-status', 'ACTIVE');
+    expect(segments[2]).toHaveAttribute('data-stage-status', 'PLANNED');
+
+    rerender(<SegmentedProgressBar stages={[]} progressValue={60} />);
+    expect(container.querySelectorAll('[data-stage-segment]')).toHaveLength(0);
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
   });
 });

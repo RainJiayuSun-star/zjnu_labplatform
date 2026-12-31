@@ -5,12 +5,10 @@ import { UserAvatar } from '../../components/AccountMenu.jsx';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import { ChevronIcon } from '../../components/Timeline.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useDialogFocusTrap } from '../../utils/useDialogFocusTrap.js';
 import { formatAcademicMeta } from './AdminLayout.jsx';
 
 const DEFAULT_DEGREES = ['PhD', 'Master', 'Undergrad', 'Visiting'];
-
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 async function copyTextToClipboard(text) {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -40,7 +38,7 @@ async function copyTextToClipboard(text) {
   }
 }
 
-function TempPasswordModal({ info, onClose }) {
+function TempPasswordModal({ info, onClose, restoreFocusRef = null }) {
   const [copiedKey, setCopiedKey] = useState(null); // 'pw' | 'msg' | null
   const [hasCopied, setHasCopied] = useState(false);
   const [copyError, setCopyError] = useState('');
@@ -48,12 +46,9 @@ function TempPasswordModal({ info, onClose }) {
 
   const dialogRef = useRef(null);
   const primaryCopyRef = useRef(null);
-  const restoreFocusRef = useRef(null);
-  const onCloseRef = useRef(onClose);
   const hasCopiedRef = useRef(hasCopied);
   const confirmingDismissRef = useRef(confirmingDismiss);
 
-  onCloseRef.current = onClose;
   hasCopiedRef.current = hasCopied;
   confirmingDismissRef.current = confirmingDismiss;
 
@@ -65,60 +60,21 @@ function TempPasswordModal({ info, onClose }) {
     'You will be required to change this password on first sign-in.',
   ].join('\n');
 
-  useEffect(() => {
-    restoreFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    primaryCopyRef.current?.focus();
-
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        if (hasCopiedRef.current) {
-          onCloseRef.current?.();
-        } else if (confirmingDismissRef.current) {
-          setConfirmingDismiss(false);
-        } else {
-          setConfirmingDismiss(true);
-        }
-        return;
+  useDialogFocusTrap({
+    open: true,
+    dialogRef,
+    initialFocusRef: primaryCopyRef,
+    restoreFocusRef,
+    onEscape: () => {
+      if (hasCopiedRef.current) {
+        onClose?.();
+      } else if (confirmingDismissRef.current) {
+        setConfirmingDismiss(false);
+      } else {
+        setConfirmingDismiss(true);
       }
-
-      if (event.key === 'Tab' && dialogRef.current) {
-        const focusable = Array.from(
-          dialogRef.current.querySelectorAll(FOCUSABLE_SELECTOR),
-        ).filter((el) => el instanceof HTMLElement);
-        if (focusable.length === 0) {
-          event.preventDefault();
-          dialogRef.current.focus();
-          return;
-        }
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (!dialogRef.current.contains(document.activeElement)) {
-          event.preventDefault();
-          (event.shiftKey ? last : first).focus();
-          return;
-        }
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      const prev = restoreFocusRef.current;
-      restoreFocusRef.current = null;
-      if (prev && prev.isConnected && typeof prev.focus === 'function') {
-        prev.focus();
-      }
-    };
-  }, []);
+    },
+  });
 
   async function handleCopy(text, key) {
     setCopyError('');
@@ -247,6 +203,19 @@ function MemberEditModal({ member, isSelf, degreeOptions, busy, onSave, onCancel
   );
   const [role, setRole] = useState(member.role || 'STUDENT');
   const [localError, setLocalError] = useState('');
+  const dialogRef = useRef(null);
+  const nameInputRef = useRef(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+
+  useDialogFocusTrap({
+    open: true,
+    dialogRef,
+    initialFocusRef: nameInputRef,
+    onEscape: () => {
+      if (!busyRef.current) onCancel();
+    },
+  });
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -280,18 +249,14 @@ function MemberEditModal({ member, isSelf, degreeOptions, busy, onSave, onCancel
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !busy) onCancel();
       }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && !busy) {
-          e.stopPropagation();
-          onCancel();
-        }
-      }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${idPrefix}-title`}
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-2xl p-6 sm:p-7 space-y-5 text-xs"
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-2xl p-6 sm:p-7 space-y-5 text-xs focus:outline-none"
       >
         <div className="flex items-center justify-between gap-3">
           <h3
@@ -336,9 +301,9 @@ function MemberEditModal({ member, isSelf, degreeOptions, busy, onSave, onCancel
               Full Name
             </label>
             <input
+              ref={nameInputRef}
               id={`${idPrefix}-name`}
               type="text"
-              autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="w-full rounded-xl bg-[#f4f6f9] px-4 py-2.5 text-sm text-[#1c2430] placeholder:text-[#8a96a8] focus:outline-none focus:ring-2 focus:ring-[#194d79]/30"
@@ -455,6 +420,7 @@ export default function LabSettingsPage() {
   const [retryKey, setRetryKey] = useState(0);
 
   const [showAddForm, setShowAddForm] = useState(false);
+  const [addError, setAddError] = useState('');
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newRole, setNewRole] = useState('STUDENT');
@@ -462,6 +428,25 @@ export default function LabSettingsPage() {
   const [newDegree, setNewDegree] = useState('');
   const [newCohort, setNewCohort] = useState('');
   const [adding, setAdding] = useState(false);
+  const addMemberBtnRef = useRef(null);
+  const addDialogRef = useRef(null);
+  const addNameInputRef = useRef(null);
+  const addingRef = useRef(adding);
+  addingRef.current = adding;
+
+  function closeAddModal() {
+    setShowAddForm(false);
+    setAddError('');
+  }
+
+  useDialogFocusTrap({
+    open: showAddForm,
+    dialogRef: addDialogRef,
+    initialFocusRef: addNameInputRef,
+    onEscape: () => {
+      if (!addingRef.current) closeAddModal();
+    },
+  });
 
   const [editingMemberId, setEditingMemberId] = useState(null);
   const [busyUserId, setBusyUserId] = useState(null);
@@ -561,11 +546,11 @@ export default function LabSettingsPage() {
     const cleanedName = newName.trim();
     const cleanedEmail = newEmail.trim();
     if (!cleanedName || !cleanedEmail) {
-      setError('Full name and school email are required.');
+      setAddError('Full name and school email are required.');
       return;
     }
     setAdding(true);
-    setError('');
+    setAddError('');
     setRefreshError('');
     let createdRes = null;
     try {
@@ -580,7 +565,7 @@ export default function LabSettingsPage() {
 
       createdRes = await adminApi.createUser(payload);
     } catch (err) {
-      setError(err?.message || 'Unable to add lab member.');
+      setAddError(err?.message || 'Unable to add lab member.');
       setAdding(false);
       return;
     }
@@ -592,6 +577,7 @@ export default function LabSettingsPage() {
       name: createdRes.user.name,
       email: createdRes.user.email,
       tempPassword: createdRes.temp_password,
+      restoreFocusRef: addMemberBtnRef,
     });
     setNewName('');
     setNewEmail('');
@@ -599,23 +585,25 @@ export default function LabSettingsPage() {
     setNewYear('');
     setNewDegree('');
     setNewCohort('');
-    setShowAddForm(false);
+    closeAddModal();
     setAdding(false);
 
     await refreshRosterIndependently(filterYear, filterDegree);
   }
 
-  async function handleUpdateMember(member, patch) {
+  async function handleUpdateMember(member, patch, { surfacePageError = true } = {}) {
     if (busyUserId) return;
     setBusyUserId(member.id);
-    setError('');
+    if (surfacePageError) setError('');
     try {
       const updated = await adminApi.updateUser(member.id, patch);
       setMembers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
       setAllUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
       return updated;
     } catch (err) {
-      setError(err?.message || 'Unable to update member.');
+      if (surfacePageError) {
+        setError(err?.message || 'Unable to update member.');
+      }
       throw err;
     } finally {
       setBusyUserId(null);
@@ -623,7 +611,7 @@ export default function LabSettingsPage() {
   }
 
   async function handleSaveInlineEdit(member, patch) {
-    await handleUpdateMember(member, patch);
+    await handleUpdateMember(member, patch, { surfacePageError: false });
     setEditingMemberId(null);
   }
 
@@ -713,7 +701,7 @@ export default function LabSettingsPage() {
             onClick={handleBack}
             className="text-xs font-medium text-[#376593] hover:text-[#194d79] cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
           >
-            ← Back
+            ← Back to Reports
           </button>
         </div>
 
@@ -722,10 +710,11 @@ export default function LabSettingsPage() {
             Lab Settings
           </h2>
           <button
+            ref={addMemberBtnRef}
             type="button"
             onClick={() => {
+              setAddError('');
               setShowAddForm(true);
-              setError('');
             }}
             className="academic-blue px-4 py-2 rounded-full text-xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
           >
@@ -761,7 +750,7 @@ export default function LabSettingsPage() {
           )}
         </div>
 
-        {error && !showAddForm && (
+        {error && (
           <div
             role="alert"
             className="rounded-lg border border-[#f5c2bc] bg-[#fdecea] px-4 py-2.5 text-xs text-[#b42318]"
@@ -1024,20 +1013,16 @@ export default function LabSettingsPage() {
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-[2px]"
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !adding) setShowAddForm(false);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && !adding) {
-              e.stopPropagation();
-              setShowAddForm(false);
-            }
+            if (e.target === e.currentTarget && !adding) closeAddModal();
           }}
         >
           <div
+            ref={addDialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="add-member-dialog-title"
-            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-2xl p-6 sm:p-7 space-y-5 text-xs"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-2xl p-6 sm:p-7 space-y-5 text-xs focus:outline-none"
           >
             <div className="flex items-center justify-between gap-3">
               <h3
@@ -1049,7 +1034,7 @@ export default function LabSettingsPage() {
               <button
                 type="button"
                 disabled={adding}
-                onClick={() => setShowAddForm(false)}
+                onClick={closeAddModal}
                 aria-label="Close Add Lab Member dialog"
                 className="w-9 h-9 rounded-full border border-[#1c2430]/70 text-[#1c2430] hover:bg-[#f4f6f9] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
               >
@@ -1067,12 +1052,12 @@ export default function LabSettingsPage() {
               </button>
             </div>
 
-            {error && (
+            {addError && (
               <div
                 role="alert"
                 className="rounded-xl border border-[#f5c2bc] bg-[#fdecea] px-3.5 py-2.5 text-xs text-[#b42318]"
               >
-                {error}
+                {addError}
               </div>
             )}
 
@@ -1082,9 +1067,9 @@ export default function LabSettingsPage() {
                   Full Name
                 </label>
                 <input
+                  ref={addNameInputRef}
                   id="add-member-name"
                   type="text"
-                  autoFocus
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="e.g., Song Mei"
@@ -1181,7 +1166,7 @@ export default function LabSettingsPage() {
                 <button
                   type="button"
                   disabled={adding}
-                  onClick={() => setShowAddForm(false)}
+                  onClick={closeAddModal}
                   className="px-5 py-2.5 rounded-full bg-[#eef2f6] text-[#1c2430] text-xs font-medium hover:bg-[#e2e8f0] transition-colors cursor-pointer disabled:opacity-60"
                 >
                   Cancel
@@ -1220,7 +1205,11 @@ export default function LabSettingsPage() {
       />
 
       {tempPwModal && (
-        <TempPasswordModal info={tempPwModal} onClose={handleCloseTempPwModal} />
+        <TempPasswordModal
+          info={tempPwModal}
+          restoreFocusRef={tempPwModal.restoreFocusRef || null}
+          onClose={handleCloseTempPwModal}
+        />
       )}
     </main>
   );
