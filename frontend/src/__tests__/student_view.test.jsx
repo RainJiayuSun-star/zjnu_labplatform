@@ -1416,10 +1416,15 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
 
     expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
 
-    // Persistent privacy scope caption explains overall, project-tagged, and PI blocker audiences
-    expect(await screen.findByText(/Admins only for this overall update/i)).toBeInTheDocument();
-    expect(screen.getByText(/Project-tagged notes are visible to that project's team/i)).toBeInTheDocument();
-    expect(screen.getByText(/PI blocker notes and feedback stay strictly private/i)).toBeInTheDocument();
+    // Each visibility pill carries its own concise hover/focus tooltip
+    const adminsTooltipBtn = await screen.findByRole('radio', { name: 'Admins only' });
+    const teammatesTooltipBtn = screen.getByRole('radio', { name: 'Project teammates' });
+    expect(document.getElementById(adminsTooltipBtn.getAttribute('aria-describedby'))).toHaveTextContent(
+      'Only lab admins can read this update.',
+    );
+    expect(document.getElementById(teammatesTooltipBtn.getAttribute('aria-describedby'))).toHaveTextContent(
+      'Admins and your project teammates can read this.',
+    );
 
     // Select Need PI and verify persistent visible label above 2-row textarea
     await user.click(screen.getByRole('button', { name: /need pi/i }));
@@ -1455,12 +1460,10 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     await user.click(teammatesRadio);
     expect(adminsOnlyRadio).toHaveAttribute('aria-checked', 'false');
     expect(teammatesRadio).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByText(/Lab admins and your project teammates can read this overall update/i)).toBeInTheDocument();
 
     await user.click(adminsOnlyRadio);
     expect(adminsOnlyRadio).toHaveAttribute('aria-checked', 'true');
     expect(teammatesRadio).toHaveAttribute('aria-checked', 'false');
-    expect(screen.getByText(/Admins only for this overall update/i)).toBeInTheDocument();
   });
 
   it('uses placeholder instead of default initial stage and omits progress_value in NewProjectForm', async () => {

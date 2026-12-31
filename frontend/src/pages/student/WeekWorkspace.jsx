@@ -765,68 +765,32 @@ export default function WeekWorkspace() {
   const blockerId = `blocker-${resolvedWeekKey}`;
 
   return (
-    <div className="space-y-5 max-w-3xl w-full">
-      {/* Week Header + Status Pills */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
-              {longLabel}
-            </h2>
-            {report?.seen_by_admin && (
-              <StatusPill
-                status={report.edited_after_seen ? 'EDITED' : 'SEEN'}
-                label={report.edited_after_seen ? 'Edited after seen' : 'Seen'}
-                variant="badge"
-              />
-            )}
-            {!readOnly && report?.status === 'NEED_PI' && report?.request_resolved && (
-              <StatusPill status="NEED_PI" resolved variant="badge" />
-            )}
-          </div>
-          {dateRange && <p className="text-xs text-[#515f74] mt-1">{dateRange}</p>}
+    <div className="space-y-5 w-full">
+      {/* Clean Admin-matched Week Header + Quiet Review State */}
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-2.5">
+          <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
+            {longLabel}
+          </h2>
+          {dateRange && (
+            <span className="text-sm text-[#515f74] tabular-nums">{dateRange}</span>
+          )}
         </div>
 
-        {readOnly ? (
-          report?.status ? (
-            <StatusPill status={report.status} resolved={report.request_resolved} variant="badge" />
-          ) : null
-        ) : (
-          <div
-            className="flex flex-wrap items-center gap-1.5 text-xs"
-            role="group"
-            aria-label="Weekly report status"
-          >
-            {STATUS_OPTIONS.map((opt) => {
-              const isSelected = status === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    setStatus(opt.value);
-                    setSavedNotice(false);
-                    if (opt.value !== 'NEED_PI') {
-                      clearFieldError('blocker');
-                    }
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-medium transition-colors cursor-pointer ${
-                    isSelected
-                      ? opt.activeClass
-                      : 'bg-white text-[#515f74] border-[#e2e6ee] hover:border-[#b5c2d4]'
-                  }`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${isSelected ? opt.dotClass : 'bg-[#aeb7c4]'}`}
-                    aria-hidden="true"
-                  />
-                  <span>{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          {report?.seen_by_admin && (
+            <StatusPill
+              status={report.edited_after_seen ? 'EDITED' : 'SEEN'}
+              label={report.edited_after_seen ? 'Edited after seen' : 'Seen'}
+            />
+          )}
+          {!readOnly && report?.status === 'NEED_PI' && report?.request_resolved && (
+            <StatusPill status="NEED_PI" resolved />
+          )}
+          {readOnly && report?.status && (
+            <StatusPill status={report.status} resolved={report.request_resolved} />
+          )}
+        </div>
       </div>
 
       {/* Quiet Amber Reminder Notice Banner */}
@@ -873,33 +837,54 @@ export default function WeekWorkspace() {
                 : 'border-[#e2e6ee] focus-within:border-[#9fb0c7]'
             }`}
           >
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                  Overall Progress
-                </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+                Overall Progress
+              </h3>
 
-                {readOnly ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-[#f3f5f8] text-[#515f74] font-medium">
+              {readOnly ? (
+                <span className="relative group inline-flex items-center">
+                  <span
+                    tabIndex={0}
+                    aria-describedby="overall-audience-tooltip"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-[#f3f5f8] text-[#515f74] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79] focus-visible:ring-offset-1"
+                  >
                     <AudienceIcon shared={shareWithTeammates} />
                     <span>
                       {shareWithTeammates ? 'Shared with project teammates' : 'Admins only'}
                     </span>
                   </span>
-                ) : (
-                  <div
-                    className="flex flex-wrap items-center gap-1.5"
-                    role="radiogroup"
-                    aria-label="Overall progress visibility"
+                  <span
+                    id="overall-audience-tooltip"
+                    role="tooltip"
+                    className="pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[16rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:translate-y-0 z-20"
                   >
-                    {AUDIENCE_OPTIONS.map((opt) => {
-                      const checked = shareWithTeammates === opt.shared;
-                      return (
+                    {shareWithTeammates
+                      ? 'Admins and your project teammates can read this.'
+                      : 'Only lab admins can read this update.'}
+                  </span>
+                </span>
+              ) : (
+                <div
+                  className="flex flex-wrap items-center gap-1.5"
+                  role="radiogroup"
+                  aria-label="Overall progress visibility"
+                >
+                  {AUDIENCE_OPTIONS.map((opt) => {
+                    const checked = shareWithTeammates === opt.shared;
+                    const tooltipId = opt.shared
+                      ? 'audience-tooltip-teammates'
+                      : 'audience-tooltip-admins';
+                    const tooltipText = opt.shared
+                      ? 'Admins and your project teammates can read this.'
+                      : 'Only lab admins can read this update.';
+                    return (
+                      <span key={opt.label} className="relative group inline-flex items-center">
                         <button
-                          key={opt.label}
                           type="button"
                           role="radio"
                           aria-checked={checked}
+                          aria-describedby={tooltipId}
                           onClick={() => {
                             if (shareWithTeammates !== opt.shared) {
                               setShareWithTeammates(opt.shared);
@@ -915,18 +900,18 @@ export default function WeekWorkspace() {
                           <AudienceIcon shared={opt.shared} />
                           <span>{opt.label}</span>
                         </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <p className="text-xs text-[#515f74] leading-relaxed">
-                {shareWithTeammates
-                  ? 'Audience: Lab admins and your project teammates can read this overall update. '
-                  : 'Audience: Admins only for this overall update. '}
-                Project-tagged notes are visible to that project&apos;s team. PI blocker notes and feedback stay strictly private.
-              </p>
+                        <span
+                          id={tooltipId}
+                          role="tooltip"
+                          className="pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[16rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:translate-y-0 z-20"
+                        >
+                          {tooltipText}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {readOnly ? (
@@ -954,6 +939,43 @@ export default function WeekWorkspace() {
               <p role="alert" className="text-xs text-[#b42318]">
                 {fieldErrors.overall}
               </p>
+            )}
+
+            {!readOnly && (
+              <div
+                className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#eef0f5] text-xs"
+                role="group"
+                aria-label="Weekly report status"
+              >
+                {STATUS_OPTIONS.map((opt) => {
+                  const isSelected = status === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        setStatus(opt.value);
+                        setSavedNotice(false);
+                        if (opt.value !== 'NEED_PI') {
+                          clearFieldError('blocker');
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition-colors cursor-pointer ${
+                        isSelected
+                          ? opt.activeClass
+                          : 'bg-white text-[#515f74] border-[#e2e6ee] hover:border-[#b5c2d4]'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${isSelected ? opt.dotClass : 'bg-[#aeb7c4]'}`}
+                        aria-hidden="true"
+                      />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
 
             {status === 'NEED_PI' &&
@@ -994,6 +1016,35 @@ export default function WeekWorkspace() {
                 </div>
               ))}
           </section>
+
+          {/* Next Week's Goal (Visually Matched to Overall Progress) */}
+          {(!readOnly || nextGoalText) && (
+            <section className="bg-white rounded-xl border border-[#e2e6ee] focus-within:border-[#9fb0c7] transition-colors p-5 sm:p-6 space-y-2.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+                  Next Week&apos;s Goal
+                </h3>
+                {!readOnly && <span className="text-xs text-[#8a96a8]">Optional</span>}
+              </div>
+              {readOnly ? (
+                <p className="text-sm leading-relaxed text-[#1c2430] whitespace-pre-wrap">
+                  {nextGoalText}
+                </p>
+              ) : (
+                <AutoGrowTextarea
+                  rows={3}
+                  value={nextGoalText}
+                  onChange={(e) => {
+                    setNextGoalText(e.target.value);
+                    setSavedNotice(false);
+                  }}
+                  aria-label="Next Week's Goal"
+                  className="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none placeholder:text-[#8a96a8]"
+                  placeholder="What do you plan to focus on next week? (1–2 sentences)"
+                />
+              )}
+            </section>
+          )}
 
           {/* Adaptive Project Update Blocks */}
           {projectBlocks.map((blk) => {
@@ -1096,7 +1147,7 @@ export default function WeekWorkspace() {
             );
           })}
 
-          {/* In-form + Add project update control (works on mobile & desktop) */}
+          {/* In-form + Add project update control (after Next Week's Goal) */}
           {!readOnly && availableActiveProjects.length > 0 && (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-3">
@@ -1149,38 +1200,9 @@ export default function WeekWorkspace() {
             </div>
           )}
 
-          {/* Next Week's Goal (Visually Matched to Overall Progress) */}
-          {(!readOnly || nextGoalText) && (
-            <section className="bg-white rounded-xl border border-[#e2e6ee] focus-within:border-[#9fb0c7] transition-colors p-5 sm:p-6 space-y-2.5">
-              <div className="flex items-baseline justify-between gap-2">
-                <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                  Next Week&apos;s Goal
-                </h3>
-                {!readOnly && <span className="text-xs text-[#8a96a8]">Optional</span>}
-              </div>
-              {readOnly ? (
-                <p className="text-sm leading-relaxed text-[#1c2430] whitespace-pre-wrap">
-                  {nextGoalText}
-                </p>
-              ) : (
-                <AutoGrowTextarea
-                  rows={3}
-                  value={nextGoalText}
-                  onChange={(e) => {
-                    setNextGoalText(e.target.value);
-                    setSavedNotice(false);
-                  }}
-                  aria-label="Next Week's Goal"
-                  className="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none placeholder:text-[#8a96a8]"
-                  placeholder="What do you plan to focus on next week? (1–2 sentences)"
-                />
-              )}
-            </section>
-          )}
-
-          {/* Anchored Save Bar directly below the form */}
+          {/* Save button before the horizontal divider */}
           {!readOnly && (
-            <div className="pt-3 border-t border-[#e2e6ee] flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="pt-1 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="min-w-0 flex flex-wrap items-center gap-2">
                 {saveError ? (
                   <span role="alert" className="text-[#b42318]">
@@ -1200,7 +1222,7 @@ export default function WeekWorkspace() {
                 type="button"
                 disabled={saving}
                 onClick={handleSave}
-                className="academic-blue px-4 py-2 rounded-lg font-medium transition cursor-pointer disabled:opacity-60"
+                className="academic-blue px-4 py-2 rounded-full font-medium transition cursor-pointer disabled:opacity-60"
               >
                 {saving
                   ? 'Saving...'
@@ -1211,34 +1233,34 @@ export default function WeekWorkspace() {
             </div>
           )}
 
-          {/* Append-only PI Feedback */}
+          {/* Append-only Feedback (clean separate section below divider) */}
           {feedbackList.length > 0 && (
-            <section className="bg-white rounded-xl border border-[#e2e6ee] overflow-hidden">
-              <div className="px-6 py-3.5 border-b border-[#eef0f5] bg-[#fcfcfd]">
+            <div className="pt-5 border-t border-[#e2e6ee]">
+              <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
                 <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                  PI Feedback
+                  Feedback
                 </h3>
-              </div>
-              <div className="divide-y divide-[#eef0f5]">
-                {feedbackList.map((fb) => (
-                  <div key={fb.id} className="px-6 py-4 flex items-start gap-3">
-                    <UserAvatar
-                      user={{ name: fb.author_name, avatar_url: fb.author_avatar_url }}
-                      size="sm"
-                    />
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-[#1c2430]">{fb.author_name}</span>
-                        <span className="text-[#8a96a8]">{formatTimestamp(fb.created_at)}</span>
+                <div className="divide-y divide-[#eef0f5] -my-2">
+                  {feedbackList.map((fb) => (
+                    <div key={fb.id} className="py-3.5 flex items-start gap-3">
+                      <UserAvatar
+                        user={{ name: fb.author_name, avatar_url: fb.author_avatar_url }}
+                        size="sm"
+                      />
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-[#1c2430]">{fb.author_name}</span>
+                          <span className="text-[#8a96a8]">{formatTimestamp(fb.created_at)}</span>
+                        </div>
+                        <p className="text-sm text-[#1c2430] leading-relaxed whitespace-pre-wrap">
+                          {fb.body_text}
+                        </p>
                       </div>
-                      <p className="text-sm text-[#1c2430] leading-relaxed whitespace-pre-wrap">
-                        {fb.body_text}
-                      </p>
                     </div>
-                  </div>
-                ))}
-              </div>
-            </section>
+                  ))}
+                </div>
+              </section>
+            </div>
           )}
         </div>
       )}
