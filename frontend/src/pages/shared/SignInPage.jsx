@@ -47,16 +47,16 @@ export default function SignInPage() {
   }
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#03070d] text-[#f3f5f8] flex items-center justify-center">
-      <SignInBackdrop />
+    <div className="relative min-h-dvh w-full overflow-x-hidden overflow-y-auto bg-[#03070d] text-[#f3f5f8] flex flex-col justify-between">
+      <SignInBackdrop controlsClassName="relative z-20 order-last flex items-center justify-center gap-0.5 px-6 pt-4 pb-6" />
 
-      <div className="absolute top-6 left-6 right-6 z-20 pointer-events-none">
+      <header className="relative z-20 order-first px-6 pt-6 pb-4 pointer-events-none">
         <span className="text-xs sm:text-sm font-medium tracking-tight text-white/75">
           ZJNU Neuroscience Laboratory for Teacher Education
         </span>
-      </div>
+      </header>
 
-      <main className="relative z-10 w-full max-w-sm mx-5">
+      <main className="relative z-10 w-full max-w-sm mx-auto px-5 py-4">
         <div className="w-full rounded-3xl border border-white/20 bg-white/[0.06] backdrop-blur-[28px] backdrop-saturate-150 shadow-[0_32px_90px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(255,255,255,0.06)] p-8 space-y-6">
           <h1 className="text-2xl font-semibold tracking-tight text-white">Sign in</h1>
 
@@ -74,7 +74,7 @@ export default function SignInPage() {
                 disabled={submitting}
                 required
                 placeholder="name@zjnu.edu.cn"
-                className="w-full rounded-xl border border-white/15 bg-black/25 px-3.5 py-2.5 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-[#8ec5ff] focus:bg-black/35 transition"
+                className="signin-input w-full rounded-xl border border-white/15 bg-black/25 px-3.5 py-2.5 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-[#8ec5ff] focus:bg-black/35 transition"
               />
             </div>
 
@@ -90,7 +90,7 @@ export default function SignInPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={submitting}
                 required
-                className="w-full rounded-xl border border-white/15 bg-black/25 px-3.5 py-2.5 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-[#8ec5ff] focus:bg-black/35 transition"
+                className="signin-input w-full rounded-xl border border-white/15 bg-black/25 px-3.5 py-2.5 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-[#8ec5ff] focus:bg-black/35 transition"
               />
             </div>
 

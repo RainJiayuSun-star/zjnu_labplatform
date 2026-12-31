@@ -10,18 +10,27 @@ const DEPTH_LAYERS = [
 export default function BinaryRainCanvas({ active = true, reducedMotion = false }) {
   const canvasRef = useRef(null);
   const activeRef = useRef(active);
+  const prevActiveRef = useRef(active);
   const reducedRef = useRef(reducedMotion);
   const fadeStopAtRef = useRef(null);
+  const syncLoopRef = useRef(null);
 
   useEffect(() => {
+    const wasActive = prevActiveRef.current;
+    prevActiveRef.current = active;
     activeRef.current = active;
     reducedRef.current = reducedMotion;
+
     if (active) {
       fadeStopAtRef.current = null;
-    } else if (!reducedMotion) {
-      // Keep animating smoothly while the layer crossfades out (2.4s + buffer)
+    } else if (wasActive && !reducedMotion) {
+      // Keep animating smoothly only on a true -> false transition (2.4s crossfade + buffer)
       fadeStopAtRef.current = performance.now() + 2600;
+    } else if (reducedMotion) {
+      fadeStopAtRef.current = null;
     }
+
+    syncLoopRef.current?.();
   }, [active, reducedMotion]);
 
   useEffect(() => {
@@ -32,6 +41,7 @@ export default function BinaryRainCanvas({ active = true, reducedMotion = false 
     if (!ctx) return undefined;
 
     let rafId = null;
+    let lastFrameAt = null;
     let width = 0;
     let height = 0;
     let layerGroups = [];
@@ -69,7 +79,7 @@ export default function BinaryRainCanvas({ active = true, reducedMotion = false 
       buildColumns();
     };
 
-    const drawFrame = (advance) => {
+    const drawFrame = (advance, dtScale = 1) => {
       ctx.fillStyle = '#03070d';
       ctx.fillRect(0, 0, width, height);
       ctx.textAlign = 'center';
@@ -93,8 +103,8 @@ export default function BinaryRainCanvas({ active = true, reducedMotion = false 
           }
 
           if (advance) {
-            col.y += col.speed;
-            col.mutateAt -= 1;
+            col.y += col.speed * dtScale;
+            col.mutateAt -= dtScale;
             if (col.mutateAt <= 0) {
               const idx = Math.floor(Math.random() * col.chars.length);
               col.chars[idx] = GLYPHS[Math.random() < 0.5 ? 0 : 1];
@@ -111,26 +121,75 @@ export default function BinaryRainCanvas({ active = true, reducedMotion = false 
       ctx.globalAlpha = 1;
     };
 
-    resize();
-    drawFrame(false);
+    const stopLoop = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      lastFrameAt = null;
+    };
 
-    if (!reducedRef.current) {
-      const tick = (now) => {
-        const shouldAdvance =
-          activeRef.current ||
-          (fadeStopAtRef.current !== null && now < fadeStopAtRef.current);
-        if (shouldAdvance) {
-          drawFrame(true);
-        }
-        rafId = window.requestAnimationFrame(tick);
-      };
+    const tick = (now) => {
+      rafId = null;
+      if (document.hidden || reducedRef.current) {
+        lastFrameAt = null;
+        return;
+      }
+      const shouldAdvance =
+        activeRef.current ||
+        (fadeStopAtRef.current !== null && now < fadeStopAtRef.current);
+      if (!shouldAdvance) {
+        fadeStopAtRef.current = null;
+        lastFrameAt = null;
+        return;
+      }
+      const dtMs =
+        lastFrameAt === null ? 16.667 : Math.min(50, Math.max(0, now - lastFrameAt));
+      lastFrameAt = now;
+      drawFrame(true, dtMs / 16.667);
       rafId = window.requestAnimationFrame(tick);
-    }
+    };
+
+    const syncLoop = () => {
+      const canRun =
+        !document.hidden &&
+        !reducedRef.current &&
+        (activeRef.current ||
+          (fadeStopAtRef.current !== null && performance.now() < fadeStopAtRef.current));
+
+      if (!canRun) {
+        stopLoop();
+        if (reducedRef.current) {
+          drawFrame(false, 0);
+        }
+        return;
+      }
+      if (rafId === null) {
+        lastFrameAt = null;
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopLoop();
+      } else {
+        syncLoop();
+      }
+    };
+
+    syncLoopRef.current = syncLoop;
+    resize();
+    drawFrame(false, 0);
+    syncLoop();
 
     window.addEventListener('resize', resize);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
+      syncLoopRef.current = null;
       window.removeEventListener('resize', resize);
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      stopLoop();
     };
   }, []);
 

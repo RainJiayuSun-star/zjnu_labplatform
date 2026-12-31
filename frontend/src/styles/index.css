@@ -59,6 +59,16 @@
   opacity: 0.036;
 }
 
+.signin-input:-webkit-autofill,
+.signin-input:-webkit-autofill:hover,
+.signin-input:-webkit-autofill:focus,
+.signin-input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #0b111a inset;
+  -webkit-text-fill-color: #ffffff;
+  caret-color: #ffffff;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
 @keyframes brainDrift {
   0% {
     transform: scale(1) translate3d(0, 0, 0);

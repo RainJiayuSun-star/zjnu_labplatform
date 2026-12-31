@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import BinaryRainCanvas from './BinaryRainCanvas.jsx';
-import glassBrainImg from '../assets/glass-brain.jpg';
-import fmriSlicesImg from '../assets/fmri-slices.jpg';
+import glassBrainImg from '../assets/glass-brain.webp';
+import fmriSlicesImg from '../assets/fmri-slices.webp';
 
 export const SCENES = [
   { id: 'binary', label: 'Binary data stream', durationMs: 7000 },
@@ -80,6 +80,10 @@ function usePrefersReducedMotion() {
       mq.addEventListener('change', onChange);
       return () => mq.removeEventListener('change', onChange);
     }
+    if (typeof mq.addListener === 'function') {
+      mq.addListener(onChange);
+      return () => mq.removeListener(onChange);
+    }
     return undefined;
   }, []);
 
@@ -90,6 +94,7 @@ export default function SignInBackdrop({
   activeIndex: controlledIndex,
   onSelectScene,
   showControls = true,
+  controlsClassName = 'absolute bottom-6 left-1/2 -translate-x-1/2 z-20 flex items-center gap-0.5',
 }) {
   const [internalIndex, setInternalIndex] = useState(0);
   const reducedMotion = usePrefersReducedMotion();
@@ -141,7 +146,9 @@ export default function SignInBackdrop({
             alt=""
             decoding="async"
             loading="eager"
-            className="w-full h-full object-cover object-center blur-[0.6px] animate-brain-drift transform-gpu"
+            className={`w-full h-full object-cover object-center blur-[0.6px] transform-gpu ${
+              !reducedMotion && activeIndex === 1 ? 'animate-brain-drift' : ''
+            }`}
           />
           {GLASS_BRAIN_REGIONS.map((region) => (
             <div key={region.id} data-brain-stage={region.id}>
@@ -263,10 +270,26 @@ export default function SignInBackdrop({
               ))}
             </div>
           ))}
-          <div className="hidden md:block absolute top-[20%] bottom-[20%] left-[21%] w-px bg-[#6fb0f5]/45 animate-crosshair-y" />
-          <div className="hidden md:block absolute left-[6%] right-[66%] top-[49%] h-px bg-[#6fb0f5]/45 animate-crosshair-x" />
-          <div className="hidden md:block absolute top-[18%] bottom-[18%] right-[21%] w-px bg-[#6fb0f5]/45 animate-crosshair-y" />
-          <div className="hidden md:block absolute right-[6%] left-[66%] top-[49%] h-px bg-[#6fb0f5]/45 animate-crosshair-x" />
+          <div
+            className={`hidden md:block absolute top-[20%] bottom-[20%] left-[21%] w-px bg-[#6fb0f5]/45 ${
+              !reducedMotion && activeIndex === 2 ? 'animate-crosshair-y' : ''
+            }`}
+          />
+          <div
+            className={`hidden md:block absolute left-[6%] right-[66%] top-[49%] h-px bg-[#6fb0f5]/45 ${
+              !reducedMotion && activeIndex === 2 ? 'animate-crosshair-x' : ''
+            }`}
+          />
+          <div
+            className={`hidden md:block absolute top-[18%] bottom-[18%] right-[21%] w-px bg-[#6fb0f5]/45 ${
+              !reducedMotion && activeIndex === 2 ? 'animate-crosshair-y' : ''
+            }`}
+          />
+          <div
+            className={`hidden md:block absolute right-[6%] left-[66%] top-[49%] h-px bg-[#6fb0f5]/45 ${
+              !reducedMotion && activeIndex === 2 ? 'animate-crosshair-x' : ''
+            }`}
+          />
         </div>
 
         {/* Light matte tint + vignette + whisper grain (no per-frame full-screen backdrop-blur readback) */}
@@ -285,7 +308,7 @@ export default function SignInBackdrop({
         <div
           role="group"
           aria-label="Background scenes"
-          className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5"
+          className={controlsClassName}
         >
           {SCENES.map((scene, idx) => {
             const isActive = idx === activeIndex;
@@ -296,12 +319,17 @@ export default function SignInBackdrop({
                 aria-label={`Show ${scene.label}`}
                 aria-pressed={isActive}
                 onClick={() => handleSelect(idx)}
-                className={`h-2 rounded-full transition-all duration-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ec5ff] ${
-                  isActive
-                    ? 'w-5 bg-white/90'
-                    : 'w-2 bg-white/30 hover:bg-white/55'
-                }`}
-              />
+                className="p-2 flex items-center justify-center rounded-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ec5ff]"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`block h-2 rounded-full transition-all duration-300 ${
+                    isActive
+                      ? 'w-5 bg-white/90'
+                      : 'w-2 bg-white/30 hover:bg-white/55'
+                  }`}
+                />
+              </button>
             );
           })}
         </div>
