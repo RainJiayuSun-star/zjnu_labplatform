@@ -305,8 +305,8 @@ export default function WeekWorkspace() {
 
   // Fetch the immediately preceding week's goal as a quiet self-reflection anchor
   useEffect(() => {
+    setPrevWeekGoal('');
     if (readOnly || !prevSubmittedWeekKey) {
-      setPrevWeekGoal('');
       return undefined;
     }
     let active = true;
@@ -965,8 +965,8 @@ export default function WeekWorkspace() {
             </div>
 
             {!readOnly && prevWeekGoal && (
-              <p className="pl-2.5 border-l-2 border-[#c7d9ea] text-xs leading-relaxed text-[#515f74]">
-                <span className="text-[#8a96a8]">Last week&apos;s goal:</span>{' '}
+              <p className="pl-2.5 border-l-2 border-[#c7d9ea] text-xs leading-relaxed text-[#515f74] whitespace-pre-wrap">
+                <span className="font-medium text-[#5f6b7a]">Last week&apos;s goal:</span>{' '}
                 &ldquo;{prevWeekGoal}&rdquo;
               </p>
             )}
@@ -1262,21 +1262,18 @@ export default function WeekWorkspace() {
 
           {/* Save button before the horizontal divider */}
           {!readOnly && (
-            <div className="pt-1 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="min-w-0 flex flex-wrap items-center gap-2">
-                {saveError ? (
-                  <span role="alert" className="text-[#b42318]">
-                    {saveError}
-                  </span>
-                ) : isDirty ? (
-                  <span className="inline-flex items-center gap-1.5 font-medium text-[#9a5b08]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#d97706]" aria-hidden="true" />
-                    <span>Unsaved changes</span>
-                  </span>
-                ) : savedAt ? (
-                  <span className="text-[#515f74]">Saved {formatTimestamp(savedAt)}</span>
-                ) : null}
-              </div>
+            <div className="pt-1 flex flex-wrap items-center justify-end gap-3 text-xs">
+              {saveError ? (
+                <span role="alert" className="text-[#b42318]">
+                  {saveError}
+                </span>
+              ) : isDirty ? (
+                <span className="font-medium text-[#9a5b08]">
+                  Unsaved changes
+                </span>
+              ) : savedAt ? (
+                <span className="text-[#515f74]">Saved {formatTimestamp(savedAt)}</span>
+              ) : null}
 
               <button
                 type="button"
