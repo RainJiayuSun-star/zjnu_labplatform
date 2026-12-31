@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import {
   formatTimestamp,
   formatWeekDateRange,
+  previousIsoWeekKey,
   weekLongLabel,
   weekShortLabel,
 } from '../../utils/dates.js';
@@ -240,6 +241,7 @@ export default function WeekWorkspace() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [savedNotice, setSavedNotice] = useState(false);
   const [savedAt, setSavedAt] = useState(null);
+  const [prevWeekGoal, setPrevWeekGoal] = useState('');
 
   const [showProjectPicker, setShowProjectPicker] = useState(false);
   const [highlightedProjectId, setHighlightedProjectId] = useState(null);
@@ -273,6 +275,54 @@ export default function WeekWorkspace() {
   const readOnly = Boolean(
     isAlumni || timelineReadOnly || (weekDetail && !weekDetail.can_edit),
   );
+
+  const prevSubmittedWeekKey = useMemo(() => {
+    if (!timeline?.months || !resolvedWeekKey) return null;
+    const allWeeks = timeline.months
+      .flatMap((m) => m.weeks || [])
+      .filter((w) => w && w.week_key);
+    const uniqueByKey = new Map();
+    for (const w of allWeeks) {
+      uniqueByKey.set(w.week_key, w);
+    }
+    const ordered = Array.from(uniqueByKey.values()).sort((a, b) =>
+      String(a.week_key).localeCompare(String(b.week_key)),
+    );
+    const idx = ordered.findIndex((w) => w.week_key === resolvedWeekKey);
+    if (idx > 0) {
+      const prev = ordered[idx - 1];
+      return prev?.submitted ? prev.week_key : null;
+    }
+    // Year boundary (e.g., 2027-W01): fall back to previous calendar ISO week (2026-W53)
+    const weekStart =
+      weekDetail?.week_key === resolvedWeekKey
+        ? weekDetail?.week_start
+        : idx === 0
+          ? ordered[0]?.week_start
+          : null;
+    return previousIsoWeekKey(weekStart);
+  }, [timeline, resolvedWeekKey, weekDetail?.week_key, weekDetail?.week_start]);
+
+  // Fetch the immediately preceding week's goal as a quiet self-reflection anchor
+  useEffect(() => {
+    if (readOnly || !prevSubmittedWeekKey) {
+      setPrevWeekGoal('');
+      return undefined;
+    }
+    let active = true;
+    meApi
+      .getReport(prevSubmittedWeekKey)
+      .then((detail) => {
+        if (!active) return;
+        setPrevWeekGoal((detail?.report?.next_goal_text || '').trim());
+      })
+      .catch(() => {
+        if (active) setPrevWeekGoal('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [readOnly, prevSubmittedWeekKey]);
 
   // Fetch week detail and hydrate account-scoped draft if present
   useEffect(() => {
@@ -914,6 +964,13 @@ export default function WeekWorkspace() {
               )}
             </div>
 
+            {!readOnly && prevWeekGoal && (
+              <p className="pl-2.5 border-l-2 border-[#c7d9ea] text-xs leading-relaxed text-[#515f74]">
+                <span className="text-[#8a96a8]">Last week&apos;s goal:</span>{' '}
+                &ldquo;{prevWeekGoal}&rdquo;
+              </p>
+            )}
+
             {readOnly ? (
               <p className="text-sm leading-relaxed text-[#1c2430] whitespace-pre-wrap">
                 {overallText}
@@ -931,7 +988,7 @@ export default function WeekWorkspace() {
                 aria-label="Overall Progress"
                 aria-invalid={Boolean(fieldErrors.overall)}
                 className="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none placeholder:text-[#8a96a8]"
-                placeholder={`What did you work on during ${shortLabel}? (1–2 sentences)`}
+                placeholder={`What moved forward in ${shortLabel}—and what surprised you or got stuck? (rough notes are fine)`}
               />
             )}
 
@@ -1008,7 +1065,7 @@ export default function WeekWorkspace() {
                       clearFieldError('blocker');
                     }}
                     aria-invalid={Boolean(fieldErrors.blocker)}
-                    placeholder="Describe the decision or help you need from the PI / lab admins..."
+                    placeholder="What's the exact question or decision you need help with from the PI / lab admins?"
                     className="w-full rounded-lg border border-[#e7a9a2] bg-[#fffaf8] px-3 py-2 text-xs leading-relaxed text-[#1c2430] focus:outline-none focus:border-[#b42318] resize-none placeholder:text-[#a87c78]"
                   />
                   {fieldErrors.blocker && (
@@ -1043,7 +1100,7 @@ export default function WeekWorkspace() {
                   }}
                   aria-label="Next Week's Goal"
                   className="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none placeholder:text-[#8a96a8]"
-                  placeholder="What do you plan to focus on next week? (1–2 sentences)"
+                  placeholder="What's the main thing to finish next week, and what does 'done' look like?"
                 />
               )}
             </section>
@@ -1137,7 +1194,7 @@ export default function WeekWorkspace() {
                     aria-label={`Notes for ${blk.project_title}`}
                     aria-invalid={Boolean(blockError)}
                     className="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none placeholder:text-[#8a96a8]"
-                    placeholder={`1–2 sentences on ${blk.project_title}...`}
+                    placeholder={`What actually changed on ${blk.project_title} this week, or what's still unclear?`}
                   />
                 )}
 

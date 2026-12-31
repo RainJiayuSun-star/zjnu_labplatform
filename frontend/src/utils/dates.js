@@ -63,3 +63,21 @@ export function formatTimestamp(iso) {
     minute: '2-digit',
   });
 }
+
+export function previousIsoWeekKey(weekStart) {
+  if (!weekStart || typeof weekStart !== 'string') return null;
+  const match = weekStart.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  const d = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  if (Number.isNaN(d.getTime())) return null;
+  // Move back 7 days in UTC to land in the immediately preceding ISO week
+  d.setUTCDate(d.getUTCDate() - 7);
+  // Shift to Thursday of that week to determine ISO week-year and week number
+  const day = d.getUTCDay() || 7;
+  const thursday = new Date(d.getTime());
+  thursday.setUTCDate(thursday.getUTCDate() + (4 - day));
+  const isoYear = thursday.getUTCFullYear();
+  const jan1 = new Date(Date.UTC(isoYear, 0, 1));
+  const weekNo = Math.ceil(((thursday - jan1) / 86400000 + 1) / 7);
+  return `${isoYear}-W${String(weekNo).padStart(2, '0')}`;
+}

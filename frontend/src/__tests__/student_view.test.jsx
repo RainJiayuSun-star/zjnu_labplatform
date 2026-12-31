@@ -546,7 +546,7 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     expect(document.body.textContent).not.toMatch(/Dr\. Sun/);
 
     await user.type(
-      screen.getByPlaceholderText(/What did you work on during W52/i),
+      screen.getByPlaceholderText(/What moved forward in W52/i),
       'Finished artifact rejection on Subjects 14–19.',
     );
     await user.type(blockerInput, 'Confirm FDR threshold before finalizing Fig. 3.');
@@ -590,7 +590,7 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     await user.selectOptions(stageSelect, 'stage-1');
 
     await user.type(
-      screen.getByPlaceholderText(/What did you work on during W52/i),
+      screen.getByPlaceholderText(/What moved forward in W52/i),
       'Completed weekly preprocessing.',
     );
     await user.type(
@@ -2214,5 +2214,211 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     await user.click(await within(timelineNav).findByRole('button', { name: /W52/i }));
     expect(await screen.findByLabelText('Overall Progress')).toBeInTheDocument();
     expect(await within(rightRail).findAllByRole('button', { name: /\+ Log in W52/i })).toHaveLength(2);
+  });
+
+  it('shows quiet Last week goal anchor inside Overall Progress when previous week has a goal, and hides it otherwise', async () => {
+    const timelineWithPrev = makeTimeline();
+    timelineWithPrev.months[0].weeks = [
+      {
+        week_key: '2026-W52',
+        week_start: '2026-12-21',
+        week_end: '2026-12-27',
+        bucket_year_month: '2026-12',
+        submitted: false,
+        status: null,
+        due_tag: 'Due Fri',
+        has_reminder: false,
+        seen_by_admin: false,
+        request_resolved: false,
+        edited_after_seen: false,
+      },
+      {
+        week_key: '2026-W51',
+        week_start: '2026-12-14',
+        week_end: '2026-12-20',
+        bucket_year_month: '2026-12',
+        submitted: true,
+        status: 'ON_TRACK',
+        due_tag: null,
+        has_reminder: false,
+        seen_by_admin: true,
+        request_resolved: false,
+        edited_after_seen: false,
+      },
+    ];
+
+    setupDefaultMocks({
+      timeline: timelineWithPrev,
+      reports: {
+        '2026-W52': {
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_end: '2026-12-27',
+          bucket_year_month: '2026-12',
+          due_tag: 'Due Fri',
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: true,
+          is_within_window: true,
+          report: null,
+        },
+        '2026-W51': {
+          week_key: '2026-W51',
+          week_start: '2026-12-14',
+          week_end: '2026-12-20',
+          bucket_year_month: '2026-12',
+          due_tag: null,
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: false,
+          is_within_window: false,
+          report: {
+            id: 'rep-51',
+            week_key: '2026-W51',
+            status: 'ON_TRACK',
+            overall_text: 'Wrapped pilot.',
+            share_with_teammates: false,
+            next_goal_text: 'Confirm January slots and check Cap B impedance.',
+            blocker_text: '',
+            seen_by_admin: true,
+            request_resolved: false,
+            edited_after_seen: false,
+            project_updates: [],
+            feedback: [],
+          },
+        },
+      },
+    });
+
+    const { unmount } = renderApp(['/student/weeks/2026-W52']);
+    expect(await screen.findByText(/Last week's goal:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Confirm January slots and check Cap B impedance\./i)).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText(/What moved forward in W52—and what surprised you or got stuck\? \(rough notes are fine\)/i),
+    ).toBeInTheDocument();
+    unmount();
+
+    // Hidden when previous week has no next_goal_text
+    setupDefaultMocks({
+      timeline: timelineWithPrev,
+      reports: {
+        '2026-W52': {
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_end: '2026-12-27',
+          bucket_year_month: '2026-12',
+          due_tag: 'Due Fri',
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: true,
+          is_within_window: true,
+          report: null,
+        },
+        '2026-W51': {
+          week_key: '2026-W51',
+          week_start: '2026-12-14',
+          week_end: '2026-12-20',
+          bucket_year_month: '2026-12',
+          due_tag: null,
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: false,
+          is_within_window: false,
+          report: {
+            id: 'rep-51',
+            week_key: '2026-W51',
+            status: 'ON_TRACK',
+            overall_text: 'Wrapped pilot.',
+            share_with_teammates: false,
+            next_goal_text: '',
+            blocker_text: '',
+            seen_by_admin: true,
+            request_resolved: false,
+            edited_after_seen: false,
+            project_updates: [],
+            feedback: [],
+          },
+        },
+      },
+    });
+    renderApp(['/student/weeks/2026-W52']);
+    expect(await screen.findByLabelText('Overall Progress')).toBeInTheDocument();
+    expect(screen.queryByText(/Last week's goal:/i)).not.toBeInTheDocument();
+  });
+
+  it('fetches previous ISO week across a year boundary (2027-W01 -> 2026-W53) for Last week goal anchor', async () => {
+    const timeline2027 = makeTimeline({
+      year: 2027,
+      current_week_key: '2027-W01',
+      default_week_key: '2027-W01',
+      months: [
+        {
+          year_month: '2027-01',
+          label: 'January 2027',
+          weeks: [
+            {
+              week_key: '2027-W01',
+              week_start: '2027-01-04',
+              week_end: '2027-01-10',
+              bucket_year_month: '2027-01',
+              submitted: false,
+              status: null,
+              due_tag: 'Due Fri',
+              has_reminder: false,
+              seen_by_admin: false,
+              request_resolved: false,
+              edited_after_seen: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    setupDefaultMocks({
+      timeline: timeline2027,
+      reports: {
+        '2027-W01': {
+          week_key: '2027-W01',
+          week_start: '2027-01-04',
+          week_end: '2027-01-10',
+          bucket_year_month: '2027-01',
+          due_tag: 'Due Fri',
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: true,
+          is_within_window: true,
+          report: null,
+        },
+        '2026-W53': {
+          week_key: '2026-W53',
+          week_start: '2026-12-28',
+          week_end: '2027-01-03',
+          bucket_year_month: '2026-12',
+          due_tag: null,
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: false,
+          is_within_window: false,
+          report: {
+            id: 'rep-53',
+            week_key: '2026-W53',
+            status: 'ON_TRACK',
+            overall_text: 'Wrapped end-of-year dataset.',
+            share_with_teammates: false,
+            next_goal_text: 'Kick off cohort C recruitment on Monday.',
+            blocker_text: '',
+            seen_by_admin: true,
+            request_resolved: false,
+            edited_after_seen: false,
+            project_updates: [],
+            feedback: [],
+          },
+        },
+      },
+    });
+
+    renderApp(['/student/weeks/2027-W01']);
+    expect(await screen.findByText(/Last week's goal:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Kick off cohort C recruitment on Monday\./i)).toBeInTheDocument();
   });
 });
