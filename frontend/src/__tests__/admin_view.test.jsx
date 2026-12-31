@@ -3276,4 +3276,322 @@ describe('Admin View', () => {
     expect(container.querySelectorAll('[data-stage-segment]')).toHaveLength(0);
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
   });
+
+  it('shows Updates available pill only when background poll detects changes, preserves peek panel and draft on apply, clears on local Seen, and fails silently', async () => {
+    let nowMs = 1_700_000_000_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => nowMs);
+    const user = userEvent.setup();
+
+    const baseOverview = makeWeekOverview();
+    const updatedOverview = makeWeekOverview({
+      lab_summary: {
+        ...baseOverview.lab_summary,
+        counts: {
+          ...baseOverview.lab_summary.counts,
+          submitted: 3,
+          missing: 0,
+          on_track: 2,
+        },
+      },
+      member_updates: [
+        baseOverview.member_updates[0],
+        baseOverview.member_updates[1],
+        {
+          ...baseOverview.member_updates[2],
+          submitted: true,
+          report: {
+            id: 'rep-li',
+            week_key: '2026-W51',
+            status: 'ON_TRACK',
+            overall_text: 'Finished pilot stimuli validation and shared protocol.',
+            next_week_goal: 'Start participant scheduling.',
+            pi_blocker_note: '',
+            seen_by_admin: false,
+            seen_by_id: null,
+            seen_by_name: null,
+            seen_at: null,
+            request_resolved: false,
+            request_resolved_at: null,
+            resolved_by_id: null,
+            resolved_by_name: null,
+            edited_after_seen: false,
+            updated_at: '2026-12-19T09:15:00Z',
+            project_updates: [],
+            feedback: [],
+          },
+        },
+      ],
+    });
+
+    let serverOverview = baseOverview;
+    let shouldFailPoll = false;
+
+    global.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') {
+        if (shouldFailPoll) {
+          return jsonResponse({ detail: 'Network hiccup' }, { status: 500 });
+        }
+        return jsonResponse(serverOverview);
+      }
+      if (url.pathname === '/api/v1/admin/reports/rep-zhao/seen' && method === 'PATCH') {
+        return jsonResponse({
+          ...baseOverview.member_updates[0].report,
+          seen_by_admin: true,
+          seen_by_id: 'admin-1',
+          seen_by_name: 'Dr. Sun',
+          seen_at: '2026-12-19T09:20:00Z',
+        });
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    try {
+      renderApp(['/admin/reports/2026-W51']);
+      expect(await screen.findByText('2 / 3 reported')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Updates available/i })).not.toBeInTheDocument();
+
+      // 1) Identical backend response on focus -> no pill
+      nowMs += 3000;
+      fireEvent.focus(window);
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+      expect(screen.queryByRole('button', { name: /Updates available/i })).not.toBeInTheDocument();
+
+      // 2) Failed background poll -> fails silently, no alert banner, data intact
+      shouldFailPoll = true;
+      nowMs += 3000;
+      fireEvent.focus(window);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByText('2 / 3 reported')).toBeInTheDocument();
+      shouldFailPoll = false;
+
+      // 3) Changed backend response on focus -> pill appears while visible DOM stays unchanged
+      serverOverview = updatedOverview;
+      nowMs += 3000;
+      fireEvent.focus(window);
+      const pill = await screen.findByRole('button', { name: /Updates available/i });
+      expect(pill).toBeInTheDocument();
+      expect(screen.getByText('2 / 3 reported')).toBeInTheDocument();
+      expect(screen.queryByText(/Finished pilot stimuli validation/i)).not.toBeInTheDocument();
+
+      // 4) Open peek panel + type reply draft + click Updates available -> applies & preserves draft
+      const memberSection = screen.getByText('Member Updates').closest('section');
+      await user.click(within(memberSection).getByText('Zhao Lei').closest('[role="button"]'));
+      const peek = await screen.findByRole('complementary', { name: 'Member report detail' });
+      const draftBox = within(peek).getByPlaceholderText(/reply|note/i);
+      await user.type(draftBox, 'Will review on Monday');
+
+      await user.click(pill);
+      expect(await screen.findByText('3 / 3 reported')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Updates available/i })).not.toBeInTheDocument();
+      expect(screen.getByText(/Finished pilot stimuli validation/i)).toBeInTheDocument();
+      expect(screen.getByRole('complementary', { name: 'Member report detail' })).toBeInTheDocument();
+      expect(within(screen.getByRole('complementary', { name: 'Member report detail' })).getByPlaceholderText(/reply|note/i)).toHaveValue('Will review on Monday');
+
+      // 5) Local Seen mutation clears a pending pill
+      serverOverview = makeWeekOverview({
+        ...updatedOverview,
+        member_updates: updatedOverview.member_updates.map((row) =>
+          row.user_id === 'stu-lin'
+            ? { ...row, report: { ...row.report, updated_at: '2026-12-19T10:00:00Z' } }
+            : row,
+        ),
+      });
+      nowMs += 3000;
+      fireEvent.focus(window);
+      expect(await screen.findByRole('button', { name: /Updates available/i })).toBeInTheDocument();
+
+      const zhaoRow = document.getElementById('member-row-stu-zhao');
+      const seenBtn = within(zhaoRow).getByRole('button', { name: /^Seen$/i });
+      await user.click(seenBtn);
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: /Updates available/i })).not.toBeInTheDocument();
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('discards stale in-flight poll on week switch, clears pending pill, and resets 2s debounce', async () => {
+    let nowMs = 1_700_000_100_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => nowMs);
+    const user = userEvent.setup();
+
+    const w51Base = makeWeekOverview({ week_key: '2026-W51' });
+    const w50Base = makeWeekOverview({
+      week_key: '2026-W50',
+      week_start: '2026-12-07',
+      week_end: '2026-12-13',
+      member_updates: w51Base.member_updates.map((row) => ({
+        ...row,
+        report: row.report ? { ...row.report, week_key: '2026-W50' } : null,
+      })),
+    });
+
+    let resolveStaleW51Poll = null;
+    let w51Calls = 0;
+    let w50Calls = 0;
+
+    global.fetch = vi.fn((input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return Promise.resolve(jsonResponse(makeAdmin()));
+      if (url.pathname === '/api/v1/admin/timeline') return Promise.resolve(jsonResponse(makeTimeline()));
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') {
+        w51Calls += 1;
+        if (w51Calls === 1) return Promise.resolve(jsonResponse(w51Base));
+        return new Promise((resolve) => {
+          resolveStaleW51Poll = resolve;
+        });
+      }
+      if (url.pathname === '/api/v1/admin/weeks/2026-W50') {
+        w50Calls += 1;
+        if (w50Calls === 1) return Promise.resolve(jsonResponse(w50Base));
+        return Promise.resolve(
+          jsonResponse({
+            ...w50Base,
+            lab_summary: {
+              ...w50Base.lab_summary,
+              counts: { ...w50Base.lab_summary.counts, submitted: 3 },
+            },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 }));
+    });
+
+    try {
+      renderApp(['/admin/reports/2026-W51']);
+      expect(await screen.findByRole('heading', { name: 'Week 51' })).toBeInTheDocument();
+
+      // Start an in-flight poll on W51
+      nowMs += 3000;
+      fireEvent.focus(window);
+      await waitFor(() => expect(w51Calls).toBe(2));
+
+      // Switch to W50 before stale W51 poll resolves
+      const w50Btn = screen.getByRole('button', { name: /W50/i });
+      await user.click(w50Btn);
+      expect(await screen.findByRole('heading', { name: 'Week 50' })).toBeInTheDocument();
+
+      // Resolve stale W51 poll with changed data -> must NOT show pill on W50
+      resolveStaleW51Poll(
+        jsonResponse({
+          ...w51Base,
+          lab_summary: {
+            ...w51Base.lab_summary,
+            counts: { ...w51Base.lab_summary.counts, submitted: 3 },
+          },
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByRole('button', { name: /Updates available/i })).not.toBeInTheDocument();
+
+      // Refocus within <2s of W51's poll -> debounce was reset on week switch so W50 checks immediately
+      nowMs += 500;
+      fireEvent.focus(window);
+      expect(await screen.findByRole('button', { name: /Updates available/i })).toBeInTheDocument();
+      expect(w50Calls).toBe(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('skips background polling in month mode and when tab is hidden, and restores focus / clears vanished peek panel on apply', async () => {
+    let nowMs = 1_700_000_200_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => nowMs);
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    const user = userEvent.setup();
+
+    let w51Calls = 0;
+    const baseOverview = makeWeekOverview();
+    const removedZhaoOverview = makeWeekOverview({
+      lab_summary: {
+        ...baseOverview.lab_summary,
+        counts: { ...baseOverview.lab_summary.counts, submitted: 1, expected: 2 },
+      },
+      member_updates: [baseOverview.member_updates[1], baseOverview.member_updates[2]],
+    });
+
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/months/2026-12') {
+        return jsonResponse({
+          year_month: '2026-12',
+          label: 'December 2026',
+          total_weeks: 1,
+          submitted_weeks: 1,
+          counts: { on_track: 1, slow: 0, need_pi: 0, missing: 0 },
+          weeks: [],
+          projects: [],
+          overall_updates: [],
+          member_matrix: [],
+        });
+      }
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') {
+        w51Calls += 1;
+        return jsonResponse(w51Calls === 1 ? baseOverview : removedZhaoOverview);
+      }
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    try {
+      // 1) Month mode skips week polling
+      renderApp(['/admin/reports/2026-12']);
+      await waitFor(() => expect(screen.getByText(/December 2026/i)).toBeInTheDocument());
+      nowMs += 35_000;
+      fireEvent.focus(window);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(w51Calls).toBe(0);
+
+      // 2) Hidden tab skips week polling on focus/visibility
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'hidden',
+      });
+      const w51Btn = screen.getByRole('button', { name: /W51/i });
+      await user.click(w51Btn);
+      const heading = await screen.findByRole('heading', { name: 'Week 51' });
+      expect(w51Calls).toBe(1);
+
+      nowMs += 35_000;
+      fireEvent.focus(window);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(w51Calls).toBe(1);
+
+      // 3) Visible tab detects vanished member update, restores focus to week heading, and closes peek panel
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'visible',
+      });
+      const memberSection = screen.getByText('Member Updates').closest('section');
+      await user.click(within(memberSection).getByText('Zhao Lei').closest('[role="button"]'));
+      expect(await screen.findByRole('complementary', { name: 'Member report detail' })).toBeInTheDocument();
+
+      nowMs += 3000;
+      fireEvent.focus(window);
+      const pill = await screen.findByRole('button', { name: /Updates available/i });
+      expect(pill.className).toContain('focus-visible:ring-2');
+
+      pill.focus();
+      await user.click(pill);
+
+      await waitFor(() => {
+        expect(screen.queryByRole('complementary', { name: 'Member report detail' })).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(heading);
+      });
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, 'visibilityState', originalVisibility);
+      } else {
+        delete document.visibilityState;
+      }
+      nowSpy.mockRestore();
+    }
+  });
 });

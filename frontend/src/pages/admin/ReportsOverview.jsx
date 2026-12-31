@@ -22,6 +22,26 @@ import {
   weekShortLabel,
 } from '../../utils/dates.js';
 import { formatAcademicMeta, parseYearFromAdminRoute } from './AdminLayout.jsx';
+import { buildWeekOverviewFingerprint } from '../../utils/liveUpdates.js';
+import { useLiveUpdateCheck } from '../../utils/useLiveUpdateCheck.js';
+
+function RefreshIcon({ className = 'w-3.5 h-3.5 shrink-0' }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+      <path d="M21 3v6h-6" />
+    </svg>
+  );
+}
 
 function rowUrgencyRank(row) {
   if (!row?.submitted || !row.report) return 4;
@@ -502,6 +522,10 @@ export default function ReportsOverview() {
   const [feedbackBusyId, setFeedbackBusyId] = useState(null);
   const [remindBusyKey, setRemindBusyKey] = useState(null);
   const [remindNotice, setRemindNotice] = useState('');
+  const weekHeadingRef = useRef(null);
+  const updatePillRef = useRef(null);
+  const timelineYearRef = useRef(selectedYear ?? timeline?.year);
+  timelineYearRef.current = selectedYear ?? timeline?.year;
 
   useEffect(() => {
     const routeYear = parseYearFromAdminRoute(location.pathname, weekKey, yearMonth);
@@ -560,6 +584,58 @@ export default function ReportsOverview() {
   }, [selectedYear, timelineRetryKey, navigate]);
 
   const activeWeekKey = isMonthMode ? null : weekKey || timeline?.current_week_key || null;
+
+  const hasOverview = Boolean(overview);
+  const hasActiveMutation = Boolean(seenBusyId || resolveBusyId || feedbackBusyId || remindBusyKey);
+
+  const fetchWeekUpdate = useCallback(async (targetWeekKey) => {
+    const yr = timelineYearRef.current;
+    const [freshOverview, freshTimeline] = await Promise.all([
+      adminApi.getWeekOverview(targetWeekKey),
+      yr != null
+        ? adminApi.getTimeline(yr).catch(() => null)
+        : adminApi.getTimeline().catch(() => null),
+    ]);
+    return { overview: freshOverview, timeline: freshTimeline };
+  }, []);
+
+  const {
+    hasPendingUpdate,
+    invalidate: invalidatePendingUpdates,
+    consumePending,
+  } = useLiveUpdateCheck({
+    enabled: !isMonthMode && Boolean(activeWeekKey) && !loadingOverview && !overviewError && hasOverview,
+    resourceKey: activeWeekKey,
+    currentData: overview,
+    getFingerprint: buildWeekOverviewFingerprint,
+    fetcher: fetchWeekUpdate,
+    isBusy: hasActiveMutation,
+  });
+
+  const handleApplyPendingUpdate = useCallback(() => {
+    const shouldRestoreFocus =
+      typeof document !== 'undefined' && document.activeElement === updatePillRef.current;
+    const data = consumePending();
+    if (!data?.overview) return;
+
+    setOverview(data.overview);
+    if (data.timeline) {
+      setTimeline(data.timeline);
+    }
+    const openId = expandedUserIdRef.current;
+    if (openId) {
+      const stillExists = (data.overview.member_updates || []).some(
+        (row) => row.user_id === openId && row.submitted && row.report,
+      );
+      if (!stillExists) {
+        setExpandedUserId(null);
+        peekRestoreFocusRef.current = null;
+      }
+    }
+    if (shouldRestoreFocus) {
+      weekHeadingRef.current?.focus();
+    }
+  }, [consumePending]);
 
   useEffect(() => {
     if (isMonthMode || !activeWeekKey) return undefined;
@@ -697,6 +773,7 @@ export default function ReportsOverview() {
     try {
       const updated = await adminApi.setReportSeen(reportId, nextSeen);
       setOverview((prev) => patchReportIntoOverview(prev, updated));
+      invalidatePendingUpdates();
     } catch (err) {
       setActionError(err?.message || 'Unable to update seen status.');
     } finally {
@@ -711,6 +788,7 @@ export default function ReportsOverview() {
     try {
       const updated = await adminApi.setReportResolved(reportId, nextResolved);
       setOverview((prev) => patchReportIntoOverview(prev, updated));
+      invalidatePendingUpdates();
     } catch (err) {
       setActionError(err?.message || 'Unable to update request status.');
     } finally {
@@ -737,6 +815,7 @@ export default function ReportsOverview() {
       });
       setOverview((prev) => patchReportIntoOverview(prev, updated));
       setReplyDrafts((prev) => ({ ...prev, [reportId]: '' }));
+      invalidatePendingUpdates();
     } catch (err) {
       setReplyErrors((prev) => ({
         ...prev,
@@ -770,6 +849,7 @@ export default function ReportsOverview() {
           ),
         };
       });
+      invalidatePendingUpdates();
       if (userId) {
         setRemindNotice(
           res.count_created > 0
@@ -970,7 +1050,11 @@ export default function ReportsOverview() {
             {/* Header Row */}
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <div className="flex flex-wrap items-baseline gap-2.5">
-                <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
+                <h2
+                  ref={weekHeadingRef}
+                  tabIndex={-1}
+                  className="text-2xl font-semibold tracking-tight text-[#194d79] focus:outline-none"
+                >
                   {weekLongLabel(overview.week_key)}
                 </h2>
                 <span className="text-sm text-[#515f74] tabular-nums">
@@ -978,13 +1062,26 @@ export default function ReportsOverview() {
                 </span>
                 {isDraftWeek && <StatusPill status="DRAFT" variant="badge" />}
               </div>
-              {!isDraftWeek && (expectedCount > 0 || submittedCount > 0) && (
-                <span className="text-xs font-medium text-[#515f74] tabular-nums">
-                  {expectedCount > 0
-                    ? `${submittedCount} / ${expectedCount} reported`
-                    : `${submittedCount} reported`}
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2.5">
+                {hasPendingUpdate && (
+                  <button
+                    ref={updatePillRef}
+                    type="button"
+                    onClick={handleApplyPendingUpdate}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#c7d9ea] bg-[#eef4f9] px-3 py-1 text-xs font-medium text-[#194d79] hover:bg-[#dfe9f4] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79]/40"
+                  >
+                    <RefreshIcon />
+                    <span>Updates available</span>
+                  </button>
+                )}
+                {!isDraftWeek && (expectedCount > 0 || submittedCount > 0) && (
+                  <span className="text-xs font-medium text-[#515f74] tabular-nums">
+                    {expectedCount > 0
+                      ? `${submittedCount} / ${expectedCount} reported`
+                      : `${submittedCount} reported`}
+                  </span>
+                )}
+              </div>
             </div>
 
             {actionError && (
