@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
-import Header from '../../components/Header.jsx';
+import SignInBackdrop from '../../components/SignInBackdrop.jsx';
 
 function resolveSafeRedirect(from, fallback) {
   if (typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') && from !== '/login') {
@@ -47,21 +47,22 @@ export default function SignInPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f9f9fd] flex flex-col">
-      <Header />
+    <div className="relative min-h-dvh w-full overflow-x-hidden overflow-y-auto bg-[#03070d] text-[#f3f5f8] flex flex-col justify-between">
+      <SignInBackdrop controlsClassName="relative z-20 order-last flex items-center justify-center gap-0.5 px-6 pt-4 pb-6" />
 
-      <main className="flex-1 flex items-center justify-center px-5 py-12">
-        <div className="w-full max-w-sm bg-white rounded-2xl border border-[#e2e6ee] shadow-sm p-7 space-y-5">
-          <div className="space-y-1">
-            <h1 className="text-2xl font-semibold tracking-tight text-[#194d79]">Sign in</h1>
-            <p className="text-xs text-[#515f74]">
-              ZJNU Neuroscience Laboratory for Teacher Education
-            </p>
-          </div>
+      <header className="relative z-20 order-first px-6 pt-6 pb-4 pointer-events-none">
+        <span className="text-xs sm:text-sm font-medium tracking-tight text-white/75">
+          ZJNU Neuroscience Laboratory for Teacher Education
+        </span>
+      </header>
 
-          <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-            <div className="space-y-1">
-              <label htmlFor="signin-email" className="block font-medium text-[#1c2430]">
+      <main className="relative z-10 w-full max-w-sm mx-auto px-5 py-4">
+        <div className="w-full rounded-3xl border border-white/20 bg-white/[0.06] backdrop-blur-[28px] backdrop-saturate-150 shadow-[0_32px_90px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(255,255,255,0.06)] p-8 space-y-6">
+          <h1 className="text-2xl font-semibold tracking-tight text-white">Sign in</h1>
+
+          <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+            <div className="space-y-1.5">
+              <label htmlFor="signin-email" className="block font-medium text-white/85">
                 School Email
               </label>
               <input
@@ -73,12 +74,12 @@ export default function SignInPage() {
                 disabled={submitting}
                 required
                 placeholder="name@zjnu.edu.cn"
-                className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
+                className="signin-input w-full rounded-xl border border-white/15 bg-black/25 px-3.5 py-2.5 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-[#8ec5ff] focus:bg-black/35 transition"
               />
             </div>
 
-            <div className="space-y-1">
-              <label htmlFor="signin-password" className="block font-medium text-[#1c2430]">
+            <div className="space-y-1.5">
+              <label htmlFor="signin-password" className="block font-medium text-white/85">
                 Password
               </label>
               <input
@@ -89,14 +90,14 @@ export default function SignInPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={submitting}
                 required
-                className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
+                className="signin-input w-full rounded-xl border border-white/15 bg-black/25 px-3.5 py-2.5 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-[#8ec5ff] focus:bg-black/35 transition"
               />
             </div>
 
             {error && (
               <div
                 role="alert"
-                className="rounded-lg border border-[#f5c2bc] bg-[#fdecea] px-3 py-2 text-xs text-[#b42318]"
+                className="rounded-xl border border-[#f87171]/35 bg-[#3a1214]/80 px-3.5 py-2.5 text-xs text-[#fecaca]"
               >
                 {error}
               </div>
@@ -105,7 +106,7 @@ export default function SignInPage() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full academic-blue py-2.5 rounded-lg font-medium transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full rounded-full bg-[#e6eef8] hover:bg-white text-[#07111e] font-medium py-2.5 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {submitting ? 'Signing in...' : 'Sign in with School Email'}
             </button>

@@ -11,6 +11,8 @@ import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import ProjectCard from '../components/ProjectCard.jsx';
 import StatusPill from '../components/StatusPill.jsx';
 import Timeline from '../components/Timeline.jsx';
+import SignInBackdrop, { BRAIN_STAGES, SCENES } from '../components/SignInBackdrop.jsx';
+import BinaryRainCanvas from '../components/BinaryRainCanvas.jsx';
 
 function jsonResponse(body, { status = 200, headers = {} } = {}) {
   return new Response(body === null ? null : JSON.stringify(body), {
@@ -566,7 +568,7 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
       expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: /Retry/i }));
-      const textarea = await screen.findByPlaceholderText(/What did you work on during W52/i);
+      const textarea = await screen.findByPlaceholderText(/What moved forward in W52/i);
       await user.type(textarea, 'Draft note to preserve');
 
       // 401 on /auth/login does NOT trigger session-expired banner
@@ -831,5 +833,200 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
     await user.keyboard('{Escape}');
     fireEvent.mouseDown(dialog.parentElement);
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('cycles SignInBackdrop scenes with timers, allows clicking scene dots, and respects prefers-reduced-motion', () => {
+    vi.useFakeTimers();
+    try {
+      const { unmount } = render(<SignInBackdrop />);
+      const group = screen.getByRole('group', { name: 'Background scenes' });
+      const buttons = within(group).getAllByRole('button');
+      expect(buttons).toHaveLength(3);
+      expect(buttons[0]).toHaveAttribute('aria-pressed', 'true');
+      expect(buttons[1]).toHaveAttribute('aria-pressed', 'false');
+
+      // Dot buttons use p-2 hit-target padding around an inner visual dot span
+      buttons.forEach((btn) => {
+        expect(btn).toHaveClass('p-2');
+        expect(btn.querySelector('span[aria-hidden="true"]')).toBeInTheDocument();
+      });
+
+      // Hidden scenes do not run idle CSS animations
+      expect(document.querySelector('.animate-brain-drift')).not.toBeInTheDocument();
+      expect(document.querySelector('.animate-crosshair-x')).not.toBeInTheDocument();
+      expect(document.querySelector('.animate-crosshair-y')).not.toBeInTheDocument();
+
+      // Auto-advance 0 -> 1 -> 2
+      act(() => {
+        vi.advanceTimersByTime(SCENES[0].durationMs);
+      });
+      expect(buttons[1]).toHaveAttribute('aria-pressed', 'true');
+      expect(document.querySelector('.animate-brain-drift')).toBeInTheDocument();
+      expect(document.querySelector('.animate-crosshair-x')).not.toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(SCENES[1].durationMs);
+      });
+      expect(buttons[2]).toHaveAttribute('aria-pressed', 'true');
+      expect(document.querySelector('.animate-brain-drift')).not.toBeInTheDocument();
+      expect(document.querySelector('.animate-crosshair-x')).toBeInTheDocument();
+      expect(document.querySelector('.animate-crosshair-y')).toBeInTheDocument();
+
+      // Verify all 4 sequential cortical HRF stages are mounted for both brain scenes
+      BRAIN_STAGES.forEach((stage) => {
+        expect(document.querySelector(`[data-brain-stage="${stage.id}"]`)).toBeInTheDocument();
+        expect(document.querySelector(`[data-fmri-stage="${stage.id}"]`)).toBeInTheDocument();
+      });
+
+      // Manual jump resets timer for the full SCENES[0].durationMs
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      fireEvent.click(buttons[0]);
+      expect(buttons[0]).toHaveAttribute('aria-pressed', 'true');
+      act(() => {
+        vi.advanceTimersByTime(SCENES[0].durationMs - 1);
+      });
+      expect(buttons[0]).toHaveAttribute('aria-pressed', 'true');
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(buttons[1]).toHaveAttribute('aria-pressed', 'true');
+      unmount();
+
+      // Reduced motion prevents auto-cycling
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn().mockImplementation((query) => ({
+          matches: query === '(prefers-reduced-motion: reduce)',
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        })),
+      );
+      render(<SignInBackdrop />);
+      const reducedButtons = within(
+        screen.getByRole('group', { name: 'Background scenes' }),
+      ).getAllByRole('button');
+      expect(reducedButtons[0]).toHaveAttribute('aria-pressed', 'true');
+      act(() => {
+        vi.advanceTimersByTime(SCENES[0].durationMs * 2);
+      });
+      expect(reducedButtons[0]).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('manages BinaryRainCanvas rAF loop across active, fade, visibility, and reducedMotion', () => {
+    let nowMs = 1000;
+    let hidden = false;
+    let nextId = 1;
+    const rafCallbacks = new Map();
+
+    const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      const id = nextId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+    const cafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      rafCallbacks.delete(id);
+    });
+    const hiddenDescriptor = Object.getOwnPropertyDescriptor(document, 'hidden');
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      get: () => hidden,
+    });
+    const mockCtx = {
+      fillStyle: '',
+      font: '',
+      textAlign: '',
+      globalAlpha: 1,
+      setTransform: vi.fn(),
+      fillRect: vi.fn(),
+      fillText: vi.fn(),
+    };
+    const ctxSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(mockCtx);
+
+    const flushOneFrame = (ts) => {
+      nowMs = ts;
+      const entries = [...rafCallbacks.entries()];
+      rafCallbacks.clear();
+      entries.forEach(([, cb]) => cb(ts));
+    };
+
+    try {
+      // Mounting inactive starts zero rAF frames (no fade buffer on initial inactive mount)
+      const { rerender, unmount } = render(
+        <BinaryRainCanvas active={false} reducedMotion={false} />,
+      );
+      expect(rafSpy).toHaveBeenCalledTimes(0);
+
+      // Activating starts the loop
+      rerender(<BinaryRainCanvas active={true} reducedMotion={false} />);
+      expect(rafCallbacks.size).toBe(1);
+      flushOneFrame(1016);
+      expect(rafCallbacks.size).toBe(1);
+
+      // Switching active -> inactive keeps running during 2.6s fade, then stops cleanly
+      rerender(<BinaryRainCanvas active={false} reducedMotion={false} />);
+      flushOneFrame(2000);
+      expect(rafCallbacks.size).toBe(1);
+      flushOneFrame(4000);
+      expect(rafCallbacks.size).toBe(0);
+
+      // Reactivating resumes rAF
+      rerender(<BinaryRainCanvas active={true} reducedMotion={false} />);
+      expect(rafCallbacks.size).toBe(1);
+
+      // Tab hidden pauses rAF; tab visible resumes it
+      hidden = true;
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(rafCallbacks.size).toBe(0);
+      hidden = false;
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(rafCallbacks.size).toBe(1);
+
+      // reducedMotion toggled false -> true cancels rAF; true -> false restarts it
+      rerender(<BinaryRainCanvas active={true} reducedMotion={true} />);
+      expect(rafCallbacks.size).toBe(0);
+      rerender(<BinaryRainCanvas active={true} reducedMotion={false} />);
+      expect(rafCallbacks.size).toBe(1);
+
+      unmount();
+      expect(rafCallbacks.size).toBe(0);
+      expect(cafSpy).toHaveBeenCalled();
+    } finally {
+      perfSpy.mockRestore();
+      rafSpy.mockRestore();
+      cafSpy.mockRestore();
+      ctxSpy.mockRestore();
+      if (hiddenDescriptor) {
+        Object.defineProperty(document, 'hidden', hiddenDescriptor);
+      } else {
+        delete document.hidden;
+      }
+    }
+  });
+
+  it('renders full lab name at top-left of SignInPage and keeps Sign in card free of tagline copy', async () => {
+    fetch.mockResolvedValueOnce(jsonResponse({ detail: 'Not authenticated' }, { status: 401 }));
+
+    renderApp(['/login']);
+
+    const heading = await screen.findByRole('heading', { name: 'Sign in' });
+    const fullNames = screen.getAllByText('ZJNU Neuroscience Laboratory for Teacher Education');
+    expect(fullNames).toHaveLength(1);
+    expect(heading.closest('main')).not.toHaveTextContent(
+      'ZJNU Neuroscience Laboratory for Teacher Education',
+    );
   });
 });
