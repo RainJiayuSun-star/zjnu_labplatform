@@ -51,3 +51,131 @@
     background-color: transparent;
   }
 }
+
+.signin-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 180px 180px;
+  opacity: 0.036;
+}
+
+@keyframes brainDrift {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.04) translate3d(0, -0.8%, 0);
+  }
+}
+
+@keyframes hrfWave {
+  0%, 100% {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  12% {
+    opacity: 0.92;
+    transform: scale(1.04);
+  }
+  26% {
+    opacity: 0.85;
+    transform: scale(1.08);
+  }
+  44% {
+    opacity: 0.12;
+    transform: scale(0.96);
+  }
+  58% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+@keyframes hrfUndershoot {
+  0%, 24%, 100% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  38% {
+    opacity: 0.62;
+    transform: scale(1.02);
+  }
+  58% {
+    opacity: 0.16;
+    transform: scale(0.96);
+  }
+  72% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+@keyframes neuralArc {
+  0% {
+    stroke-dashoffset: 100;
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.72;
+  }
+  82% {
+    opacity: 0.58;
+  }
+  100% {
+    stroke-dashoffset: -100;
+    opacity: 0;
+  }
+}
+
+@keyframes crosshairX {
+  0% {
+    transform: translateY(-28px);
+  }
+  100% {
+    transform: translateY(28px);
+  }
+}
+
+@keyframes crosshairY {
+  0% {
+    transform: translateX(-22px);
+  }
+  100% {
+    transform: translateX(22px);
+  }
+}
+
+.animate-brain-drift {
+  animation: brainDrift 18s ease-in-out infinite alternate;
+}
+
+.animate-hrf-wave {
+  animation: hrfWave 9.6s ease-in-out infinite;
+}
+
+.animate-hrf-undershoot {
+  animation: hrfUndershoot 9.6s ease-in-out infinite;
+}
+
+.animate-neural-arc {
+  animation: neuralArc 9.6s ease-in-out infinite;
+}
+
+.animate-crosshair-x {
+  animation: crosshairX 9.6s ease-in-out infinite alternate;
+}
+
+.animate-crosshair-y {
+  animation: crosshairY 11s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-brain-drift,
+  .animate-hrf-wave,
+  .animate-hrf-undershoot,
+  .animate-neural-arc,
+  .animate-crosshair-x,
+  .animate-crosshair-y {
+    animation: none !important;
+  }
+}

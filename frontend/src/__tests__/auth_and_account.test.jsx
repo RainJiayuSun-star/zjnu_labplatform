@@ -11,6 +11,7 @@ import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import ProjectCard from '../components/ProjectCard.jsx';
 import StatusPill from '../components/StatusPill.jsx';
 import Timeline from '../components/Timeline.jsx';
+import SignInBackdrop, { BRAIN_STAGES, SCENES } from '../components/SignInBackdrop.jsx';
 
 function jsonResponse(body, { status = 200, headers = {} } = {}) {
   return new Response(body === null ? null : JSON.stringify(body), {
@@ -831,5 +832,71 @@ describe('Auth, Forced Password Rotation, Account Settings, and Alumni UI', () =
     await user.keyboard('{Escape}');
     fireEvent.mouseDown(dialog.parentElement);
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('cycles SignInBackdrop scenes with timers, allows clicking scene dots, and respects prefers-reduced-motion', () => {
+    vi.useFakeTimers();
+
+    const { unmount } = render(<SignInBackdrop />);
+    const group = screen.getByRole('group', { name: 'Background scenes' });
+    const buttons = within(group).getAllByRole('button');
+    expect(buttons).toHaveLength(3);
+    expect(buttons[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(buttons[1]).toHaveAttribute('aria-pressed', 'false');
+
+    // Auto-advance 0 -> 1 -> 2 -> 0
+    act(() => {
+      vi.advanceTimersByTime(SCENES[0].durationMs);
+    });
+    expect(buttons[1]).toHaveAttribute('aria-pressed', 'true');
+
+    act(() => {
+      vi.advanceTimersByTime(SCENES[1].durationMs);
+    });
+    expect(buttons[2]).toHaveAttribute('aria-pressed', 'true');
+
+    // Verify all 4 sequential cortical HRF stages are mounted for both brain scenes
+    BRAIN_STAGES.forEach((stage) => {
+      expect(document.querySelector(`[data-brain-stage="${stage.id}"]`)).toBeInTheDocument();
+      expect(document.querySelector(`[data-fmri-stage="${stage.id}"]`)).toBeInTheDocument();
+    });
+
+    // Manual jump resets cleanly back to scene 0
+    fireEvent.click(buttons[0]);
+    expect(buttons[0]).toHaveAttribute('aria-pressed', 'true');
+    unmount();
+
+    // Reduced motion prevents auto-cycling
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    render(<SignInBackdrop />);
+    const reducedButtons = within(
+      screen.getByRole('group', { name: 'Background scenes' }),
+    ).getAllByRole('button');
+    expect(reducedButtons[0]).toHaveAttribute('aria-pressed', 'true');
+    act(() => {
+      vi.advanceTimersByTime(SCENES[0].durationMs * 2);
+    });
+    expect(reducedButtons[0]).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('renders full lab name at top-left of SignInPage and keeps Sign in card free of tagline copy', async () => {
+    fetch.mockResolvedValueOnce(jsonResponse({ detail: 'Not authenticated' }, { status: 401 }));
+
+    renderApp(['/login']);
+
+    const heading = await screen.findByRole('heading', { name: 'Sign in' });
+    const fullNames = screen.getAllByText('ZJNU Neuroscience Laboratory for Teacher Education');
+    expect(fullNames).toHaveLength(1);
+    expect(heading.closest('main')).not.toHaveTextContent(
+      'ZJNU Neuroscience Laboratory for Teacher Education',
+    );
   });
 });
