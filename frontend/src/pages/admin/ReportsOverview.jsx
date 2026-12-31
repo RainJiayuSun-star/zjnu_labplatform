@@ -891,6 +891,7 @@ export default function ReportsOverview() {
         onYearChange={handleYearChange}
         months={timeline?.months || []}
         activeWeekKey={activeWeekKey}
+        currentWeekKey={timeline?.current_week_key || null}
         activeYearMonth={isMonthMode ? yearMonth : null}
         onSelectWeek={handleSelectWeek}
         onSelectMonth={handleSelectMonth}
@@ -906,16 +907,6 @@ export default function ReportsOverview() {
               onClick={sidebar.toggleCollapsed}
               className="hidden lg:inline-flex"
             />
-          ) : null
-        }
-        footer={
-          timeline ? (
-            <div className="flex items-center justify-between">
-              <span>Active members</span>
-              <span className="font-semibold text-[#194d79] tabular-nums">
-                {timeline.active_tracked_members}
-              </span>
-            </div>
           ) : null
         }
       />
@@ -1189,7 +1180,7 @@ export default function ReportsOverview() {
                         <span
                           id="remind-all-tooltip"
                           role="tooltip"
-                          className="pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[16rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 z-20"
+                          className="pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[16rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:translate-y-0 z-20"
                         >
                           In-app reminders only — no email or WeChat message is sent.
                         </span>

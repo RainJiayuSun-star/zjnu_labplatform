@@ -795,7 +795,7 @@ export default function LabSettingsPage() {
               <span
                 id="lab-members-tooltip"
                 role="tooltip"
-                className="pointer-events-none absolute left-0 bottom-full mb-2 w-max max-w-[18rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 z-20"
+                className="pointer-events-none absolute left-0 bottom-full mb-2 w-max max-w-[18rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:translate-y-0 z-20"
               >
                 Accounts are never deleted. Inactive members are excluded from weekly tracking
                 while preserving past history.

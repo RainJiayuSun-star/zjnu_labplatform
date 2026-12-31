@@ -8,8 +8,38 @@ import {
   saveSidebarPrefs,
 } from '../utils/sidebar.js';
 
-export function useSidebarState() {
-  const [prefs, setPrefs] = useState(() => loadSidebarPrefs());
+function loadPrefsForKey(key) {
+  if (key === 'labplatform_admin_sidebar') return loadSidebarPrefs();
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return { collapsed: false, width: DEFAULT_SIDEBAR_WIDTH };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') {
+      return { collapsed: false, width: DEFAULT_SIDEBAR_WIDTH };
+    }
+    return {
+      collapsed: Boolean(parsed.collapsed),
+      width: clampSidebarWidth(parsed.width),
+    };
+  } catch {
+    return { collapsed: false, width: DEFAULT_SIDEBAR_WIDTH };
+  }
+}
+
+function savePrefsForKey(key, prefs) {
+  if (key === 'labplatform_admin_sidebar') {
+    saveSidebarPrefs(prefs);
+    return;
+  }
+  try {
+    window.localStorage.setItem(key, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+}
+
+export function useSidebarState(storageKey = 'labplatform_admin_sidebar') {
+  const [prefs, setPrefs] = useState(() => loadPrefsForKey(storageKey));
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
 
@@ -17,9 +47,9 @@ export function useSidebarState() {
     const prev = prefsRef.current;
     const next = typeof updater === 'function' ? updater(prev) : updater;
     prefsRef.current = next;
-    saveSidebarPrefs(next);
+    savePrefsForKey(storageKey, next);
     setPrefs(next);
-  }, []);
+  }, [storageKey]);
 
   const toggleCollapsed = useCallback(() => {
     updatePrefs((prev) => ({ ...prev, collapsed: !prev.collapsed }));
@@ -80,11 +110,38 @@ function PanelLeftIcon({ collapsed }) {
   );
 }
 
+function PanelRightIcon({ collapsed }) {
+  return (
+    <svg
+      className="w-4 h-4 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M15 3v18" />
+      {collapsed ? <path d="m10 15-3-3 3-3" /> : <path d="m8 9 3 3-3 3" />}
+    </svg>
+  );
+}
+
 export const SidebarToggleButton = forwardRef(function SidebarToggleButton(
-  { collapsed, onClick, className = '' },
+  { collapsed, onClick, className = '', side = 'left', ariaLabel },
   ref,
 ) {
-  const label = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  const defaultLabel =
+    side === 'right'
+      ? collapsed
+        ? 'Expand projects sidebar'
+        : 'Collapse projects sidebar'
+      : collapsed
+        ? 'Expand sidebar'
+        : 'Collapse sidebar';
+  const label = ariaLabel || defaultLabel;
   return (
     <button
       ref={ref}
@@ -95,7 +152,11 @@ export const SidebarToggleButton = forwardRef(function SidebarToggleButton(
       title={label}
       className={`inline-flex items-center justify-center w-7 h-7 rounded-md text-[#515f74] hover:text-[#194d79] hover:bg-[#eef4f9] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79] ${className}`.trim()}
     >
-      <PanelLeftIcon collapsed={collapsed} />
+      {side === 'right' ? (
+        <PanelRightIcon collapsed={collapsed} />
+      ) : (
+        <PanelLeftIcon collapsed={collapsed} />
+      )}
     </button>
   );
 });

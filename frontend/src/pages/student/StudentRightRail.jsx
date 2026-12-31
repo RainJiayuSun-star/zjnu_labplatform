@@ -24,6 +24,7 @@ export default function StudentRightRail({
   selectedProjectId = null,
   selectedDirectionId = null,
   onLogProjectInWeek,
+  headerAction = null,
   className = '',
 }) {
   const [showOtherProjects, setShowOtherProjects] = useState(false);
@@ -45,24 +46,30 @@ export default function StudentRightRail({
   return (
     <aside
       aria-label="Projects and directions"
-      className={`bg-white border-t lg:border-t-0 lg:border-l border-[#e2e6ee] p-4 space-y-4 ${className}`.trim()}
+      className={`bg-white border-t lg:border-t-0 border-[#e2e6ee] ${className}`.trim()}
     >
+      <div className="p-3 lg:border-l border-[#e2e6ee] space-y-4 h-full lg:w-[var(--right-sidebar-panel-w,100%)] overflow-y-auto">
+      {/* Header matching Timeline header parity */}
+      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#eef0f5] min-h-[2rem]">
+        <span className="text-xs uppercase tracking-wider font-semibold text-[#515f74] whitespace-nowrap">
+          {hideActiveForAlumni ? 'Projects' : 'Active Projects'}
+        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          {!isAlumni && !hideActiveForAlumni && (
+            <Link
+              to="/student/projects/new"
+              className="text-xs font-medium text-[#194d79] hover:underline whitespace-nowrap"
+            >
+              + New
+            </Link>
+          )}
+          {headerAction}
+        </div>
+      </div>
+
       {/* Own Active Projects (hidden when empty for Alumni) */}
       {!hideActiveForAlumni && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs uppercase tracking-wider font-semibold text-[#515f74]">
-              Active Projects
-            </span>
-            {!isAlumni && (
-              <Link
-                to="/student/projects/new"
-                className="text-xs font-medium text-[#194d79] hover:underline"
-              >
-                + New
-              </Link>
-            )}
-          </div>
 
           {projectsError && (
             <div
@@ -310,6 +317,7 @@ export default function StudentRightRail({
             )}
           </div>
         )}
+      </div>
       </div>
     </aside>
   );

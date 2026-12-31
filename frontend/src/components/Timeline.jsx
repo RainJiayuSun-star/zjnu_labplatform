@@ -40,7 +40,11 @@ function defaultWeekRange(week) {
   const start = parseIsoDate(week?.week_start);
   const end = parseIsoDate(week?.week_end);
   if (!start || !end) return '';
-  return `${SHORT_MONTHS[start.month - 1]} ${start.day} – ${SHORT_MONTHS[end.month - 1]} ${end.day}`;
+  const startLabel = `${SHORT_MONTHS[start.month - 1]} ${start.day}`;
+  if (start.month === end.month) {
+    return `${startLabel}–${end.day}`;
+  }
+  return `${startLabel}–${SHORT_MONTHS[end.month - 1]} ${end.day}`;
 }
 
 export default function Timeline({
@@ -49,6 +53,7 @@ export default function Timeline({
   onYearChange,
   months = [],
   activeWeekKey = null,
+  currentWeekKey = null,
   activeYearMonth = null,
   onSelectWeek,
   onSelectMonth,
@@ -68,13 +73,20 @@ export default function Timeline({
 }) {
   const navPanelId = useId();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pastOpen, setPastOpen] = useState(() =>
+    months.slice(1).some(
+      (m) =>
+        activeYearMonth === m.year_month ||
+        (activeWeekKey && m.weeks?.some((w) => w.week_key === activeWeekKey)),
+    ),
+  );
   const [internalExpanded, setInternalExpanded] = useState(() => {
     const initial = {};
     months.forEach((m, idx) => {
       const containsActive =
         activeYearMonth === m.year_month ||
         (activeWeekKey && m.weeks?.some((w) => w.week_key === activeWeekKey));
-      initial[m.year_month] = idx < 2 || Boolean(containsActive);
+      initial[m.year_month] = idx === 0 || Boolean(containsActive);
     });
     return initial;
   });
@@ -89,7 +101,7 @@ export default function Timeline({
           activeYearMonth === m.year_month ||
           (activeWeekKey && m.weeks?.some((w) => w.week_key === activeWeekKey));
         if (next[m.year_month] === undefined) {
-          next[m.year_month] = idx < 2 || Boolean(containsActive);
+          next[m.year_month] = idx === 0 || Boolean(containsActive);
           changed = true;
         } else if (containsActive && !next[m.year_month]) {
           next[m.year_month] = true;
@@ -99,6 +111,17 @@ export default function Timeline({
       return changed ? next : prev;
     });
   }, [months, activeWeekKey, activeYearMonth, controlledExpanded]);
+
+  useEffect(() => {
+    const activeInPast = months.slice(1).some(
+      (m) =>
+        activeYearMonth === m.year_month ||
+        (activeWeekKey && m.weeks?.some((w) => w.week_key === activeWeekKey)),
+    );
+    if (activeInPast) {
+      setPastOpen(true);
+    }
+  }, [months, activeWeekKey, activeYearMonth]);
 
   const expandedMap = controlledExpanded || internalExpanded;
 
@@ -208,7 +231,7 @@ export default function Timeline({
                     aria-label="Select year"
                     value={year ?? yearOptions[0]}
                     onChange={(e) => onYearChange?.(Number(e.target.value))}
-                    className="appearance-none text-xs font-medium text-[#1c2430] bg-white border border-[#d6dce6] hover:border-[#9fb0c7] rounded-lg pl-2.5 pr-7 py-1 focus:outline-none focus:border-[#194d79] cursor-pointer transition"
+                    className="appearance-none text-xs font-medium text-[#515f74] hover:text-[#1c2430] bg-transparent hover:bg-[#f4f6fa] rounded-md pl-2 pr-6 py-1 focus:outline-none focus:ring-2 focus:ring-[#194d79]/30 cursor-pointer transition-colors"
                   >
                     {yearOptions.map((yr) => (
                       <option key={yr} value={yr}>
@@ -218,7 +241,7 @@ export default function Timeline({
                   </select>
                   <ChevronIcon
                     open
-                    className="w-3.5 h-3.5 text-[#515f74] pointer-events-none absolute right-2"
+                    className="w-3 h-3 text-[#8a96a8] pointer-events-none absolute right-1.5"
                   />
                 </div>
               ) : null}
@@ -226,39 +249,39 @@ export default function Timeline({
             </div>
           </div>
 
-          <nav className="divide-y divide-[#eef0f5]" aria-label="Timeline months and weeks">
+          <nav className="space-y-1" aria-label="Timeline months and weeks">
             {loading && months.length === 0 ? (
               <p className="px-1.5 py-2 text-xs text-[#515f74]">Loading timeline...</p>
             ) : !error && months.length === 0 ? (
               <p className="px-1.5 py-2 text-xs text-[#8a96a8]">{emptyMessage}</p>
-            ) : (
-              months.map((month, idx) => {
+            ) : months.length === 0 ? null : (() => {
+              function renderMonthBlock(month) {
                 const isOpen = Boolean(expandedMap[month.year_month]);
                 const isMonthActive = activeYearMonth === month.year_month;
 
                 return (
-                  <div key={month.year_month} className={`${idx > 0 ? 'pt-1.5' : ''} pb-1.5 space-y-0.5`}>
+                  <div key={month.year_month} className="space-y-0.5">
                     <button
                       type="button"
                       onClick={() => handleToggle(month.year_month)}
                       aria-expanded={isOpen}
-                      className="w-full flex items-center justify-between px-1.5 py-1 text-[13px] font-medium text-[#1c2430] hover:text-[#194d79] transition cursor-pointer"
+                      className="w-full flex items-center justify-between px-1.5 py-1.5 text-[13px] font-medium text-[#1c2430] hover:text-[#194d79] rounded-md transition-colors cursor-pointer"
                     >
                       <span>{month.label}</span>
-                      <ChevronIcon open={isOpen} />
+                      <ChevronIcon open={isOpen} className="w-3.5 h-3.5 text-[#8a96a8] shrink-0" />
                     </button>
 
                     {isOpen && (
-                      <div className="flex lg:flex-col gap-0.5 overflow-x-auto lg:overflow-visible pb-0.5 lg:pb-0">
+                      <div className="flex lg:flex-col gap-0.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
                         {onSelectMonth && (
                           <button
                             type="button"
                             onClick={() => handleSelectMonthClick(month.year_month)}
                             aria-current={isMonthActive ? 'page' : undefined}
-                            className={`shrink-0 text-left px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                            className={`shrink-0 text-left px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                               isMonthActive
-                                ? 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea] font-medium'
-                                : 'text-[#515f74] hover:bg-[#f4f6fa] border border-transparent'
+                                ? 'bg-[#eef4f9] text-[#194d79] font-medium'
+                                : 'text-[#515f74] hover:bg-[#f4f6fa]'
                             }`}
                           >
                             Monthly Summary
@@ -267,6 +290,11 @@ export default function Timeline({
 
                         {(month.weeks || []).map((week) => {
                           const isActive = !activeYearMonth && activeWeekKey === week.week_key;
+                          const isCurrentWeek = Boolean(
+                            week.is_current ||
+                              (currentWeekKey && week.week_key === currentWeekKey) ||
+                              week.due_tag === 'Due Fri',
+                          );
                           const rangeLabel = formatWeekRange(week);
                           const shortLabel = formatWeekShort(week);
 
@@ -276,19 +304,43 @@ export default function Timeline({
                               type="button"
                               onClick={() => handleSelectWeekClick(week.week_key)}
                               aria-current={isActive ? 'page' : undefined}
-                              className={`shrink-0 text-left px-2.5 py-1.5 rounded-lg text-xs leading-snug transition cursor-pointer ${
+                              className={`shrink-0 w-auto lg:w-full text-left px-2.5 py-1.5 rounded-lg text-xs leading-snug transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                                 isActive
-                                  ? 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea]'
-                                  : 'text-[#1c2430] hover:bg-[#f4f6fa] border border-transparent'
+                                  ? 'bg-[#eef4f9] text-[#194d79]'
+                                  : isCurrentWeek
+                                    ? 'text-[#1c2430] hover:bg-[#f4f6fa]'
+                                    : 'text-[#1c2430] hover:bg-[#f4f6fa]'
                               }`}
                             >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold tabular-nums">{shortLabel}</span>
-                                {renderWeekMeta ? renderWeekMeta(week) : null}
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`tabular-nums shrink-0 ${
+                                    isActive
+                                      ? isCurrentWeek
+                                        ? 'font-bold text-[#194d79]'
+                                        : 'font-semibold text-[#194d79]'
+                                      : isCurrentWeek
+                                        ? 'font-bold text-[#1c2430]'
+                                        : 'font-medium text-[#1c2430]'
+                                  }`}
+                                >
+                                  {shortLabel}
+                                </span>
+                                {rangeLabel && (
+                                  <span
+                                    className={`truncate whitespace-nowrap ${
+                                      isCurrentWeek ? 'font-medium text-[#1c2430]' : 'text-[#515f74]'
+                                    }`}
+                                  >
+                                    {rangeLabel}
+                                  </span>
+                                )}
                               </div>
-                              {rangeLabel && (
-                                <div className="text-xs text-[#515f74]">{rangeLabel}</div>
-                              )}
+                              {renderWeekMeta ? (
+                                <span className="shrink-0 flex items-center">
+                                  {renderWeekMeta(week)}
+                                </span>
+                              ) : null}
                             </button>
                           );
                         })}
@@ -296,8 +348,35 @@ export default function Timeline({
                     )}
                   </div>
                 );
-              })
-            )}
+              }
+
+              const currentMonth = months[0];
+              const pastMonths = months.slice(1);
+
+              return (
+                <>
+                  {renderMonthBlock(currentMonth)}
+                  {pastMonths.length > 0 && (
+                    <div className="pt-2 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setPastOpen((prev) => !prev)}
+                        aria-expanded={pastOpen}
+                        className="w-full flex items-center justify-between px-1.5 py-1.5 text-[13px] font-medium text-[#515f74] hover:text-[#1c2430] rounded-md transition-colors cursor-pointer"
+                      >
+                        <span>Past</span>
+                        <ChevronIcon open={pastOpen} className="w-3.5 h-3.5 text-[#8a96a8] shrink-0" />
+                      </button>
+                      {pastOpen && (
+                        <div className="pl-1 space-y-0.5">
+                          {pastMonths.map(renderMonthBlock)}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </nav>
         </div>
       </div>

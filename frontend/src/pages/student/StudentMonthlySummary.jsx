@@ -68,7 +68,7 @@ export default function StudentMonthlySummary() {
   const feedbackItems = summary.feedback || [];
 
   return (
-    <div className="space-y-5 max-w-3xl w-full">
+    <div className="space-y-5 w-full">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
           {summary.label}
