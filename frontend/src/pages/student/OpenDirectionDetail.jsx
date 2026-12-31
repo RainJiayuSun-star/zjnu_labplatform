@@ -148,7 +148,7 @@ export default function OpenDirectionDetail() {
   }
 
   return (
-    <div className="space-y-5 max-w-3xl w-full">
+    <div className="space-y-5 w-full">
       <div>
         <Link to={backLink.to} className="text-xs font-medium text-[#376593] hover:text-[#194d79]">
           ← Back to {backLink.label}

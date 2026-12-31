@@ -174,6 +174,12 @@ export function StatusMarker({
           />
         </>
       )}
+      {key === 'EDITED' && (
+        <>
+          <circle cx="6" cy="6" r="4.5" fill="#eef4f9" stroke="#376593" strokeWidth="1.5" />
+          <circle cx="6" cy="6" r="1.8" fill="#376593" />
+        </>
+      )}
       {key === 'MISSING' && (
         <circle cx="6" cy="6" r="4.25" fill="none" stroke="#9aa5b5" strokeWidth="1.4" />
       )}

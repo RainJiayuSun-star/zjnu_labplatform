@@ -4,7 +4,13 @@ import { authApi } from '../../api/auth.js';
 import { directionsApi } from '../../api/directions.js';
 import { meApi } from '../../api/me.js';
 import { projectsApi } from '../../api/projects.js';
-import StatusPill from '../../components/StatusPill.jsx';
+import {
+  SidebarResizeHandle,
+  SidebarToggleButton,
+  useSidebarFocusHandoff,
+  useSidebarState,
+} from '../../components/SidebarControls.jsx';
+import StatusPill, { StatusMarker } from '../../components/StatusPill.jsx';
 import Timeline from '../../components/Timeline.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { weekLongLabel } from '../../utils/dates.js';
@@ -17,10 +23,19 @@ function getJoinedYear(joinedAt) {
   return d.getFullYear();
 }
 
+function renderCompactMarker(status, label) {
+  return (
+    <span title={label} className="inline-flex items-center">
+      <StatusMarker status={status} size="sm" />
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
 function renderStudentWeekMeta(week) {
   if (!week.submitted && week.expected !== false && week.has_reminder) {
     return (
-      <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-medium bg-[#fef6e7] text-[#9a5b08] border border-[#f5d7a3] leading-none whitespace-nowrap">
+      <span className="text-xs font-medium text-[#9a5b08] whitespace-nowrap">
         Reminder
       </span>
     );
@@ -30,29 +45,32 @@ function renderStudentWeekMeta(week) {
       return <StatusPill status="NEED_PI" resolved={false} />;
     }
     if (week.seen_by_admin && week.edited_after_seen) {
-      return <StatusPill status="EDITED" />;
+      return renderCompactMarker('EDITED', 'Edited since seen');
     }
     if (week.seen_by_admin) {
-      return <StatusPill status="SEEN" label="Seen" />;
+      return renderCompactMarker('RESOLVED', 'Seen');
     }
     if (week.status === 'NEED_PI') {
-      return <StatusPill status="NEED_PI" resolved={week.request_resolved} />;
+      return renderCompactMarker('RESOLVED', 'Resolved');
     }
-    if (week.status) {
-      return <StatusPill status={week.status} />;
+    if (week.status === 'SLOW') {
+      return renderCompactMarker('SLOW', 'Slow');
     }
-    return <span className="text-xs text-[#1f6b3b]">Saved</span>;
+    if (week.status === 'ON_TRACK') {
+      return renderCompactMarker('ON_TRACK', 'On Track');
+    }
+    return renderCompactMarker('ON_TRACK', 'Saved');
   }
   if (week.expected === false) {
     return null;
   }
   if (week.due_tag === 'Due Fri') {
-    return <span className="text-xs text-[#b45309] font-medium">Due Fri</span>;
+    return <span className="text-xs text-[#b45309] font-medium whitespace-nowrap">Due Fri</span>;
   }
   if (week.due_tag) {
-    return <span className="text-xs text-[#8a96a8]">{week.due_tag}</span>;
+    return <span className="text-xs text-[#8a96a8] whitespace-nowrap">{week.due_tag}</span>;
   }
-  return <span className="text-xs text-[#8a96a8]">Draft</span>;
+  return <span className="text-xs text-[#8a96a8] whitespace-nowrap">Draft</span>;
 }
 
 function parseYearFromRoute(pathname, weekKey, yearMonth) {
@@ -71,6 +89,16 @@ export default function StudentLayout() {
   const params = useParams();
   const location = useLocation();
   const navigate = useNavigate();
+
+  const leftSidebar = useSidebarState('labplatform_student_left_sidebar', { maxWidth: 340 });
+  const rightSidebar = useSidebarState('labplatform_student_right_sidebar', { maxWidth: 340 });
+  const shellRef = useRef(null);
+  const leftCollapseRef = useRef(null);
+  const leftExpandRef = useRef(null);
+  const rightCollapseRef = useRef(null);
+  const rightExpandRef = useRef(null);
+  useSidebarFocusHandoff(leftSidebar.collapsed, leftCollapseRef, leftExpandRef);
+  useSidebarFocusHandoff(rightSidebar.collapsed, rightCollapseRef, rightExpandRef);
 
   const [selectedYear, setSelectedYear] = useState(() =>
     parseYearFromRoute(location.pathname, params.weekKey, params.yearMonth),
@@ -462,14 +490,48 @@ export default function StudentLayout() {
     : 'lg:sticky lg:top-16 lg:self-start lg:h-[calc(100vh-4rem)] lg:overflow-y-auto';
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[232px_minmax(0,1fr)_256px] xl:grid-cols-[248px_minmax(0,1fr)_288px] min-h-[calc(100vh-4rem)] bg-[#f9f9fd]">
+    <div
+      ref={shellRef}
+      data-sidebar-shell=""
+      style={{
+        '--sidebar-w': `${leftSidebar.effectiveWidth}px`,
+        '--sidebar-panel-w': `${leftSidebar.width}px`,
+        '--right-sidebar-w': `${rightSidebar.effectiveWidth}px`,
+        '--right-sidebar-panel-w': `${rightSidebar.width}px`,
+      }}
+      className="relative flex flex-col lg:flex-row min-h-[calc(100vh-4rem)] bg-[#f9f9fd]"
+    >
+      {leftSidebar.collapsed && (
+        <SidebarToggleButton
+          ref={leftExpandRef}
+          collapsed
+          onClick={leftSidebar.toggleCollapsed}
+          className="hidden lg:inline-flex lg:absolute lg:top-4 lg:left-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs"
+        />
+      )}
+
+      {rightSidebar.collapsed && (
+        <SidebarToggleButton
+          ref={rightExpandRef}
+          side="right"
+          collapsed
+          onClick={rightSidebar.toggleCollapsed}
+          className="hidden lg:inline-flex lg:absolute lg:top-4 lg:right-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs"
+        />
+      )}
+
       <Timeline
-        className={stickySidebarClass}
+        className={`${stickySidebarClass} lg:overflow-hidden transition-[width,opacity,visibility] duration-200 ease-out lg:shrink-0 ${
+          leftSidebar.collapsed
+            ? 'lg:w-0 lg:opacity-0 lg:invisible'
+            : 'lg:w-[var(--sidebar-w)] lg:opacity-100'
+        }`}
         year={selectedYear ?? timeline?.year ?? undefined}
         availableYears={timeline?.available_years ?? []}
         onYearChange={handleYearChange}
         months={timeline?.months ?? []}
         activeWeekKey={isWeekRoute ? activeWeekKey : null}
+        currentWeekKey={timeline?.current_week_key || null}
         activeYearMonth={isMonthRoute ? routeYearMonth : null}
         onSelectWeek={handleSelectWeek}
         onSelectMonth={handleSelectMonth}
@@ -477,15 +539,69 @@ export default function StudentLayout() {
         loading={timelineLoading}
         error={timelineError}
         onRetry={refreshTimeline}
+        headerAction={
+          !leftSidebar.collapsed ? (
+            <SidebarToggleButton
+              ref={leftCollapseRef}
+              collapsed={false}
+              onClick={leftSidebar.toggleCollapsed}
+              className="hidden lg:inline-flex"
+            />
+          ) : null
+        }
         footer={timelineFooter}
       />
 
-      <main className="p-4 sm:p-6 lg:p-8 bg-[#f9f9fd] min-w-0 flex flex-col">
-        <Outlet context={outletContext} />
+      {!leftSidebar.collapsed && (
+        <SidebarResizeHandle
+          width={leftSidebar.width}
+          maxWidth={340}
+          onResizeEnd={leftSidebar.setWidth}
+          onReset={leftSidebar.resetWidth}
+          containerRef={shellRef}
+        />
+      )}
+
+      <main
+        className={`flex-1 min-w-0 bg-[#f9f9fd] p-6 sm:p-8 flex flex-col transition-[padding] duration-200 ease-out ${
+          leftSidebar.collapsed ? 'lg:pl-14' : ''
+        } ${rightSidebar.collapsed ? 'lg:pr-14' : ''}`.trim()}
+      >
+        <div className="max-w-5xl mx-auto w-full space-y-6">
+          <Outlet context={outletContext} />
+        </div>
       </main>
 
+      {!rightSidebar.collapsed && (
+        <SidebarResizeHandle
+          width={rightSidebar.width}
+          maxWidth={340}
+          onResizeEnd={rightSidebar.setWidth}
+          onReset={rightSidebar.resetWidth}
+          containerRef={shellRef}
+          side="right"
+          cssVarPrefix="--right-sidebar"
+          ariaLabel="Resize projects sidebar"
+        />
+      )}
+
       <StudentRightRail
-        className={stickySidebarClass}
+        className={`${stickySidebarClass} lg:overflow-hidden transition-[width,opacity,visibility] duration-200 ease-out lg:shrink-0 ${
+          rightSidebar.collapsed
+            ? 'lg:w-0 lg:opacity-0 lg:invisible'
+            : 'lg:w-[var(--right-sidebar-w)] lg:opacity-100'
+        }`}
+        headerAction={
+          !rightSidebar.collapsed ? (
+            <SidebarToggleButton
+              ref={rightCollapseRef}
+              side="right"
+              collapsed={false}
+              onClick={rightSidebar.toggleCollapsed}
+              className="hidden lg:inline-flex"
+            />
+          ) : null
+        }
         myProjects={myProjects}
         otherProjects={otherProjects}
         directions={directions}

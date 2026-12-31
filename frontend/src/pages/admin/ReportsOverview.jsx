@@ -13,7 +13,8 @@ import {
   useSidebarFocusHandoff,
   useSidebarState,
 } from '../../components/SidebarControls.jsx';
-import Timeline, { ChevronIcon } from '../../components/Timeline.jsx';
+import Timeline from '../../components/Timeline.jsx';
+import { FOCUSABLE_SELECTOR } from '../../utils/useDialogFocusTrap.js';
 import {
   formatTimestamp,
   formatWeekDateRange,
@@ -413,6 +414,36 @@ export default function ReportsOverview() {
   const collapseBtnRef = useRef(null);
   const expandBtnRef = useRef(null);
   const sidebarShellRef = useRef(null);
+  const peekAsideRef = useRef(null);
+  const peekCloseBtnRef = useRef(null);
+  const peekRestoreFocusRef = useRef(null);
+  const expandedUserIdRef = useRef(expandedUserId);
+  expandedUserIdRef.current = expandedUserId;
+
+  const closePeekPanel = useCallback(() => {
+    setExpandedUserId(null);
+    const prev = peekRestoreFocusRef.current;
+    peekRestoreFocusRef.current = null;
+    if (prev && prev.isConnected && typeof prev.focus === 'function') {
+      requestAnimationFrame(() => {
+        if (prev.isConnected) prev.focus();
+      });
+    }
+  }, []);
+
+  const togglePeekForUser = useCallback((userId, triggerEl = null) => {
+    if (expandedUserIdRef.current === userId) {
+      closePeekPanel();
+      return;
+    }
+    if (triggerEl instanceof HTMLElement) {
+      peekRestoreFocusRef.current = triggerEl;
+    } else if (!expandedUserIdRef.current && document.activeElement instanceof HTMLElement) {
+      peekRestoreFocusRef.current = document.activeElement;
+    }
+    setExpandedUserId(userId);
+    setHighlightedUserId(null);
+  }, [closePeekPanel]);
   useSidebarFocusHandoff(sidebar.collapsed, collapseBtnRef, expandBtnRef);
 
   const handleSetPeekWidth = useCallback((nextWidth) => {
@@ -431,14 +462,41 @@ export default function ReportsOverview() {
 
   useEffect(() => {
     if (!expandedUserId) return undefined;
+    peekCloseBtnRef.current?.focus();
     function onKeyDown(e) {
-      if (e.key === 'Escape') {
-        setExpandedUserId(null);
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
+        closePeekPanel();
+        return;
+      }
+      // On mobile (< lg), the peek panel renders as a fixed slide-over over a backdrop; trap Tab focus.
+      if (
+        e.key === 'Tab' &&
+        typeof window !== 'undefined' &&
+        window.innerWidth < 1024 &&
+        peekAsideRef.current
+      ) {
+        const focusable = Array.from(
+          peekAsideRef.current.querySelectorAll(FOCUSABLE_SELECTOR),
+        ).filter((el) => el instanceof HTMLElement);
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (!peekAsideRef.current.contains(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [expandedUserId]);
+  }, [expandedUserId, closePeekPanel]);
   const [seenBusyId, setSeenBusyId] = useState(null);
   const [resolveBusyId, setResolveBusyId] = useState(null);
   const [feedbackBusyId, setFeedbackBusyId] = useState(null);
@@ -512,6 +570,7 @@ export default function ReportsOverview() {
     setReplyErrors({});
     setRemindNotice('');
     setExpandedUserId(null);
+    peekRestoreFocusRef.current = null;
     setHighlightedUserId(null);
 
     adminApi
@@ -832,6 +891,7 @@ export default function ReportsOverview() {
         onYearChange={handleYearChange}
         months={timeline?.months || []}
         activeWeekKey={activeWeekKey}
+        currentWeekKey={timeline?.current_week_key || null}
         activeYearMonth={isMonthMode ? yearMonth : null}
         onSelectWeek={handleSelectWeek}
         onSelectMonth={handleSelectMonth}
@@ -847,16 +907,6 @@ export default function ReportsOverview() {
               onClick={sidebar.toggleCollapsed}
               className="hidden lg:inline-flex"
             />
-          ) : null
-        }
-        footer={
-          timeline ? (
-            <div className="flex items-center justify-between">
-              <span>Active members</span>
-              <span className="font-semibold text-[#194d79] tabular-nums">
-                {timeline.active_tracked_members}
-              </span>
-            </div>
           ) : null
         }
       />
@@ -1018,11 +1068,8 @@ export default function ReportsOverview() {
                           role="button"
                           tabIndex={0}
                           aria-expanded={isExp}
-                          onClick={() => {
-                            setExpandedUserId((prev) =>
-                              prev === row.user_id ? null : row.user_id,
-                            );
-                            setHighlightedUserId(null);
+                          onClick={(e) => {
+                            togglePeekForUser(row.user_id, e.currentTarget);
                           }}
                           onKeyDown={(e) => {
                             if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -1033,10 +1080,7 @@ export default function ReportsOverview() {
                               return;
                             }
                             e.preventDefault();
-                            setExpandedUserId((prev) =>
-                              prev === row.user_id ? null : row.user_id,
-                            );
-                            setHighlightedUserId(null);
+                            togglePeekForUser(row.user_id, e.currentTarget);
                           }}
                           className={`py-3.5 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-start cursor-pointer -mx-2 px-2 rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79]/40 ${
                             isExp ? 'bg-[#eef4f9]/70' : 'hover:bg-[#fcfcfd]'
@@ -1136,7 +1180,7 @@ export default function ReportsOverview() {
                         <span
                           id="remind-all-tooltip"
                           role="tooltip"
-                          className="pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[16rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 z-20"
+                          className="pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[16rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:translate-y-0 z-20"
                         >
                           In-app reminders only — no email or WeChat message is sent.
                         </span>
@@ -1241,7 +1285,7 @@ export default function ReportsOverview() {
           <div
             className="fixed inset-0 z-40 bg-black/25 lg:hidden"
             aria-hidden="true"
-            onClick={() => setExpandedUserId(null)}
+            onClick={closePeekPanel}
           />
           <SidebarResizeHandle
             width={peekWidth}
@@ -1255,6 +1299,7 @@ export default function ReportsOverview() {
             ariaLabel="Resize detail panel"
           />
           <aside
+            ref={peekAsideRef}
             role="complementary"
             aria-label="Member report detail"
             className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white shadow-2xl lg:shadow-none lg:static lg:z-auto lg:max-w-none lg:w-[var(--peek-w)] lg:shrink-0 lg:overflow-hidden transition-[width] duration-200 ease-out"
@@ -1286,8 +1331,9 @@ export default function ReportsOverview() {
                       </div>
                     </div>
                     <button
+                      ref={peekCloseBtnRef}
                       type="button"
-                      onClick={() => setExpandedUserId(null)}
+                      onClick={closePeekPanel}
                       aria-label="Close detail panel"
                       className="w-8 h-8 rounded-full border border-[#d6dce6] text-[#515f74] hover:text-[#1c2430] hover:bg-[#f4f6f9] flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
                     >
@@ -1423,7 +1469,7 @@ export default function ReportsOverview() {
                                   {pu.project_title}
                                 </Link>
                                 {pu.stage_label && (
-                                  <span className="text-[#515f74]">· {pu.stage_label}</span>
+                                  <span className="text-[#515f74]">Stage: {pu.stage_label}</span>
                                 )}
                               </div>
                               <p className="text-sm text-[#1c2430] leading-relaxed">
