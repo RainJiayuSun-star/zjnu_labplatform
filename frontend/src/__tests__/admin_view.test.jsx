@@ -3276,4 +3276,143 @@ describe('Admin View', () => {
     expect(container.querySelectorAll('[data-stage-segment]')).toHaveLength(0);
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
   });
+
+  it('shows Updates available pill only when background poll detects changes, preserves peek panel and draft on apply, clears on local Seen, and fails silently', async () => {
+    let nowMs = 1_700_000_000_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => nowMs);
+    const user = userEvent.setup();
+
+    const baseOverview = makeWeekOverview();
+    const updatedOverview = makeWeekOverview({
+      lab_summary: {
+        ...baseOverview.lab_summary,
+        counts: {
+          ...baseOverview.lab_summary.counts,
+          submitted: 3,
+          missing: 0,
+          on_track: 2,
+        },
+      },
+      member_updates: [
+        baseOverview.member_updates[0],
+        baseOverview.member_updates[1],
+        {
+          ...baseOverview.member_updates[2],
+          submitted: true,
+          report: {
+            id: 'rep-li',
+            week_key: '2026-W51',
+            status: 'ON_TRACK',
+            overall_text: 'Finished pilot stimuli validation and shared protocol.',
+            next_week_goal: 'Start participant scheduling.',
+            pi_blocker_note: '',
+            seen_by_admin: false,
+            seen_by_id: null,
+            seen_by_name: null,
+            seen_at: null,
+            request_resolved: false,
+            request_resolved_at: null,
+            resolved_by_id: null,
+            resolved_by_name: null,
+            edited_after_seen: false,
+            updated_at: '2026-12-19T09:15:00Z',
+            project_updates: [],
+            feedback: [],
+          },
+        },
+      ],
+    });
+
+    let serverOverview = baseOverview;
+    let shouldFailPoll = false;
+
+    global.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') return jsonResponse(makeTimeline());
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') {
+        if (shouldFailPoll) {
+          return jsonResponse({ detail: 'Network hiccup' }, { status: 500 });
+        }
+        return jsonResponse(serverOverview);
+      }
+      if (url.pathname === '/api/v1/admin/reports/rep-zhao/seen' && method === 'PATCH') {
+        return jsonResponse({
+          ...baseOverview.member_updates[0].report,
+          seen_by_admin: true,
+          seen_by_id: 'admin-1',
+          seen_by_name: 'Dr. Sun',
+          seen_at: '2026-12-19T09:20:00Z',
+        });
+      }
+      return jsonResponse({ detail: `Unhandled ${method} ${url.pathname}` }, { status: 404 });
+    });
+
+    try {
+      renderApp(['/admin/reports/2026-W51']);
+      expect(await screen.findByText('2 / 3 reported')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Updates available/i })).not.toBeInTheDocument();
+
+      // 1) Identical backend response on focus -> no pill
+      nowMs += 3000;
+      fireEvent.focus(window);
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+      expect(screen.queryByRole('button', { name: /Updates available/i })).not.toBeInTheDocument();
+
+      // 2) Failed background poll -> fails silently, no alert banner, data intact
+      shouldFailPoll = true;
+      nowMs += 3000;
+      fireEvent.focus(window);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByText('2 / 3 reported')).toBeInTheDocument();
+      shouldFailPoll = false;
+
+      // 3) Changed backend response on focus -> pill appears while visible DOM stays unchanged
+      serverOverview = updatedOverview;
+      nowMs += 3000;
+      fireEvent.focus(window);
+      const pill = await screen.findByRole('button', { name: /Updates available/i });
+      expect(pill).toBeInTheDocument();
+      expect(screen.getByText('2 / 3 reported')).toBeInTheDocument();
+      expect(screen.queryByText(/Finished pilot stimuli validation/i)).not.toBeInTheDocument();
+
+      // 4) Open peek panel + type reply draft + click Updates available -> applies & preserves draft
+      const memberSection = screen.getByText('Member Updates').closest('section');
+      await user.click(within(memberSection).getByText('Zhao Lei').closest('[role="button"]'));
+      const peek = await screen.findByRole('complementary', { name: 'Member report detail' });
+      const draftBox = within(peek).getByPlaceholderText(/reply|note/i);
+      await user.type(draftBox, 'Will review on Monday');
+
+      await user.click(pill);
+      expect(await screen.findByText('3 / 3 reported')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Updates available/i })).not.toBeInTheDocument();
+      expect(screen.getByText(/Finished pilot stimuli validation/i)).toBeInTheDocument();
+      expect(screen.getByRole('complementary', { name: 'Member report detail' })).toBeInTheDocument();
+      expect(within(screen.getByRole('complementary', { name: 'Member report detail' })).getByPlaceholderText(/reply|note/i)).toHaveValue('Will review on Monday');
+
+      // 5) Local Seen mutation clears a pending pill
+      serverOverview = makeWeekOverview({
+        ...updatedOverview,
+        member_updates: updatedOverview.member_updates.map((row) =>
+          row.user_id === 'stu-lin'
+            ? { ...row, report: { ...row.report, updated_at: '2026-12-19T10:00:00Z' } }
+            : row,
+        ),
+      });
+      nowMs += 3000;
+      fireEvent.focus(window);
+      expect(await screen.findByRole('button', { name: /Updates available/i })).toBeInTheDocument();
+
+      const zhaoRow = document.getElementById('member-row-stu-zhao');
+      const seenBtn = within(zhaoRow).getByRole('button', { name: /^Seen$/i });
+      await user.click(seenBtn);
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: /Updates available/i })).not.toBeInTheDocument();
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });
