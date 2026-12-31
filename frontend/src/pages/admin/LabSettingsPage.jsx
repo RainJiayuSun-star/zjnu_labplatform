@@ -236,7 +236,7 @@ function TempPasswordModal({ info, onClose }) {
   );
 }
 
-function InlineMemberEditor({ member, isSelf, degreeOptions, busy, onSave, onCancel }) {
+function MemberEditModal({ member, isSelf, degreeOptions, busy, onSave, onCancel }) {
   const [name, setName] = useState(member.name || '');
   const [degreeTrack, setDegreeTrack] = useState(member.degree_track || '');
   const [enrolledYear, setEnrolledYear] = useState(
@@ -275,114 +275,165 @@ function InlineMemberEditor({ member, isSelf, degreeOptions, busy, onSave, onCan
   const idPrefix = `edit-member-${member.id}`;
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="mt-3 pt-3 border-t border-[#eef0f5] space-y-3 text-xs"
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onCancel();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !busy) {
+          e.stopPropagation();
+          onCancel();
+        }
+      }}
     >
-      {localError && (
-        <p role="alert" className="text-[#b42318]">
-          {localError}
-        </p>
-      )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="space-y-1">
-          <label htmlFor={`${idPrefix}-name`} className="block font-medium text-[#515f74]">
-            Full Name
-          </label>
-          <input
-            id={`${idPrefix}-name`}
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
-          />
-        </div>
-        <div className="space-y-1">
-          <label htmlFor={`${idPrefix}-degree`} className="block font-medium text-[#515f74]">
-            Degree Track
-          </label>
-          <input
-            id={`${idPrefix}-degree`}
-            type="text"
-            list="lab-degree-suggestions"
-            value={degreeTrack}
-            onChange={(e) => setDegreeTrack(e.target.value)}
-            placeholder="e.g., PhD Candidate"
-            className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
-          />
-        </div>
-        <div className="space-y-1">
-          <label htmlFor={`${idPrefix}-enrolled`} className="block font-medium text-[#515f74]">
-            Enrollment Year
-          </label>
-          <input
-            id={`${idPrefix}-enrolled`}
-            type="number"
-            min={1990}
-            max={2100}
-            value={enrolledYear}
-            onChange={(e) => setEnrolledYear(e.target.value)}
-            placeholder="e.g., 2025"
-            className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
-          />
-        </div>
-        <div className="space-y-1">
-          <label htmlFor={`${idPrefix}-cohort`} className="block font-medium text-[#515f74]">
-            Cohort Year
-          </label>
-          <input
-            id={`${idPrefix}-cohort`}
-            type="number"
-            min={1990}
-            max={2100}
-            value={cohortYear}
-            onChange={(e) => setCohortYear(e.target.value)}
-            placeholder="e.g., 2029"
-            className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
-          />
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1 min-w-[180px]">
-          <label htmlFor={`${idPrefix}-role`} className="block font-medium text-[#515f74]">
-            Role
-          </label>
-          <select
-            id={`${idPrefix}-role`}
-            disabled={isSelf}
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-            className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] disabled:opacity-60"
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${idPrefix}-title`}
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-2xl p-6 sm:p-7 space-y-5 text-xs"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h3
+            id={`${idPrefix}-title`}
+            className="text-lg font-semibold text-[#1c2430] tracking-tight"
           >
-            <option value="STUDENT">Student</option>
-            <option value="ADMIN">Administrator</option>
-          </select>
-          {!isSelf && role !== member.role && (
-            <p className="text-[11px] text-[#9a5b08]">
-              Changing role alters administrator permissions immediately.
-            </p>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
+            Edit Member
+          </h3>
           <button
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] cursor-pointer"
+            aria-label="Close Edit Member dialog"
+            className="w-9 h-9 rounded-full border border-[#1c2430]/70 text-[#1c2430] hover:bg-[#f4f6f9] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
           >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={busy}
-            className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
-          >
-            {busy ? 'Saving...' : 'Save Changes'}
+            <svg
+              viewBox="0 0 16 16"
+              className="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M4 4L12 12M12 4L4 12" />
+            </svg>
           </button>
         </div>
+
+        {localError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-[#f5c2bc] bg-[#fdecea] px-3.5 py-2.5 text-xs text-[#b42318]"
+          >
+            {localError}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor={`${idPrefix}-name`} className="block text-xs font-medium text-[#1c2430]">
+              Full Name
+            </label>
+            <input
+              id={`${idPrefix}-name`}
+              type="text"
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full rounded-xl bg-[#f4f6f9] px-4 py-2.5 text-sm text-[#1c2430] placeholder:text-[#8a96a8] focus:outline-none focus:ring-2 focus:ring-[#194d79]/30"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor={`${idPrefix}-role`} className="block text-xs font-medium text-[#1c2430]">
+              Role
+            </label>
+            <select
+              id={`${idPrefix}-role`}
+              disabled={isSelf}
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+              className="w-full rounded-xl bg-[#f4f6f9] px-4 py-2.5 text-sm text-[#1c2430] focus:outline-none focus:ring-2 focus:ring-[#194d79]/30 disabled:opacity-60"
+            >
+              <option value="STUDENT">Student</option>
+              <option value="ADMIN">Administrator</option>
+            </select>
+            {!isSelf && role !== member.role && (
+              <p className="text-[11px] text-[#9a5b08]">
+                Changing role alters administrator permissions immediately.
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label htmlFor={`${idPrefix}-degree`} className="block text-xs font-medium text-[#1c2430]">
+                Degree Track
+              </label>
+              <input
+                id={`${idPrefix}-degree`}
+                type="text"
+                list="lab-degree-suggestions"
+                value={degreeTrack}
+                onChange={(e) => setDegreeTrack(e.target.value)}
+                placeholder="e.g., PhD Candidate"
+                className="w-full rounded-xl bg-[#f4f6f9] px-4 py-2.5 text-sm text-[#1c2430] placeholder:text-[#8a96a8] focus:outline-none focus:ring-2 focus:ring-[#194d79]/30"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor={`${idPrefix}-enrolled`} className="block text-xs font-medium text-[#1c2430]">
+                Enrollment Year
+              </label>
+              <input
+                id={`${idPrefix}-enrolled`}
+                type="number"
+                min={1990}
+                max={2100}
+                value={enrolledYear}
+                onChange={(e) => setEnrolledYear(e.target.value)}
+                placeholder="e.g., 2025"
+                className="w-full rounded-xl bg-[#f4f6f9] px-4 py-2.5 text-sm text-[#1c2430] placeholder:text-[#8a96a8] focus:outline-none focus:ring-2 focus:ring-[#194d79]/30"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor={`${idPrefix}-cohort`} className="block text-xs font-medium text-[#1c2430]">
+              Cohort Year
+            </label>
+            <input
+              id={`${idPrefix}-cohort`}
+              type="number"
+              min={1990}
+              max={2100}
+              value={cohortYear}
+              onChange={(e) => setCohortYear(e.target.value)}
+              placeholder="e.g., 2029"
+              className="w-full rounded-xl bg-[#f4f6f9] px-4 py-2.5 text-sm text-[#1c2430] placeholder:text-[#8a96a8] focus:outline-none focus:ring-2 focus:ring-[#194d79]/30"
+            />
+          </div>
+
+          <div className="flex items-center gap-2.5 pt-2">
+            <button
+              type="submit"
+              disabled={busy}
+              className="academic-blue px-5 py-2.5 rounded-full text-xs font-medium cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+            >
+              {busy ? 'Saving...' : 'Save Changes'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onCancel}
+              className="px-5 py-2.5 rounded-full bg-[#eef2f6] text-[#1c2430] text-xs font-medium hover:bg-[#e2e8f0] transition-colors cursor-pointer disabled:opacity-60"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
       </div>
-    </form>
+    </div>
   );
 }
 
@@ -654,8 +705,8 @@ export default function LabSettingsPage() {
     : null;
 
   return (
-    <main className="p-6 sm:p-8 bg-[#f9f9fd]">
-      <div className="max-w-3xl mx-auto space-y-5">
+    <main className="p-6 sm:p-8 bg-[#f9f9fd] min-w-0">
+      <div className="max-w-5xl mx-auto w-full space-y-5">
         <div>
           <button
             type="button"
@@ -670,21 +721,47 @@ export default function LabSettingsPage() {
           <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
             Lab Settings
           </h2>
-          {!showAddForm && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowAddForm(true);
-                setError('');
-              }}
-              className="academic-blue px-4 py-2 rounded-lg text-xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
-            >
-              + Add Member
-            </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowAddForm(true);
+              setError('');
+            }}
+            className="academic-blue px-4 py-2 rounded-full text-xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+          >
+            + Add Member
+          </button>
+        </div>
+
+        {/* Dedicated Roster Overview strip */}
+        <div
+          className={`grid gap-3 text-xs ${
+            isFiltered ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'
+          }`}
+        >
+          <div className="bg-white rounded-xl border border-[#e2e6ee] px-5 py-3.5 flex items-center justify-between gap-3">
+            <span className="text-sm font-medium text-[#515f74]">Active Members</span>
+            <span className="text-xl font-semibold text-[#1c2430] tabular-nums">
+              {allActiveCount}
+            </span>
+          </div>
+          <div className="bg-white rounded-xl border border-[#e2e6ee] px-5 py-3.5 flex items-center justify-between gap-3">
+            <span className="text-sm font-medium text-[#515f74]">Alumni / Inactive</span>
+            <span className="text-xl font-semibold text-[#515f74] tabular-nums">
+              {allInactiveCount}
+            </span>
+          </div>
+          {isFiltered && (
+            <div className="bg-white rounded-xl border border-[#e2e6ee] px-5 py-3.5 flex items-center justify-between gap-3">
+              <span className="text-sm font-medium text-[#515f74]">Matching Filter</span>
+              <span className="text-xl font-semibold text-[#194d79] tabular-nums">
+                {members.length}
+              </span>
+            </div>
           )}
         </div>
 
-        {error && (
+        {error && !showAddForm && (
           <div
             role="alert"
             className="rounded-lg border border-[#f5c2bc] bg-[#fdecea] px-4 py-2.5 text-xs text-[#b42318]"
@@ -715,151 +792,26 @@ export default function LabSettingsPage() {
           ))}
         </datalist>
 
-        {/* Collapsible Add Lab Member */}
-        {showAddForm && (
-          <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-4 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                Add Lab Member
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAddForm(false)}
-                className="text-[#515f74] hover:text-[#1c2430] cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-            <form onSubmit={handleAddMember} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="space-y-1">
-                  <label htmlFor="add-member-name" className="block font-medium text-[#515f74]">
-                    Full Name
-                  </label>
-                  <input
-                    id="add-member-name"
-                    type="text"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    placeholder="e.g., Song Mei"
-                    className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="add-member-email" className="block font-medium text-[#515f74]">
-                    School Email
-                  </label>
-                  <input
-                    id="add-member-email"
-                    type="email"
-                    value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
-                    placeholder="name@zjnu.edu.cn"
-                    className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="add-member-role" className="block font-medium text-[#515f74]">
-                    Role
-                  </label>
-                  <select
-                    id="add-member-role"
-                    value={newRole}
-                    onChange={(e) => setNewRole(e.target.value)}
-                    className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
-                  >
-                    <option value="STUDENT">Student</option>
-                    <option value="ADMIN">Administrator</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="add-member-year" className="block font-medium text-[#515f74]">
-                    Enrollment Year
-                  </label>
-                  <input
-                    id="add-member-year"
-                    type="number"
-                    min={1990}
-                    max={2100}
-                    value={newYear}
-                    onChange={(e) => setNewYear(e.target.value)}
-                    placeholder="e.g., 2026"
-                    className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
-                <div className="space-y-1 lg:col-span-2">
-                  <label htmlFor="add-member-degree" className="block font-medium text-[#515f74]">
-                    Degree Track
-                  </label>
-                  <input
-                    id="add-member-degree"
-                    type="text"
-                    list="lab-degree-suggestions"
-                    value={newDegree}
-                    onChange={(e) => setNewDegree(e.target.value)}
-                    placeholder="Optional (e.g., PhD, Master)"
-                    className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="add-member-cohort" className="block font-medium text-[#515f74]">
-                    Cohort Year
-                  </label>
-                  <input
-                    id="add-member-cohort"
-                    type="number"
-                    min={1990}
-                    max={2100}
-                    value={newCohort}
-                    onChange={(e) => setNewCohort(e.target.value)}
-                    placeholder="Optional"
-                    className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
-                  />
-                </div>
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAddForm(false)}
-                    className="px-3 py-2 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] font-medium cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={adding}
-                    className="academic-blue px-4 py-2 rounded-lg font-medium cursor-pointer disabled:opacity-60"
-                  >
-                    {adding ? 'Creating...' : 'Create Member'}
-                  </button>
-                </div>
-              </div>
-            </form>
-          </section>
-        )}
-
         {/* Lab Members Roster */}
         <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-4 text-xs">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1 max-w-md">
-              <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="relative group inline-flex items-center">
+              <h3
+                tabIndex={0}
+                aria-describedby="lab-members-tooltip"
+                className="text-[15px] font-semibold text-[#1c2430] tracking-tight rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+              >
                 Lab Members
               </h3>
-              <p className="text-[#515f74]">
+              <span
+                id="lab-members-tooltip"
+                role="tooltip"
+                className="pointer-events-none absolute left-0 bottom-full mb-2 w-max max-w-[18rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 z-20"
+              >
                 Accounts are never deleted. Inactive members are excluded from weekly tracking
                 while preserving past history.
-              </p>
-              <div className="pt-1 text-xs font-medium text-[#194d79] tabular-nums">
-                {allActiveCount} active · {allInactiveCount} alumni / inactive
-                {isFiltered && (
-                  <span className="font-normal text-[#515f74]">
-                    {' '}
-                    (showing {members.length})
-                  </span>
-                )}
-              </div>
-            </div>
+              </span>
+            </span>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <div className="relative inline-flex items-center">
@@ -930,7 +882,6 @@ export default function LabSettingsPage() {
                   const isSelf = currentUser?.id === m.id;
                   const meta = formatAcademicMeta(m);
                   const roleLabel = m.role === 'ADMIN' ? 'Administrator' : 'Student';
-                  const isEditing = editingMemberId === m.id;
                   return (
                     <div key={m.id} id={`lab-member-${m.id}`} className="py-3">
                       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -940,9 +891,6 @@ export default function LabSettingsPage() {
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-semibold text-[#1c2430]">{m.name}</span>
                               <span className="text-[#8a96a8]">{m.email}</span>
-                              <span className="px-2 py-0.5 rounded-full bg-[#eaf6ee] text-[#1f6b3b] border border-[#cfe3d5] text-[11px] font-medium">
-                                ● Active
-                              </span>
                             </div>
                             <div className="text-[#515f74]">
                               {meta ? `${meta} · ${roleLabel}` : roleLabel}
@@ -974,12 +922,10 @@ export default function LabSettingsPage() {
                           <button
                             type="button"
                             disabled={busyUserId === m.id}
-                            onClick={() =>
-                              setEditingMemberId((cur) => (cur === m.id ? null : m.id))
-                            }
+                            onClick={() => setEditingMemberId(m.id)}
                             className="px-2.5 py-1 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] font-medium transition cursor-pointer disabled:opacity-60"
                           >
-                            {isEditing ? 'Close' : 'Edit'}
+                            Edit
                           </button>
 
                           <button
@@ -1006,31 +952,19 @@ export default function LabSettingsPage() {
                           </button>
                         </div>
                       </div>
-
-                      {isEditing && (
-                        <InlineMemberEditor
-                          member={m}
-                          isSelf={isSelf}
-                          degreeOptions={degreeOptions}
-                          busy={busyUserId === m.id}
-                          onCancel={() => setEditingMemberId(null)}
-                          onSave={(patch) => handleSaveInlineEdit(m, patch)}
-                        />
-                      )}
                     </div>
                   );
                 })}
               </div>
 
               {inactiveMembers.length > 0 && (
-                <div className="pt-3 border-t border-[#eef0f5] space-y-2">
-                  <div className="text-xs uppercase tracking-wider font-semibold text-[#8a96a8]">
-                    Alumni / Inactive ({inactiveMembers.length})
-                  </div>
+                <div className="pt-4 border-t border-[#eef0f5] space-y-2">
+                  <h4 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+                    Alumni
+                  </h4>
                   <div className="divide-y divide-[#eef0f5]">
                     {inactiveMembers.map((m) => {
                       const meta = formatAcademicMeta(m);
-                      const isEditing = editingMemberId === m.id;
                       return (
                         <div
                           key={m.id}
@@ -1044,9 +978,6 @@ export default function LabSettingsPage() {
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="font-medium text-[#515f74]">{m.name}</span>
                                   <span className="text-[#8a96a8]">{m.email}</span>
-                                  <span className="px-2 py-0.5 rounded-full bg-[#f4f6fa] text-[#515f74] border border-[#dce2ec] text-[11px] font-medium">
-                                    ○ Alumni
-                                  </span>
                                 </div>
                                 {meta && <div className="text-[#8a96a8]">{meta}</div>}
                               </div>
@@ -1055,12 +986,10 @@ export default function LabSettingsPage() {
                               <button
                                 type="button"
                                 disabled={busyUserId === m.id}
-                                onClick={() =>
-                                  setEditingMemberId((cur) => (cur === m.id ? null : m.id))
-                                }
+                                onClick={() => setEditingMemberId(m.id)}
                                 className="px-2.5 py-1 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] font-medium transition cursor-pointer disabled:opacity-60"
                               >
-                                {isEditing ? 'Close' : 'Edit'}
+                                Edit
                               </button>
                               <button
                                 type="button"
@@ -1080,17 +1009,6 @@ export default function LabSettingsPage() {
                               </button>
                             </div>
                           </div>
-
-                          {isEditing && (
-                            <InlineMemberEditor
-                              member={m}
-                              isSelf={false}
-                              degreeOptions={degreeOptions}
-                              busy={busyUserId === m.id}
-                              onCancel={() => setEditingMemberId(null)}
-                              onSave={(patch) => handleSaveInlineEdit(m, patch)}
-                            />
-                          )}
                         </div>
                       );
                     })}
@@ -1101,6 +1019,194 @@ export default function LabSettingsPage() {
           )}
         </section>
       </div>
+
+      {showAddForm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-[2px]"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !adding) setShowAddForm(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !adding) {
+              e.stopPropagation();
+              setShowAddForm(false);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-member-dialog-title"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-2xl p-6 sm:p-7 space-y-5 text-xs"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h3
+                id="add-member-dialog-title"
+                className="text-lg font-semibold text-[#1c2430] tracking-tight"
+              >
+                Add Lab Member
+              </h3>
+              <button
+                type="button"
+                disabled={adding}
+                onClick={() => setShowAddForm(false)}
+                aria-label="Close Add Lab Member dialog"
+                className="w-9 h-9 rounded-full border border-[#1c2430]/70 text-[#1c2430] hover:bg-[#f4f6f9] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  className="w-4 h-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 4L12 12M12 4L4 12" />
+                </svg>
+              </button>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#f5c2bc] bg-[#fdecea] px-3.5 py-2.5 text-xs text-[#b42318]"
+              >
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleAddMember} className="space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor="add-member-name" className="block text-xs font-medium text-[#1c2430]">
+                  Full Name
+                </label>
+                <input
+                  id="add-member-name"
+                  type="text"
+                  autoFocus
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="e.g., Song Mei"
+                  className="w-full rounded-xl bg-[#f4f6f9] px-4 py-2.5 text-sm text-[#1c2430] placeholder:text-[#8a96a8] focus:outline-none focus:ring-2 focus:ring-[#194d79]/30"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="add-member-email" className="block text-xs font-medium text-[#1c2430]">
+                  School Email
+                </label>
+                <input
+                  id="add-member-email"
+                  type="email"
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder="name@zjnu.edu.cn"
+                  className="w-full rounded-xl bg-[#f4f6f9] px-4 py-2.5 text-sm text-[#1c2430] placeholder:text-[#8a96a8] focus:outline-none focus:ring-2 focus:ring-[#194d79]/30"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="add-member-role" className="block text-xs font-medium text-[#1c2430]">
+                    Role
+                  </label>
+                  <select
+                    id="add-member-role"
+                    value={newRole}
+                    onChange={(e) => setNewRole(e.target.value)}
+                    className="w-full rounded-xl bg-[#f4f6f9] px-4 py-2.5 text-sm text-[#1c2430] focus:outline-none focus:ring-2 focus:ring-[#194d79]/30"
+                  >
+                    <option value="STUDENT">Student</option>
+                    <option value="ADMIN">Administrator</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="add-member-year" className="block text-xs font-medium text-[#1c2430]">
+                    Enrollment Year
+                  </label>
+                  <input
+                    id="add-member-year"
+                    type="number"
+                    min={1990}
+                    max={2100}
+                    value={newYear}
+                    onChange={(e) => setNewYear(e.target.value)}
+                    placeholder="e.g., 2026"
+                    className="w-full rounded-xl bg-[#f4f6f9] px-4 py-2.5 text-sm text-[#1c2430] placeholder:text-[#8a96a8] focus:outline-none focus:ring-2 focus:ring-[#194d79]/30"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="add-member-degree" className="block text-xs font-medium text-[#1c2430]">
+                    Degree Track
+                  </label>
+                  <input
+                    id="add-member-degree"
+                    type="text"
+                    list="lab-degree-suggestions"
+                    value={newDegree}
+                    onChange={(e) => setNewDegree(e.target.value)}
+                    placeholder="Optional (e.g., PhD, Master)"
+                    className="w-full rounded-xl bg-[#f4f6f9] px-4 py-2.5 text-sm text-[#1c2430] placeholder:text-[#8a96a8] focus:outline-none focus:ring-2 focus:ring-[#194d79]/30"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="add-member-cohort" className="block text-xs font-medium text-[#1c2430]">
+                    Cohort Year
+                  </label>
+                  <input
+                    id="add-member-cohort"
+                    type="number"
+                    min={1990}
+                    max={2100}
+                    value={newCohort}
+                    onChange={(e) => setNewCohort(e.target.value)}
+                    placeholder="Optional"
+                    className="w-full rounded-xl bg-[#f4f6f9] px-4 py-2.5 text-sm text-[#1c2430] placeholder:text-[#8a96a8] focus:outline-none focus:ring-2 focus:ring-[#194d79]/30"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-2">
+                <button
+                  type="submit"
+                  disabled={adding}
+                  className="academic-blue px-5 py-2.5 rounded-full text-xs font-medium cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+                >
+                  {adding ? 'Creating...' : 'Create Member'}
+                </button>
+                <button
+                  type="button"
+                  disabled={adding}
+                  onClick={() => setShowAddForm(false)}
+                  className="px-5 py-2.5 rounded-full bg-[#eef2f6] text-[#1c2430] text-xs font-medium hover:bg-[#e2e8f0] transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {editingMemberId && (() => {
+        const editingMember = members.find((m) => m.id === editingMemberId);
+        if (!editingMember) return null;
+        return (
+          <MemberEditModal
+            key={editingMember.id}
+            member={editingMember}
+            isSelf={currentUser?.id === editingMember.id}
+            degreeOptions={degreeOptions}
+            busy={busyUserId === editingMember.id}
+            onCancel={() => setEditingMemberId(null)}
+            onSave={(patch) => handleSaveInlineEdit(editingMember, patch)}
+          />
+        );
+      })()}
 
       <ConfirmDialog
         open={Boolean(confirmDialogConfig)}

@@ -186,15 +186,16 @@ export default function AccountSettingsPage() {
   }
 
   return (
-    <main className="max-w-3xl mx-auto px-5 sm:px-6 py-8 space-y-5">
-      <div>
-        <Link
-          to={backPath}
-          className="text-xs font-medium text-[#376593] hover:text-[#194d79]"
-        >
-          ← Back to {isAdmin ? 'Reports' : 'Weekly Reports'}
-        </Link>
-      </div>
+    <main className="p-6 sm:p-8 bg-[#f9f9fd] min-w-0">
+      <div className="max-w-5xl mx-auto w-full space-y-5">
+        <div>
+          <Link
+            to={backPath}
+            className="text-xs font-medium text-[#376593] hover:text-[#194d79]"
+          >
+            ← Back to {isAdmin ? 'Reports' : 'Weekly Reports'}
+          </Link>
+        </div>
 
       <div className="flex flex-wrap items-end justify-between gap-2">
         <h1 className="text-2xl font-semibold tracking-tight text-[#194d79]">
@@ -527,6 +528,7 @@ export default function AccountSettingsPage() {
           Sign out
         </button>
       </section>
+      </div>
     </main>
   );
 }

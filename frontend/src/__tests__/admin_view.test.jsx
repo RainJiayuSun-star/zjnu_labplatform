@@ -576,47 +576,46 @@ describe('Admin View', () => {
     const user = userEvent.setup();
     renderApp(['/admin/reports']);
 
-    const summaryHeading = await screen.findByRole('heading', { name: 'Lab Summary' });
-    const summaryCard = summaryHeading.closest('section');
-    expect(within(summaryCard).getByText('2 of 3 tracked members submitted (1 missing)')).toBeInTheDocument();
-    expect(within(summaryCard).getByText('On Track')).toBeInTheDocument();
-    expect(within(summaryCard).getAllByText('Need PI').length).toBeGreaterThanOrEqual(1);
-    expect(within(summaryCard).getByText('Missing')).toBeInTheDocument();
-    expect(within(summaryCard).getByText(/Teacher Empathy Hyperscanning/)).toBeInTheDocument();
+    // Header shows quiet reported ratio; no redundant Lab Summary or duplicate Needs Your Input cards
+    expect(await screen.findByText('2 / 3 reported')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Lab Summary' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Needs Your Input' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Refresh/i })).not.toBeInTheDocument();
 
     // Only one initial timeline fetch
     expect(timelineCalls).toHaveLength(1);
 
-    // Quiet Edited tag rendered on edited_after_seen row
+    // Zhao Lei appears once at the top of Member Updates with Edited badge, blocker, inline Resolve + Seen
     const zhaoRow = document.getElementById('member-row-stu-zhao');
     expect(within(zhaoRow).getByText('Edited')).toBeInTheDocument();
+    expect(within(zhaoRow).getByText(/6 teacher participants rescheduled/)).toBeInTheDocument();
+    expect(within(zhaoRow).getByRole('button', { name: 'Resolve' })).toBeInTheDocument();
 
-    // Clicking a request item in Needs Your Input expands and scrolls to that student's row
-    const needsCard = screen.getByRole('heading', { name: 'Needs Your Input' }).closest('section');
-    expect(within(needsCard).getByText('1 open')).toBeInTheDocument();
+    // Project Updates card groups explicit project notes separately
+    const projectCard = screen.getByRole('heading', { name: 'Project Updates' }).closest('section');
+    expect(within(projectCard).getByRole('link', { name: 'Occupational Burnout EEG' })).toBeInTheDocument();
 
-    await user.click(within(needsCard).getByRole('button', { name: 'Zhao Lei' }));
+    // Clicking a contributor name in Project Updates opens the right peek panel and scrolls to that student's row
+    await user.click(within(projectCard).getByRole('button', { name: 'Zhao Lei' }));
     await waitFor(() => expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalled());
-    expect(within(zhaoRow).getByText("Next Week's Goal")).toBeInTheDocument();
+    const peekPanel = screen.getByRole('complementary', { name: 'Member report detail' });
+    expect(within(peekPanel).getByText("Next Week's Goal")).toBeInTheDocument();
 
-    // Clicking Seen updates ✓ Seen WITHOUT removing item from Needs Your Input
+    // Clicking Seen updates ✓ Seen WITHOUT resolving the open request
     await user.click(within(zhaoRow).getAllByRole('button', { name: /^Seen$/i })[0]);
     await waitFor(() => expect(seenCalls).toEqual([{ seen: true }]));
     await waitFor(() => expect(within(zhaoRow).getAllByRole('button', { name: /✓ Seen/i }).length).toBeGreaterThan(0));
-    expect(within(needsCard).getByText('1 open')).toBeInTheDocument();
-    expect(within(needsCard).getByText(/6 teacher participants rescheduled/)).toBeInTheDocument();
+    expect(within(zhaoRow).getByRole('button', { name: 'Resolve' })).toBeInTheDocument();
 
-    // Clicking Resolve in Needs Your Input calls /resolve independently and shows Resolved by + Undo
-    await user.click(within(needsCard).getByRole('button', { name: 'Resolve' }));
+    // Clicking inline Resolve calls /resolve independently and shows Resolved by + Reopen in the peek panel
+    await user.click(within(zhaoRow).getByRole('button', { name: 'Resolve' }));
     await waitFor(() => expect(resolveCalls).toEqual([{ resolved: true }]));
-    expect(await within(needsCard).findByText(/Resolved by Dr\. Sun/i)).toBeInTheDocument();
-    expect(within(needsCard).getByText('0 open')).toBeInTheDocument();
+    expect(await within(peekPanel).findByText(/Resolved by Dr\. Sun/i)).toBeInTheDocument();
 
-    // Undo reopens it
-    await user.click(within(needsCard).getByRole('button', { name: /Undo/i }));
+    // Reopen reverts it
+    await user.click(within(peekPanel).getByRole('button', { name: /Reopen/i }));
     await waitFor(() => expect(resolveCalls).toEqual([{ resolved: true }, { resolved: false }]));
-    expect(within(needsCard).getByText('1 open')).toBeInTheDocument();
+    expect(within(zhaoRow).getByRole('button', { name: 'Resolve' })).toBeInTheDocument();
   });
 
   it('renders 4-week status dots, append-only feedback thread, Send Reply, Reply & Resolve, and Remind controls', async () => {
@@ -683,33 +682,32 @@ describe('Admin View', () => {
     renderApp(['/admin/reports/2026-W51?expand=stu-zhao']);
 
     await screen.findByText("Next Week's Goal");
-    const zhaoRow = document.getElementById('member-row-stu-zhao');
+    const peekPanel = screen.getByRole('complementary', { name: 'Member report detail' });
 
-    // Factual 4-week count and dots
-    expect(within(zhaoRow).getByText(/4 of 4 submitted/)).toBeInTheDocument();
-    expect(within(zhaoRow).getByRole('button', { name: /W49/i })).toBeInTheDocument();
+    // 4-week status dots shown in right peek panel
+    expect(within(peekPanel).getByRole('button', { name: /W49/i })).toBeInTheDocument();
 
     // Existing append-only feedback shown
-    expect(within(zhaoRow).getByText('Thanks for flagging the reschedules early.')).toBeInTheDocument();
+    expect(within(peekPanel).getByText('Thanks for flagging the reschedules early.')).toBeInTheDocument();
 
     // Both Send Reply and Reply & Resolve exist when open Need PI request exists
-    const replyBox = within(zhaoRow).getByPlaceholderText(/Write a short note to Zhao Lei/i);
+    const replyBox = within(peekPanel).getByPlaceholderText(/Write a short note to Zhao Lei/i);
     await user.type(replyBox, 'Let us discuss on Monday.');
-    await user.click(within(zhaoRow).getByRole('button', { name: 'Send Reply' }));
+    await user.click(within(peekPanel).getByRole('button', { name: 'Send Reply' }));
     await waitFor(() =>
       expect(feedbackCalls[0]).toEqual({ body_text: 'Let us discuss on Monday.', also_resolve: false }),
     );
-    expect(await within(zhaoRow).findByText('Let us discuss on Monday.')).toBeInTheDocument();
-    expect(within(zhaoRow).getByText('Thanks for flagging the reschedules early.')).toBeInTheDocument();
+    expect(await within(peekPanel).findByText('Let us discuss on Monday.')).toBeInTheDocument();
+    expect(within(peekPanel).getByText('Thanks for flagging the reschedules early.')).toBeInTheDocument();
 
     // Now Reply & Resolve
     await user.type(replyBox, 'Approved — extend through Jan 15.');
-    await user.click(within(zhaoRow).getByRole('button', { name: 'Reply & Resolve' }));
+    await user.click(within(peekPanel).getByRole('button', { name: 'Reply & Resolve' }));
     await waitFor(() =>
       expect(feedbackCalls[1]).toEqual({ body_text: 'Approved — extend through Jan 15.', also_resolve: true }),
     );
-    expect(await within(zhaoRow).findByText('Approved — extend through Jan 15.')).toBeInTheDocument();
-    expect(within(zhaoRow).queryByRole('button', { name: 'Reply & Resolve' })).not.toBeInTheDocument();
+    expect(await within(peekPanel).findByText('Approved — extend through Jan 15.')).toBeInTheDocument();
+    expect(within(peekPanel).queryByRole('button', { name: 'Reply & Resolve' })).not.toBeInTheDocument();
 
     // Remind button for missing member
     const liRow = document.getElementById('member-row-stu-li');
@@ -717,7 +715,7 @@ describe('Admin View', () => {
     await waitFor(() => expect(remindCalls).toEqual([{ user_id: 'stu-li' }]));
 
     // Click W49 4-week dot navigates to W49 with expand=stu-zhao
-    await user.click(within(zhaoRow).getByRole('button', { name: /W49/i }));
+    await user.click(within(peekPanel).getByRole('button', { name: /W49/i }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Week 49' })).toBeInTheDocument());
   });
 
@@ -845,8 +843,9 @@ describe('Admin View', () => {
     // Zero % numbers in main project manager
     expect(document.body.textContent).not.toMatch(/\d+%/);
 
-    // Reused sections & Recent Summary
-    expect(screen.getByRole('heading', { name: 'Recent Summary' })).toBeInTheDocument();
+    // Reused sections (no redundant Recent Summary strip)
+    expect(screen.queryByRole('heading', { name: 'Recent Summary' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Updates (4 wks)')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Literature Reviewed' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Team & Recent Notes' })).toBeInTheDocument();
     expect(screen.getByText('Cohort B video coding reached kappa = 0.86.')).toBeInTheDocument();
@@ -1299,7 +1298,7 @@ describe('Admin View', () => {
     const statusMenu = within(main).getByRole('listbox', { name: /Literature status:/i });
     await user.click(within(statusMenu).getByRole('option', { name: 'Active' }));
     await waitFor(() =>
-      expect(within(main).getByText(/active stage: Literature/i)).toBeInTheDocument(),
+      expect(within(main).getByRole('button', { name: 'Literature' })).toHaveClass('font-bold'),
     );
 
     // Inline click-to-edit stage title + Escape cancels without saving
@@ -1341,7 +1340,7 @@ describe('Admin View', () => {
 
     renderApp(['/admin/reports'], { strictMode: true });
 
-    expect(await screen.findByRole('heading', { name: 'Lab Summary' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Member Updates' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Week 51' })).toBeInTheDocument();
     expect(screen.queryByText(/Loading weekly reports/i)).not.toBeInTheDocument();
   });
@@ -1403,7 +1402,7 @@ describe('Admin View', () => {
     const retryButtons = screen.getAllByRole('button', { name: /Retry/i });
     await user.click(retryButtons[0]);
 
-    expect(await screen.findByRole('heading', { name: 'Lab Summary' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Member Updates' })).toBeInTheDocument();
     expect(timelineAttempts).toBe(2);
   });
 
@@ -1629,32 +1628,27 @@ describe('Admin View', () => {
       </MemoryRouter>,
     );
 
-    const summaryCard = (await screen.findByRole('heading', { name: 'Lab Summary' })).closest('section');
+    expect(await screen.findByRole('heading', { name: 'Member Updates' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('location-search')).toHaveTextContent(/^$/));
 
-    // Project title appears exactly once (no "Title Title")
-    const activityText = within(summaryCard).getByText(/1 update logged/).closest('li').textContent;
-    expect(activityText.match(/Teacher Empathy Hyperscanning/g)).toHaveLength(1);
+    // No redundant Lab Summary / Needs Your Input cards
+    expect(screen.queryByRole('heading', { name: 'Lab Summary' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Needs Your Input' })).not.toBeInTheDocument();
 
-    // No duplicate "Slow: " or "Need PI: " prefix and NEED_PI not repeated inside Lab Summary Needs Attention
-    expect(within(summaryCard).queryByText(/Need PI:/i)).not.toBeInTheDocument();
-    expect(within(summaryCard).queryByRole('button', { name: 'Zhao Lei' })).not.toBeInTheDocument();
-    expect(within(summaryCard).queryByText(/Slow:/i)).not.toBeInTheDocument();
-    expect(within(summaryCard).getByText('Waiting on calibration rig parts.')).toBeInTheDocument();
+    // Project Updates card groups project title cleanly once
+    const projectCard = screen.getByRole('heading', { name: 'Project Updates' }).closest('section');
+    expect(within(projectCard).getAllByRole('link', { name: 'Occupational Burnout EEG' })).toHaveLength(1);
 
-    // Need PI KPI count is muted when open_need_pi === 0
-    const needPiTile = within(summaryCard).getByText('Need PI').closest('div').parentElement;
-    expect(within(needPiTile).getByText('1')).toHaveClass('text-[#515f74]');
-
-    // Single Seen toggle per row (no duplicate Mark Seen inside expanded drawer) and edited-since-seen note
+    // Single Seen toggle per row (no duplicate Mark Seen inside right peek panel) and edited-since-seen note
     const zhaoRow = document.getElementById('member-row-stu-zhao');
+    const peekPanel = screen.getByRole('complementary', { name: 'Member report detail' });
     expect(zhaoRow).toHaveClass('scroll-mt-20');
-    expect(within(zhaoRow).getByText(/Edited since seen by Dr\. Sun/i)).toBeInTheDocument();
+    expect(within(peekPanel).getByText(/Edited since seen by Dr\. Sun/i)).toBeInTheDocument();
     expect(within(zhaoRow).getAllByRole('button', { name: /^(?:✓\s*)?Seen$/i })).toHaveLength(1);
-    expect(within(zhaoRow).queryByRole('button', { name: /Mark Seen/i })).not.toBeInTheDocument();
+    expect(within(peekPanel).queryByRole('button', { name: /Mark Seen/i })).not.toBeInTheDocument();
 
     // Active week dot is highlighted in the 4-week strip
-    expect(within(zhaoRow).getByRole('button', { name: /Zhao Lei W51:/i })).toHaveAttribute(
+    expect(within(peekPanel).getByRole('button', { name: /Zhao Lei W51:/i })).toHaveAttribute(
       'aria-current',
       'page',
     );
@@ -1779,10 +1773,9 @@ describe('Admin View', () => {
     const user = userEvent.setup();
     renderApp(['/admin/reports/2026-W52']);
 
-    // Draft / 0-submission week hides 4 zero KPI boxes and Remind buttons
-    const summaryCard = (await screen.findByRole('heading', { name: 'Lab Summary' })).closest('section');
-    expect(within(summaryCard).queryByText('On Track')).not.toBeInTheDocument();
-    expect(within(summaryCard).queryByText('Slow')).not.toBeInTheDocument();
+    // Draft / 0-submission week shows calm empty state and hides Not reported yet & Remind buttons
+    expect(await screen.findByText(/Draft week — submissions aren't open yet\./i)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Not reported yet/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Remind/i })).not.toBeInTheDocument();
 
     // Navigate to active W51 week
@@ -1805,13 +1798,14 @@ describe('Admin View', () => {
     expect(await screen.findByText('All missing reminded')).toBeInTheDocument();
     expect(within(chenRow).getByRole('button', { name: /In-app reminder sent/i })).toBeDisabled();
 
-    // Expand Zhao Lei: Send Reply / Reply & Resolve disabled when draft is empty; inline error renders below textarea
+    // Click Zhao Lei row -> opens right peek panel; Send Reply / Reply & Resolve disabled when draft is empty; inline error renders below textarea
     const zhaoRow = document.getElementById('member-row-stu-zhao');
     await user.click(within(zhaoRow).getByRole('button', { name: /Zhao Lei/i }));
-    expect(within(zhaoRow).getByRole('button', { name: 'Send Reply' })).toBeDisabled();
-    expect(within(zhaoRow).getByRole('button', { name: 'Reply & Resolve' })).toBeDisabled();
+    const peekPanel = screen.getByRole('complementary', { name: 'Member report detail' });
+    expect(within(peekPanel).getByRole('button', { name: 'Send Reply' })).toBeDisabled();
+    expect(within(peekPanel).getByRole('button', { name: 'Reply & Resolve' })).toBeDisabled();
 
-    const replyBox = within(zhaoRow).getByPlaceholderText(/Write a short note to Zhao Lei/i);
+    const replyBox = within(peekPanel).getByPlaceholderText(/Write a short note to Zhao Lei/i);
     await user.type(replyBox, 'Draft note to Zhao');
 
     // beforeunload warns while reply draft is non-empty
@@ -1819,8 +1813,8 @@ describe('Admin View', () => {
     window.dispatchEvent(unloadEvent);
     expect(unloadEvent.defaultPrevented).toBe(true);
 
-    await user.click(within(zhaoRow).getByRole('button', { name: 'Send Reply' }));
-    expect(await within(zhaoRow).findByRole('alert')).toHaveTextContent(/Reply rejected by server/i);
+    await user.click(within(peekPanel).getByRole('button', { name: 'Send Reply' }));
+    expect(await within(peekPanel).findByRole('alert')).toHaveTextContent(/Reply rejected by server/i);
   });
 
   it('refines Analytics with dash for zero expected, Not expected legend, non-color markers, clickable week headers, and clear 4-week project units (R13, R17)', async () => {
@@ -2081,20 +2075,16 @@ describe('Admin View', () => {
     expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
     expect(await within(screen.getByRole('main')).findByText('Draft')).toBeInTheDocument();
 
-    const summaryCard = screen.getByRole('heading', { name: 'Lab Summary' }).closest('section');
-    expect(within(summaryCard).getByText('On Track')).toBeInTheDocument();
-
     const memberSection = screen.getByRole('heading', { name: 'Member Updates' }).closest('section');
     expect(within(memberSection).getByText('Lin Wei')).toBeInTheDocument();
+    expect(within(memberSection).getByText('On Track')).toBeInTheDocument();
     expect(
       within(memberSection).getByText('Submitted early ahead of conference travel.'),
     ).toBeInTheDocument();
     expect(
       within(memberSection).queryByText(/No submissions yet for this upcoming week/i),
     ).not.toBeInTheDocument();
-    const liRow = document.getElementById('member-row-stu-li');
-    expect(within(liRow).getByText('Li Tao')).toBeInTheDocument();
-    expect(within(liRow).queryByRole('button', { name: /Remind/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Not reported yet/i })).not.toBeInTheDocument();
     expect(within(memberSection).queryByRole('button', { name: /Remind/i })).not.toBeInTheDocument();
   });
 
@@ -2271,10 +2261,11 @@ describe('Admin View', () => {
     const yearOptionLabels = within(yearSelect).getAllByRole('option').map((o) => o.textContent);
     expect(yearOptionLabels).toEqual(['All Years', '2025', '2021']);
 
-    // Read-only Active badge is not a button
+    // Dedicated summary cards replace inline count; row omits redundant ● Active bullet badge
+    expect(screen.getByText('Active Members')).toBeInTheDocument();
+    expect(screen.getByText('Alumni / Inactive')).toBeInTheDocument();
     const zhaoRow = document.getElementById('lab-member-stu-zhao');
-    expect(within(zhaoRow).queryByRole('button', { name: /Active/i })).not.toBeInTheDocument();
-    expect(within(zhaoRow).getByText(/Active/)).toBeInTheDocument();
+    expect(within(zhaoRow).queryByText(/● Active/)).not.toBeInTheDocument();
 
     // Reset Password opens ConfirmDialog naming member and session revocation before API call
     await user.click(within(zhaoRow).getByRole('button', { name: 'Reset Password' }));
@@ -2293,15 +2284,16 @@ describe('Admin View', () => {
     await user.click(within(tempModal).getByRole('button', { name: 'Done' }));
     await user.click(within(tempModal).getByRole('button', { name: 'Close Without Copying' }));
 
-    // Edit updates degree_track and enrolled_year inline via adminApi.updateUser
+    // Edit opens MemberEditModal and updates degree_track and enrolled_year via adminApi.updateUser
     await user.click(within(zhaoRow).getByRole('button', { name: 'Edit' }));
-    const degreeInput = within(zhaoRow).getByLabelText('Degree Track');
-    const enrolledInput = within(zhaoRow).getByLabelText('Enrollment Year');
+    const editDialog = await screen.findByRole('dialog', { name: 'Edit Member' });
+    const degreeInput = within(editDialog).getByLabelText('Degree Track');
+    const enrolledInput = within(editDialog).getByLabelText('Enrollment Year');
     await user.clear(degreeInput);
     await user.type(degreeInput, 'PhD Candidate');
     await user.clear(enrolledInput);
     await user.type(enrolledInput, '2024');
-    await user.click(within(zhaoRow).getByRole('button', { name: 'Save Changes' }));
+    await user.click(within(editDialog).getByRole('button', { name: 'Save Changes' }));
 
     await waitFor(() =>
       expect(patchCalls[0]).toMatchObject({ degree_track: 'PhD Candidate', enrolled_year: 2024 }),

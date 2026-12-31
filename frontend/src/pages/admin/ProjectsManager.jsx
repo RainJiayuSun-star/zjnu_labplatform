@@ -85,29 +85,6 @@ function VisibilityIcon({ value }) {
   );
 }
 
-function buildRecentSummaryText(project) {
-  const rs = project?.recent_summary;
-  if (!rs) return 'No recent activity data available.';
-  if (rs.direct_update_count_4w > 0) {
-    const noun = rs.direct_update_count_4w === 1 ? 'update' : 'updates';
-    const parts = [`${rs.direct_update_count_4w} direct project ${noun} in the last 4 weeks`];
-    if (rs.latest_contributor) {
-      const week = rs.latest_week_key ? ` (${weekShortLabel(rs.latest_week_key)})` : '';
-      parts.push(`latest by ${rs.latest_contributor}${week}`);
-    }
-    if (rs.active_stage_label) {
-      parts.push(`active stage: ${rs.active_stage_label}`);
-    }
-    return `${parts.join('; ')}.`;
-  }
-  const hasOverall =
-    (project.general_context || []).length > 0 ||
-    (project.team_notes || []).some((n) => n.kind === 'overall_progress');
-  return hasOverall
-    ? 'No direct project updates logged in the last 4 weeks. General collaborator context appears below.'
-    : 'No direct project updates logged in the last 4 weeks.';
-}
-
 function adminNoteWeekHref(note) {
   if (!note?.week_key) return null;
   const base = `/admin/reports/${encodeURIComponent(note.week_key)}`;
@@ -301,16 +278,6 @@ function ProjectDetailPane({
           {error}
         </div>
       )}
-
-      {/* Fixed-format Recent Summary */}
-      <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-2">
-        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-          Recent Summary
-        </h3>
-        <p className="text-sm text-[#1c2430] leading-relaxed">
-          {buildRecentSummaryText(project)}
-        </p>
-      </section>
 
       <ProjectMetaCard
         key={`meta-${project.id}`}
