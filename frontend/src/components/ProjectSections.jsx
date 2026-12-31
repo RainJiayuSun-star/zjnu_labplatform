@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { UserAvatar } from './AccountMenu.jsx';
+import SegmentedProgressBar from './SegmentedProgressBar.jsx';
 import StatusPill from './StatusPill.jsx';
 import { formatWeekWithYear } from '../utils/dates.js';
 
@@ -575,45 +576,13 @@ export function ProjectStagesSection({
       </div>
 
       {/* Segmented stage-led progress bar (one segment per stage) */}
-      <div
-        className="flex items-center gap-1.5 w-full"
-        role="progressbar"
-        aria-valuenow={clamped}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-label={title ? `${title} progress` : 'Project progress'}
-      >
-        {stages.length === 0 ? (
-          <div className="h-2 flex-1 rounded-full bg-[#e8ecf2]" />
-        ) : (
-          stages.map((s, idx) => {
-            const segStatus = STAGE_STATUS_META[s.status] ? s.status : 'PLANNED';
-            const segMeta = STAGE_STATUS_META[segStatus];
-            const isDone = isCompleted || segStatus === 'DONE';
-            const isActive = !isCompleted && segStatus === 'ACTIVE';
-            return (
-              <div
-                key={s.id || idx}
-                data-stage-segment
-                data-stage-status={isCompleted ? 'DONE' : segStatus}
-                title={`${s.name} · ${isCompleted ? 'Done' : segMeta.label}`}
-                className="relative h-2 flex-1 rounded-full bg-[#e8ecf2] overflow-hidden"
-              >
-                {isDone && (
-                  <div
-                    className={`h-full w-full rounded-full transition-colors duration-200 ${
-                      isCompleted ? 'bg-[#1f6b3b]' : 'bg-[#376593]'
-                    }`}
-                  />
-                )}
-                {isActive && (
-                  <div className="h-full w-1/2 rounded-full bg-[#376593]/60 transition-all duration-200" />
-                )}
-              </div>
-            );
-          })
-        )}
-      </div>
+      <SegmentedProgressBar
+        stages={stages}
+        progressValue={clamped}
+        completed={isCompleted}
+        ariaLabel={title ? `${title} progress` : 'Project progress'}
+        size="md"
+      />
 
       {error && (
         <p role="alert" className="text-xs text-[#b42318]">

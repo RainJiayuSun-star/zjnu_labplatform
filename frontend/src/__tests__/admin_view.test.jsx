@@ -3047,4 +3047,58 @@ describe('Admin View', () => {
     fireEvent.keyDown(separator, { key: 'Enter' });
     expect(shell).toHaveStyle({ '--sidebar-w': '272px' });
   });
+
+  it('switches Timeline year successfully when starting from a concrete /admin/reports/:weekKey route', async () => {
+    const timeline2025 = makeTimeline({
+      year: 2025,
+      available_years: [2026, 2025],
+      current_week_key: '2025-W52',
+      months: [
+        {
+          year_month: '2025-12',
+          label: 'December 2025',
+          weeks: [
+            {
+              week_key: '2025-W52',
+              week_start: '2025-12-22',
+              week_end: '2025-12-28',
+              bucket_year_month: '2025-12',
+              expected_count: 3,
+              submitted_count: 3,
+              open_need_pi_count: 0,
+              due_tag: null,
+            },
+          ],
+        },
+      ],
+    });
+    const overview2025 = makeWeekOverview({
+      week_key: '2025-W52',
+      week_start: '2025-12-22',
+      week_end: '2025-12-28',
+      bucket_year_month: '2025-12',
+    });
+
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/timeline') {
+        return jsonResponse(url.searchParams.get('year') === '2025' ? timeline2025 : makeTimeline());
+      }
+      if (url.pathname === '/api/v1/admin/weeks/2026-W51') return jsonResponse(makeWeekOverview());
+      if (url.pathname === '/api/v1/admin/weeks/2025-W52') return jsonResponse(overview2025);
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    renderApp(['/admin/reports/2026-W51']);
+
+    expect(await screen.findByRole('heading', { name: 'Week 51' })).toBeInTheDocument();
+    const yearSelect = screen.getByLabelText('Select year');
+    await user.selectOptions(yearSelect, '2025');
+
+    expect(await screen.findByRole('heading', { name: 'Week 52' })).toBeInTheDocument();
+    expect(yearSelect).toHaveValue('2025');
+    expect(screen.getByText('December 2025')).toBeInTheDocument();
+  });
 });

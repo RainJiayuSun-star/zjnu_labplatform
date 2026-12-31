@@ -220,6 +220,7 @@ function ProjectDetailPane({
       onReplaceProject({
         ...project,
         stages: savedStages,
+        stage_statuses: savedStages.map((s) => s.status),
         active_stage_label: activeStageLabel,
         progress_value: computeStageProgress(savedStages, project.status),
         recent_summary: project.recent_summary

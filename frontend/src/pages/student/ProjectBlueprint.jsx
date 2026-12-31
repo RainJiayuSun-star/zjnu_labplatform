@@ -149,6 +149,7 @@ export default function ProjectBlueprint() {
       commitProjectUpdate((prev) => ({
         ...prev,
         stages: savedStages,
+        stage_statuses: savedStages.map((s) => s.status),
         active_stage_label: activeStageLabel,
         progress_value: computeStageProgress(savedStages, prev.status),
       }));

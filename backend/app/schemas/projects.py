@@ -99,6 +99,7 @@ class ProjectSummaryOut(BaseModel):
     created_by: UUID
     lead_names: str
     active_stage_label: str | None
+    stage_statuses: list[StageStatus] = Field(default_factory=list)
     member_count: int
     is_member: bool
     can_edit: bool

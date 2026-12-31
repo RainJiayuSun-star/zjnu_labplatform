@@ -420,11 +420,9 @@ export default function ReportsOverview() {
     if (routeYear !== null && routeYear !== prevRouteYearRef.current) {
       prevRouteYearRef.current = routeYear;
       pendingNavYearRef.current = null;
-      if (routeYear !== selectedYear) {
-        setSelectedYear(routeYear);
-      }
+      setSelectedYear((prev) => (prev === routeYear ? prev : routeYear));
     }
-  }, [location.pathname, weekKey, yearMonth, selectedYear]);
+  }, [location.pathname, weekKey, yearMonth]);
 
   useEffect(() => {
     if (
@@ -581,9 +579,26 @@ export default function ReportsOverview() {
   }
 
   function handleYearChange(year) {
-    prevRouteYearRef.current = year;
     pendingNavYearRef.current = year;
     setSelectedYear(year);
+  }
+
+  function handleSelectWeek(wk) {
+    const yr = Number(String(wk || '').slice(0, 4));
+    pendingNavYearRef.current = null;
+    if (Number.isFinite(yr) && yr >= 1990 && yr <= 2100) {
+      setSelectedYear(yr);
+    }
+    navigate(`/admin/reports/${wk}`);
+  }
+
+  function handleSelectMonth(ym) {
+    const yr = Number(String(ym || '').slice(0, 4));
+    pendingNavYearRef.current = null;
+    if (Number.isFinite(yr) && yr >= 1990 && yr <= 2100) {
+      setSelectedYear(yr);
+    }
+    navigate(`/admin/months/${ym}`);
   }
 
   async function handleToggleSeen(reportId, nextSeen) {
@@ -761,8 +776,8 @@ export default function ReportsOverview() {
         months={timeline?.months || []}
         activeWeekKey={activeWeekKey}
         activeYearMonth={isMonthMode ? yearMonth : null}
-        onSelectWeek={(wk) => navigate(`/admin/reports/${wk}`)}
-        onSelectMonth={(ym) => navigate(`/admin/months/${ym}`)}
+        onSelectWeek={handleSelectWeek}
+        onSelectMonth={handleSelectMonth}
         renderWeekMeta={renderAdminWeekMeta}
         loading={loadingTimeline}
         error={timelineError}
@@ -840,17 +855,14 @@ export default function ReportsOverview() {
         ) : (
           <div className="max-w-5xl w-full space-y-6">
             {/* Header Row */}
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
-                  {weekLongLabel(overview.week_key)}
-                </h2>
-                {isDraftWeek && <StatusPill status="DRAFT" variant="badge" />}
-              </div>
-              <span className="text-xs text-[#515f74] tabular-nums">
-                {formatWeekDateRange(overview.week_start, overview.week_end)} ·{' '}
-                {counts.submitted ?? 0} / {counts.expected ?? 0} submitted
+            <div className="flex flex-wrap items-baseline gap-2.5">
+              <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
+                {weekLongLabel(overview.week_key)}
+              </h2>
+              <span className="text-sm text-[#515f74] tabular-nums">
+                {formatWeekDateRange(overview.week_start, overview.week_end)}
               </span>
+              {isDraftWeek && <StatusPill status="DRAFT" variant="badge" />}
             </div>
 
             {actionError && (
@@ -1318,10 +1330,6 @@ export default function ReportsOverview() {
                                           );
                                         })}
                                       </div>
-                                      <span className="text-[#515f74] tabular-nums">
-                                        {strip.summary_text ||
-                                          `${strip.submitted_count} of ${strip.window_size} submitted`}
-                                      </span>
                                     </div>
                                   )}
                                 </div>
@@ -1382,6 +1390,17 @@ export default function ReportsOverview() {
                                   </div>
                                 )}
 
+                                <div className="space-y-1.5">
+                                  <div className="font-semibold text-[#515f74] uppercase tracking-wider text-xs">
+                                    This Week&apos;s Progress
+                                  </div>
+                                  <div className="bg-white rounded-lg border border-[#e2e6ee] p-3">
+                                    <p className="text-sm text-[#1c2430] leading-relaxed whitespace-pre-wrap">
+                                      {rep.overall_text || 'No progress update provided.'}
+                                    </p>
+                                  </div>
+                                </div>
+
                                 {(rep.project_updates || []).length > 0 && (
                                   <div className="space-y-1.5">
                                     <div className="font-semibold text-[#515f74] uppercase tracking-wider text-xs">
@@ -1413,13 +1432,15 @@ export default function ReportsOverview() {
                                   </div>
                                 )}
 
-                                <div className="space-y-1">
+                                <div className="space-y-1.5">
                                   <div className="font-semibold text-[#515f74] uppercase tracking-wider text-xs">
                                     Next Week&apos;s Goal
                                   </div>
-                                  <p className="text-sm text-[#1c2430] leading-relaxed">
-                                    {rep.next_goal_text || 'No goal specified.'}
-                                  </p>
+                                  <div className="bg-white rounded-lg border border-[#e2e6ee] p-3">
+                                    <p className="text-sm text-[#1c2430] leading-relaxed">
+                                      {rep.next_goal_text || 'No goal specified.'}
+                                    </p>
+                                  </div>
                                 </div>
 
                                 {/* Append-Only Feedback Thread & Composer */}
