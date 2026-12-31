@@ -23,6 +23,7 @@ import {
 } from '../../utils/dates.js';
 import { formatAcademicMeta, parseYearFromAdminRoute } from './AdminLayout.jsx';
 import { buildWeekOverviewFingerprint } from '../../utils/liveUpdates.js';
+import { useLiveUpdateCheck } from '../../utils/useLiveUpdateCheck.js';
 
 function RefreshIcon({ className = 'w-3.5 h-3.5 shrink-0' }) {
   return (
@@ -521,34 +522,10 @@ export default function ReportsOverview() {
   const [feedbackBusyId, setFeedbackBusyId] = useState(null);
   const [remindBusyKey, setRemindBusyKey] = useState(null);
   const [remindNotice, setRemindNotice] = useState('');
-  const [pendingUpdate, setPendingUpdate] = useState(null);
-  const pollSeqRef = useRef(0);
-  const lastCheckAtRef = useRef(0);
-  const overviewRef = useRef(overview);
-  overviewRef.current = overview;
+  const weekHeadingRef = useRef(null);
+  const updatePillRef = useRef(null);
   const timelineYearRef = useRef(selectedYear ?? timeline?.year);
   timelineYearRef.current = selectedYear ?? timeline?.year;
-  const pendingUpdateRef = useRef(pendingUpdate);
-  pendingUpdateRef.current = pendingUpdate;
-
-  const invalidatePendingUpdates = useCallback(() => {
-    pollSeqRef.current += 1;
-    setPendingUpdate(null);
-  }, []);
-
-  const handleApplyPendingUpdate = useCallback(() => {
-    const current = pendingUpdateRef.current;
-    if (!current || current.weekKey !== overviewRef.current?.week_key) {
-      setPendingUpdate(null);
-      return;
-    }
-    pollSeqRef.current += 1;
-    setOverview(current.overview);
-    if (current.timeline) {
-      setTimeline(current.timeline);
-    }
-    setPendingUpdate(null);
-  }, []);
 
   useEffect(() => {
     const routeYear = parseYearFromAdminRoute(location.pathname, weekKey, yearMonth);
@@ -608,73 +585,57 @@ export default function ReportsOverview() {
 
   const activeWeekKey = isMonthMode ? null : weekKey || timeline?.current_week_key || null;
 
-  useEffect(() => {
-    invalidatePendingUpdates();
-  }, [activeWeekKey, isMonthMode, invalidatePendingUpdates]);
-
   const hasOverview = Boolean(overview);
   const hasActiveMutation = Boolean(seenBusyId || resolveBusyId || feedbackBusyId || remindBusyKey);
-  const hasActiveMutationRef = useRef(hasActiveMutation);
-  hasActiveMutationRef.current = hasActiveMutation;
 
-  useEffect(() => {
-    if (isMonthMode || !activeWeekKey || loadingOverview || overviewError || !hasOverview) {
-      return undefined;
+  const fetchWeekUpdate = useCallback(async (targetWeekKey) => {
+    const yr = timelineYearRef.current;
+    const [freshOverview, freshTimeline] = await Promise.all([
+      adminApi.getWeekOverview(targetWeekKey),
+      yr != null
+        ? adminApi.getTimeline(yr).catch(() => null)
+        : adminApi.getTimeline().catch(() => null),
+    ]);
+    return { overview: freshOverview, timeline: freshTimeline };
+  }, []);
+
+  const {
+    hasPendingUpdate,
+    invalidate: invalidatePendingUpdates,
+    consumePending,
+  } = useLiveUpdateCheck({
+    enabled: !isMonthMode && Boolean(activeWeekKey) && !loadingOverview && !overviewError && hasOverview,
+    resourceKey: activeWeekKey,
+    currentData: overview,
+    getFingerprint: buildWeekOverviewFingerprint,
+    fetcher: fetchWeekUpdate,
+    isBusy: hasActiveMutation,
+  });
+
+  const handleApplyPendingUpdate = useCallback(() => {
+    const shouldRestoreFocus =
+      typeof document !== 'undefined' && document.activeElement === updatePillRef.current;
+    const data = consumePending();
+    if (!data?.overview) return;
+
+    setOverview(data.overview);
+    if (data.timeline) {
+      setTimeline(data.timeline);
     }
-    let cancelled = false;
-
-    const runBackgroundCheck = async () => {
-      if (cancelled) return;
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      if (hasActiveMutationRef.current) return;
-      const now = Date.now();
-      if (now - lastCheckAtRef.current < 2000) return;
-      lastCheckAtRef.current = now;
-
-      const seq = (pollSeqRef.current += 1);
-      const yr = timelineYearRef.current;
-      try {
-        const [freshOverview, freshTimeline] = await Promise.all([
-          adminApi.getWeekOverview(activeWeekKey),
-          yr != null ? adminApi.getTimeline(yr).catch(() => null) : adminApi.getTimeline().catch(() => null),
-        ]);
-        if (cancelled || seq !== pollSeqRef.current) return;
-        const currentFp = buildWeekOverviewFingerprint(overviewRef.current);
-        const freshFp = buildWeekOverviewFingerprint(freshOverview);
-        if (freshFp && freshFp !== currentFp) {
-          setPendingUpdate({
-            weekKey: activeWeekKey,
-            overview: freshOverview,
-            timeline: freshTimeline,
-          });
-        } else {
-          setPendingUpdate(null);
-        }
-      } catch {
-        // Fail silently during background checks; keep current view intact.
+    const openId = expandedUserIdRef.current;
+    if (openId) {
+      const stillExists = (data.overview.member_updates || []).some(
+        (row) => row.user_id === openId && row.submitted && row.report,
+      );
+      if (!stillExists) {
+        setExpandedUserId(null);
+        peekRestoreFocusRef.current = null;
       }
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        runBackgroundCheck();
-      }
-    };
-    const handleFocus = () => {
-      runBackgroundCheck();
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('focus', handleFocus);
-    const intervalId = window.setInterval(runBackgroundCheck, 30_000);
-
-    return () => {
-      cancelled = true;
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('focus', handleFocus);
-      window.clearInterval(intervalId);
-    };
-  }, [isMonthMode, activeWeekKey, loadingOverview, overviewError, hasOverview]);
+    }
+    if (shouldRestoreFocus) {
+      weekHeadingRef.current?.focus();
+    }
+  }, [consumePending]);
 
   useEffect(() => {
     if (isMonthMode || !activeWeekKey) return undefined;
@@ -1089,7 +1050,11 @@ export default function ReportsOverview() {
             {/* Header Row */}
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <div className="flex flex-wrap items-baseline gap-2.5">
-                <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
+                <h2
+                  ref={weekHeadingRef}
+                  tabIndex={-1}
+                  className="text-2xl font-semibold tracking-tight text-[#194d79] focus:outline-none"
+                >
                   {weekLongLabel(overview.week_key)}
                 </h2>
                 <span className="text-sm text-[#515f74] tabular-nums">
@@ -1098,11 +1063,12 @@ export default function ReportsOverview() {
                 {isDraftWeek && <StatusPill status="DRAFT" variant="badge" />}
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
-                {pendingUpdate?.weekKey === overview.week_key && (
+                {hasPendingUpdate && (
                   <button
+                    ref={updatePillRef}
                     type="button"
                     onClick={handleApplyPendingUpdate}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#c7d9ea] bg-[#eef4f9] px-3 py-1 text-xs font-medium text-[#194d79] hover:bg-[#dfe9f4] transition-colors cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#c7d9ea] bg-[#eef4f9] px-3 py-1 text-xs font-medium text-[#194d79] hover:bg-[#dfe9f4] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79]/40"
                   >
                     <RefreshIcon />
                     <span>Updates available</span>
