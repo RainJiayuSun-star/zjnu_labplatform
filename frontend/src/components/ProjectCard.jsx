@@ -1,10 +1,5 @@
 import { Link } from 'react-router-dom';
-
-function clampProgress(value) {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return 0;
-  return Math.max(0, Math.min(100, Math.round(num)));
-}
+import SegmentedProgressBar from './SegmentedProgressBar.jsx';
 
 export default function ProjectCard({
   project,
@@ -17,7 +12,6 @@ export default function ProjectCard({
   className = '',
 }) {
   const completed = project?.status === 'COMPLETED';
-  const progress = clampProgress(project?.progress_value ?? 0);
   const isInteractive = Boolean(to || onClick);
   const subtitle =
     meta ??
@@ -45,21 +39,14 @@ export default function ProjectCard({
         )}
       </div>
 
-      <div
-        className="w-full h-1.5 rounded-full bg-[#e8ecf2] overflow-hidden"
-        role="progressbar"
-        aria-valuenow={progress}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-label={`${project?.title || 'Project'} progress`}
-      >
-        <div
-          className={`h-full rounded-full transition-all duration-200 ${
-            completed ? 'bg-[#1f6b3b]' : 'bg-[#376593]'
-          }`}
-          style={{ width: `${progress}%` }}
-        />
-      </div>
+      <SegmentedProgressBar
+        stages={project?.stages}
+        stageStatuses={project?.stage_statuses}
+        progressValue={project?.progress_value ?? 0}
+        completed={completed}
+        ariaLabel={`${project?.title || 'Project'} progress`}
+        size="sm"
+      />
 
       <div className="text-xs text-[#515f74]">{subtitle}</div>
     </>

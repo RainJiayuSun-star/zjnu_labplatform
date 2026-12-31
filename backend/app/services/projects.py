@@ -198,6 +198,28 @@ async def load_active_stage_labels_map(
     return labels
 
 
+async def load_project_stages_summary_map(
+    db: AsyncSession,
+    project_ids: Sequence[UUID],
+) -> tuple[dict[UUID, str | None], dict[UUID, list[StageStatus]]]:
+    labels: dict[UUID, str | None] = {pid: None for pid in project_ids}
+    statuses: dict[UUID, list[StageStatus]] = {pid: [] for pid in project_ids}
+    if not project_ids:
+        return labels, statuses
+    rows = (
+        await db.execute(
+            select(ProjectStage.project_id, ProjectStage.name, ProjectStage.status)
+            .where(ProjectStage.project_id.in_(project_ids))
+            .order_by(ProjectStage.project_id.asc(), ProjectStage.position.asc())
+        )
+    ).all()
+    for pid, name, stage_status in rows:
+        statuses[pid].append(stage_status)
+        if stage_status == StageStatus.ACTIVE and labels[pid] is None:
+            labels[pid] = name
+    return labels, statuses
+
+
 async def load_creator_names_map(
     db: AsyncSession,
     creator_ids: Sequence[UUID],
@@ -217,6 +239,7 @@ def _to_project_summary(
     members: Sequence[ProjectMemberOut],
     creator_name: str,
     active_stage_label: str | None,
+    stage_statuses: Sequence[StageStatus] = (),
     viewer: User,
     is_member: bool,
 ) -> ProjectSummaryOut:
@@ -236,6 +259,7 @@ def _to_project_summary(
         created_by=project.created_by,
         lead_names=format_lead_names(members, fallback_creator_name=creator_name),
         active_stage_label=active_stage_label,
+        stage_statuses=list(stage_statuses),
         member_count=len(members),
         is_member=is_member,
         can_edit=can_edit,
@@ -255,7 +279,7 @@ async def build_project_summaries(
         return []
     project_ids = [p.id for p in projects]
     members_map = await load_project_members_map(db, project_ids)
-    active_stages_map = await load_active_stage_labels_map(db, project_ids)
+    active_stages_map, stage_statuses_map = await load_project_stages_summary_map(db, project_ids)
     creator_names_map = await load_creator_names_map(db, [p.created_by for p in projects])
     return [
         _to_project_summary(
@@ -263,6 +287,7 @@ async def build_project_summaries(
             members=members_map.get(project.id, []),
             creator_name=creator_names_map.get(project.created_by, ""),
             active_stage_label=active_stages_map.get(project.id),
+            stage_statuses=stage_statuses_map.get(project.id, []),
             viewer=viewer,
             is_member=project.id in membership_project_ids,
         )
@@ -540,6 +565,7 @@ async def build_project_detail(
         members=members,
         creator_name=creator_names_map.get(project.created_by, ""),
         active_stage_label=active_stage_label,
+        stage_statuses=[s.status for s in stages],
         viewer=viewer,
         is_member=is_member,
     )

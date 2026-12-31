@@ -1,14 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import ProjectCard from '../../components/ProjectCard.jsx';
+import SegmentedProgressBar from '../../components/SegmentedProgressBar.jsx';
 import { ChevronIcon } from '../../components/Timeline.jsx';
 import { weekShortLabel } from '../../utils/dates.js';
-
-function clampProgress(value) {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return 0;
-  return Math.max(0, Math.min(100, Math.round(num)));
-}
 
 export default function StudentRightRail({
   myProjects = [],
@@ -175,7 +170,6 @@ export default function StudentRightRail({
               ) : (
                 otherProjects.map((project) => {
                   const completed = project.status === 'COMPLETED';
-                  const progress = clampProgress(project.progress_value ?? 0);
                   const stageText =
                     project.active_stage_label || (completed ? 'Completed' : 'In progress');
                   const meta = project.lead_names
@@ -195,21 +189,14 @@ export default function StudentRightRail({
                       <div className="text-[13px] font-semibold text-[#194d79] leading-snug group-hover:underline">
                         {project.title}
                       </div>
-                      <div
-                        className="w-full h-1.5 rounded-full bg-[#e8ecf2] overflow-hidden"
-                        role="progressbar"
-                        aria-valuenow={progress}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-label={`${project.title} progress`}
-                      >
-                        <div
-                          className={`h-full rounded-full transition-all duration-200 ${
-                            completed ? 'bg-[#1f6b3b]' : 'bg-[#376593]'
-                          }`}
-                          style={{ width: `${progress}%` }}
-                        />
-                      </div>
+                      <SegmentedProgressBar
+                        stages={project.stages}
+                        stageStatuses={project.stage_statuses}
+                        progressValue={project.progress_value ?? 0}
+                        completed={completed}
+                        ariaLabel={`${project.title} progress`}
+                        size="sm"
+                      />
                       <div className="text-xs text-[#515f74]">{meta}</div>
                     </Link>
                   );

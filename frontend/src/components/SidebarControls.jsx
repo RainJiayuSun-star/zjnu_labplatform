@@ -100,8 +100,25 @@ export const SidebarToggleButton = forwardRef(function SidebarToggleButton(
   );
 });
 
-export function SidebarResizeHandle({ width, onResizeEnd, onReset, containerRef }) {
+export function SidebarResizeHandle({
+  width,
+  onResizeEnd,
+  onReset,
+  containerRef,
+  side = 'left',
+  minWidth = MIN_SIDEBAR_WIDTH,
+  maxWidth = MAX_SIDEBAR_WIDTH,
+  cssVarPrefix = '--sidebar',
+  ariaLabel = 'Resize sidebar',
+}) {
   const cleanupRef = useRef(null);
+  const direction = side === 'right' ? -1 : 1;
+
+  function clampLocal(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return minWidth;
+    return Math.max(minWidth, Math.min(maxWidth, Math.round(num)));
+  }
 
   useEffect(() => () => cleanupRef.current?.(false), []);
 
@@ -120,10 +137,11 @@ export function SidebarResizeHandle({ width, onResizeEnd, onReset, containerRef 
     document.body.style.userSelect = 'none';
 
     function handleMove(moveEvent) {
-      const clamped = clampSidebarWidth(startWidth + (moveEvent.clientX - startX));
+      const delta = (moveEvent.clientX - startX) * direction;
+      const clamped = clampLocal(startWidth + delta);
       latestWidth = clamped;
-      shell.style.setProperty('--sidebar-w', `${clamped}px`);
-      shell.style.setProperty('--sidebar-panel-w', `${clamped}px`);
+      shell.style.setProperty(`${cssVarPrefix}-w`, `${clamped}px`);
+      shell.style.setProperty(`${cssVarPrefix}-panel-w`, `${clamped}px`);
     }
 
     function finish(commit = true) {
@@ -157,16 +175,16 @@ export function SidebarResizeHandle({ width, onResizeEnd, onReset, containerRef 
   function handleKeyDown(event) {
     if (event.key === 'ArrowLeft') {
       event.preventDefault();
-      onResizeEnd?.(clampSidebarWidth(width - 16));
+      onResizeEnd?.(clampLocal(width - 16 * direction));
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
-      onResizeEnd?.(clampSidebarWidth(width + 16));
+      onResizeEnd?.(clampLocal(width + 16 * direction));
     } else if (event.key === 'Home') {
       event.preventDefault();
-      onResizeEnd?.(MIN_SIDEBAR_WIDTH);
+      onResizeEnd?.(minWidth);
     } else if (event.key === 'End') {
       event.preventDefault();
-      onResizeEnd?.(MAX_SIDEBAR_WIDTH);
+      onResizeEnd?.(maxWidth);
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       onReset?.();
@@ -177,9 +195,9 @@ export function SidebarResizeHandle({ width, onResizeEnd, onReset, containerRef 
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize sidebar"
-      aria-valuemin={MIN_SIDEBAR_WIDTH}
-      aria-valuemax={MAX_SIDEBAR_WIDTH}
+      aria-label={ariaLabel}
+      aria-valuemin={minWidth}
+      aria-valuemax={maxWidth}
       aria-valuenow={width}
       tabIndex={0}
       title="Drag to resize · Double-click to reset"
