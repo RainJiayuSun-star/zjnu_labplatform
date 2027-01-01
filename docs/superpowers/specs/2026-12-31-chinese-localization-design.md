@@ -21,7 +21,7 @@ ZJNU lab members and PIs work primarily in Chinese. Supporting authentic Simplif
 - **Default language:** `zh-CN`.
 - **Switcher placement:** inside the top-right **Account menu** dropdown (keeps pages clean). Sign-in page gets a quiet corner toggle sharing the same `localStorage` key.
 - **Persistence:** `localStorage` (stays `en` across refreshes until manually switched back to `zh-CN`).
-- **Key terms:** `Projects` → **`课题`**, `Alumni` → **`往届成员`**, `Reflections` → **`问卷`** / **`Questionnaires`**, `Open Directions` → **`方向`**, `Completed Projects` → **`已完成课题`**, `Weekly Status Matrix` → **`每周提交汇总`**.
+- **Key terms:** `Projects` → **`课题`**, `Alumni` → **`往届成员`**, `Reflections` → **`任务`** / **`Questionnaires`**, `Open Directions` → **`方向`**, `Completed Projects` → **`已完成课题`**, `Weekly Status Matrix` → **`每周提交汇总`**.
 
 ## Approaches Considered
 - **A. Heavy i18n framework (`react-i18next`):** Full feature set, overkill for two locales and adds bundle/config overhead.
