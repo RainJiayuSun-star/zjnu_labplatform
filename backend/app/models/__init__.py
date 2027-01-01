@@ -7,6 +7,7 @@ from app.models.directions import (
     ResearchDirection,
 )
 from app.models.projects import (
+    InviteStatus,
     MemberRole,
     Project,
     ProjectMember,
@@ -15,11 +16,24 @@ from app.models.projects import (
     ProjectStatus,
     StageStatus,
 )
+from app.models.reflections import (
+    Reflection,
+    ReflectionAnswer,
+    ReflectionFeedbackNote,
+    ReflectionQuestion,
+    ReflectionRecipient,
+    ReflectionResponse,
+    ReflectionResponseVisibility,
+    ReflectionStatus,
+    ReflectionVisibility,
+)
 from app.models.reports import (
     ProjectUpdate,
     ReportFeedback,
     ReportReminder,
     ReportStatus,
+    ReportVisibility,
+    WaivedWeek,
     WeeklyReport,
 )
 from app.models.users import ReportingPeriod, Session, User, UserRole
@@ -30,6 +44,7 @@ __all__ = [
     "DirectionInterest",
     "DirectionStatus",
     "DirectionVisibility",
+    "InviteStatus",
     "MemberRole",
     "Project",
     "ProjectMember",
@@ -37,14 +52,25 @@ __all__ = [
     "ProjectStage",
     "ProjectStatus",
     "ProjectUpdate",
+    "Reflection",
+    "ReflectionAnswer",
+    "ReflectionFeedbackNote",
+    "ReflectionQuestion",
+    "ReflectionRecipient",
+    "ReflectionResponse",
+    "ReflectionResponseVisibility",
+    "ReflectionStatus",
+    "ReflectionVisibility",
     "ReportFeedback",
     "ReportReminder",
     "ReportStatus",
+    "ReportVisibility",
     "ReportingPeriod",
     "ResearchDirection",
     "Session",
     "StageStatus",
     "User",
     "UserRole",
+    "WaivedWeek",
     "WeeklyReport",
 ]
