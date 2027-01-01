@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useOutletContext, useParams } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { projectsApi } from '../../api/projects.js';
 import {
   MAX_PROJECT_NOTES_LIMIT,
@@ -12,18 +12,24 @@ import {
 } from '../../components/ProjectSections.jsx';
 import StatusPill from '../../components/StatusPill.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useI18n } from '../../i18n/I18nContext.jsx';
+import { useEventStream } from '../../utils/useEventStream.js';
 
 const DEFAULT_NOTES_LIMIT = 20;
 
 export default function ProjectBlueprint() {
+  const { t } = useI18n();
   const { id } = useParams();
+  const navigate = useNavigate();
   const { user, isAdmin, isAlumni } = useAuth();
   const {
     backLink,
     directoryUsers,
     refreshProjects,
+    refreshInvitations,
     cacheProjectDetail,
   } = useOutletContext();
+  const [inviteBusy, setInviteBusy] = useState(false);
 
   const [project, setProject] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -89,6 +95,22 @@ export default function ProjectBlueprint() {
     };
   }, [id, cacheProjectDetail]);
 
+  useEventStream(
+    ['project.updated'],
+    (payload) => {
+      if (!id || payload?.project_id !== id) return;
+      projectsApi
+        .get(id, { notes_limit: notesLimit })
+        .then((detail) => {
+          if (routeIdRef.current !== id) return;
+          setProject(detail);
+          cacheProjectDetail(detail);
+        })
+        .catch(() => {});
+    },
+    { enabled: Boolean(id) },
+  );
+
   const noteWeekHrefBuilder = useCallback(
     (note) => {
       if (!note?.week_key) return null;
@@ -101,20 +123,20 @@ export default function ProjectBlueprint() {
   );
 
   if (loading) {
-    return <div className="py-12 text-sm text-[#515f74]">Loading project blueprint...</div>;
+    return <div className="py-12 text-sm text-[#515f74]">{t('projects.loadingBlueprint')}</div>;
   }
 
   if (error || !project) {
     return (
       <div className="space-y-4">
         <Link to={backLink.to} className="text-xs font-medium text-[#376593] hover:text-[#194d79]">
-          ← Back to {backLink.label}
+          {t('nav.backTo', { label: backLink.label })}
         </Link>
         <section
           role="alert"
           className="bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318]"
         >
-          {error || 'Project not found.'}
+          {error || t('projects.projectNotFound')}
         </section>
       </div>
     );
@@ -217,6 +239,22 @@ export default function ProjectBlueprint() {
     await refreshProjects();
   }
 
+  async function handleUpdateMemberRole(userId, memberRole) {
+    const projectId = projectRef.current?.id || project.id;
+    const updatedMember = await projectsApi.updateMemberRole(projectId, userId, memberRole);
+    commitProjectUpdate((prev) => {
+      const nextMembers = (prev.members || []).map((m) =>
+        m.user_id === userId ? { ...m, ...updatedMember } : m,
+      );
+      return {
+        ...prev,
+        members: nextMembers,
+        lead_names: computeLeadNames(nextMembers, creatorFallback),
+      };
+    });
+    await refreshProjects();
+  }
+
   async function handleLoadMoreNotes() {
     if (notesLimit >= MAX_PROJECT_NOTES_LIMIT) return;
     const requestedProjectId = projectRef.current?.id || project.id;
@@ -271,7 +309,7 @@ export default function ProjectBlueprint() {
     <div className="space-y-5">
       <div>
         <Link to={backLink.to} className="text-xs font-medium text-[#376593] hover:text-[#194d79]">
-          ← Back to {backLink.label}
+          {t('nav.backTo', { label: backLink.label })}
         </Link>
       </div>
 
@@ -285,11 +323,11 @@ export default function ProjectBlueprint() {
             <StatusPill status={project.status} variant="badge" />
             {!canEdit && !isAlumni && (
               <span className="px-2 py-0.5 rounded-full bg-[#f1f3f7] text-[#515f74] border border-[#dce2ec]">
-                Read-only
+                {t('projects.readOnly')}
               </span>
             )}
             {project.lead_names && (
-              <span className="text-[#515f74]">Lead: {project.lead_names}</span>
+              <span className="text-[#515f74]">{t('projects.leadLabel')} {project.lead_names}</span>
             )}
           </div>
         </div>
@@ -299,15 +337,59 @@ export default function ProjectBlueprint() {
             onClick={() => setMetaEditKey((n) => n + 1)}
             className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#194d79] hover:border-[#194d79] transition cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
           >
-            Edit details
+            {t('projects.editDetails')}
           </button>
         )}
       </div>
 
+      {/* Pending invitation bar */}
+      {project.my_invite_status === 'PENDING' && !isAlumni && (
+        <div className="rounded-xl border border-[#c7d9ea] bg-[#eef4f9] px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#194d79]">
+          <span className="font-medium">{t('projects.invitePreviewText')}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={inviteBusy}
+              onClick={async () => {
+                setInviteBusy(true);
+                try {
+                  await projectsApi.declineInvitation(project.id);
+                  await refreshInvitations?.();
+                  navigate(backLink.to, { replace: true });
+                } finally {
+                  setInviteBusy(false);
+                }
+              }}
+              className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] font-medium hover:text-[#b42318] hover:border-[#e7a9a2] cursor-pointer disabled:opacity-60"
+            >
+              {inviteBusy ? t('projects.inviteDeclining') : t('projects.inviteDecline')}
+            </button>
+            <button
+              type="button"
+              disabled={inviteBusy}
+              onClick={async () => {
+                setInviteBusy(true);
+                try {
+                  const accepted = await projectsApi.acceptInvitation(project.id);
+                  setProject(accepted);
+                  cacheProjectDetail(accepted);
+                  await Promise.all([refreshProjects(), refreshInvitations?.()]);
+                } finally {
+                  setInviteBusy(false);
+                }
+              }}
+              className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
+            >
+              {inviteBusy ? t('projects.inviteAccepting') : t('projects.inviteAcceptFull')}
+            </button>
+          </div>
+        </div>
+      )}
+
       <ProjectMetaCard
         key={`meta-${project.id}`}
-        heading="Current Thesis / Research Question"
-        thesisLabel="Research Question / Thesis"
+        heading={t('projects.currentThesis')}
+        thesisLabel={t('projects.thesisLabel')}
         idPrefix="bp"
         project={project}
         canEdit={canEdit}
@@ -355,6 +437,7 @@ export default function ProjectBlueprint() {
         directoryUsers={directoryUsers}
         onInviteMember={handleInviteMember}
         onRemoveMember={handleRemoveMember}
+        onUpdateMemberRole={handleUpdateMemberRole}
       />
     </div>
   );

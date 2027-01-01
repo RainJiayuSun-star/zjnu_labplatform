@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useI18n } from '../../i18n/I18nContext.jsx';
+import { useEventStream } from '../../utils/useEventStream.js';
 import { authApi } from '../../api/auth.js';
 import { directionsApi } from '../../api/directions.js';
 import { projectsApi } from '../../api/projects.js';
@@ -102,6 +104,7 @@ function ProjectDetailPane({
   onDeleted,
   onDirtyChange,
 }) {
+  const { t } = useI18n();
   const [savingMeta, setSavingMeta] = useState(false);
   const [savingStages, setSavingStages] = useState(false);
   const [savingRefs, setSavingRefs] = useState(false);
@@ -256,6 +259,18 @@ function ProjectDetailPane({
     });
   }
 
+  async function handleUpdateMemberRole(userId, memberRole) {
+    const updatedMember = await projectsApi.updateMemberRole(project.id, userId, memberRole);
+    const members = (project.members || []).map((m) =>
+      m.user_id === userId ? { ...m, ...updatedMember } : m,
+    );
+    onReplaceProject({
+      ...project,
+      members,
+      lead_names: computeLeadNames(members, creatorFallback),
+    });
+  }
+
   return (
     <div className="max-w-5xl w-full space-y-6">
       <div className="flex flex-wrap items-center gap-2.5">
@@ -264,7 +279,7 @@ function ProjectDetailPane({
         </h2>
         {isReadOnly && (
           <span className="px-2 py-0.5 rounded-full text-xs bg-[#f1f3f7] text-[#515f74] border border-[#dce2ec]">
-            Read-only
+            {t('projects.readOnly')}
           </span>
         )}
       </div>
@@ -280,8 +295,8 @@ function ProjectDetailPane({
 
       <ProjectMetaCard
         key={`meta-${project.id}`}
-        heading="Research Question"
-        thesisLabel="Research Question"
+        heading={t('projects.thesis')}
+        thesisLabel={t('projects.thesis')}
         idPrefix="adm-proj"
         project={project}
         canEdit={canEdit}
@@ -314,8 +329,8 @@ function ProjectDetailPane({
 
       <ProjectCollaborationSection
         key={`collab-${project.id}`}
-        title="Team & Recent Notes"
-        overallLabel="Overall Progress"
+        title={t('projects.teamNotes')}
+        overallLabel={t('student.overallProgress')}
         members={project.members || []}
         teamNotes={project.team_notes || []}
         explicitUpdates={project.explicit_updates}
@@ -334,6 +349,7 @@ function ProjectDetailPane({
         onDirtyChange={setCollabDirty}
         onInviteMember={handleInviteMember}
         onRemoveMember={handleRemoveMember}
+        onUpdateMemberRole={handleUpdateMemberRole}
       />
 
       {/* Admin-only lifecycle controls */}
@@ -348,7 +364,7 @@ function ProjectDetailPane({
                   onClick={() => setLifecyclePanel((p) => (p === 'complete' ? null : 'complete'))}
                   className="px-3 py-1.5 rounded-lg border border-[#cfe3d5] bg-[#eaf6ee] text-[#1f6b3b] hover:bg-[#dcefe2] font-medium cursor-pointer disabled:opacity-60"
                 >
-                  Mark Completed
+                  {t('projects.markCompleted')}
                 </button>
                 <button
                   type="button"
@@ -356,7 +372,7 @@ function ProjectDetailPane({
                   onClick={() => setLifecyclePanel((p) => (p === 'archive' ? null : 'archive'))}
                   className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] font-medium cursor-pointer disabled:opacity-60"
                 >
-                  Archive
+                  {t('projects.archive')}
                 </button>
               </>
             )}
@@ -367,7 +383,7 @@ function ProjectDetailPane({
                 onClick={() => handleStatusChange('ACTIVE')}
                 className="px-3 py-1.5 rounded-lg border border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#194d79] hover:text-white font-medium transition cursor-pointer disabled:opacity-60"
               >
-                Reopen
+                {t('projects.reopenProject')}
               </button>
             )}
             {project.status === 'COMPLETED' && (
@@ -377,7 +393,7 @@ function ProjectDetailPane({
                 onClick={() => setLifecyclePanel((p) => (p === 'archive' ? null : 'archive'))}
                 className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] font-medium cursor-pointer disabled:opacity-60"
               >
-                Archive
+                {t('projects.archive')}
               </button>
             )}
           </div>
@@ -390,7 +406,7 @@ function ProjectDetailPane({
                 onClick={() => setLifecyclePanel((p) => (p === 'demote' ? null : 'demote'))}
                 className="text-[#8a96a8] hover:text-[#194d79] transition cursor-pointer"
               >
-                Move back to Directions
+                {t('projects.moveBackToDirections')}
               </button>
             )}
             {!hasDirectUpdates && lifecyclePanel !== 'delete' && (
@@ -400,7 +416,7 @@ function ProjectDetailPane({
                 onClick={() => setLifecyclePanel('delete')}
                 className="text-[#8a96a8] hover:text-[#b42318] transition cursor-pointer"
               >
-                Delete Project
+                {t('projects.deleteProject')}
               </button>
             )}
           </div>
@@ -409,7 +425,7 @@ function ProjectDetailPane({
         {lifecyclePanel === 'complete' && (
           <div className="bg-[#f4faf6] rounded-xl border border-[#cfe3d5] p-4 flex flex-wrap items-center justify-between gap-3">
             <span className="text-[#1f6b3b]">
-              Mark this project completed? It will become read-only until reopened.
+              {t('projects.confirmCompleteMsg')}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -418,7 +434,7 @@ function ProjectDetailPane({
                 onClick={() => setLifecyclePanel(null)}
                 className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] cursor-pointer"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -426,7 +442,7 @@ function ProjectDetailPane({
                 onClick={() => handleStatusChange('COMPLETED')}
                 className="px-3.5 py-1.5 rounded-lg bg-[#1f6b3b] text-white font-medium hover:bg-[#17552f] cursor-pointer disabled:opacity-60"
               >
-                Confirm Complete
+                {t('projects.confirmComplete')}
               </button>
             </div>
           </div>
@@ -435,7 +451,7 @@ function ProjectDetailPane({
         {lifecyclePanel === 'archive' && (
           <div className="bg-[#fcfcfd] rounded-xl border border-[#d6dce6] p-4 flex flex-wrap items-center justify-between gap-3">
             <span className="text-[#515f74]">
-              Archive this project? It will move out of active lists and become read-only until reopened.
+              {t('projects.confirmArchiveMsg')}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -444,7 +460,7 @@ function ProjectDetailPane({
                 onClick={() => setLifecyclePanel(null)}
                 className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] cursor-pointer"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -452,7 +468,7 @@ function ProjectDetailPane({
                 onClick={() => handleStatusChange('ARCHIVED')}
                 className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
               >
-                Confirm Archive
+                {t('projects.confirmArchive')}
               </button>
             </div>
           </div>
@@ -461,16 +477,16 @@ function ProjectDetailPane({
         {lifecyclePanel === 'demote' && (
           <div className="bg-white rounded-xl border border-[#e2e6ee] p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium text-[#1c2430]">Direction visibility:</span>
+              <span className="font-medium text-[#1c2430]">{t('projects.directionVisibility')}</span>
               <select
                 aria-label="Demoted direction visibility"
                 value={demoteVisibility}
                 onChange={(e) => setDemoteVisibility(e.target.value)}
                 className="rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
               >
-                <option value="PRIVATE">Only me</option>
-                <option value="ADMINS">Admins only</option>
-                <option value="LAB">Everyone in lab</option>
+                <option value="PRIVATE">{t('projects.visibilityOnlyMe')}</option>
+                <option value="ADMINS">{t('projects.visibilityAdmins')}</option>
+                <option value="LAB">{t('projects.visibilityEveryone')}</option>
               </select>
             </div>
             <div className="flex items-center gap-2">
@@ -479,7 +495,7 @@ function ProjectDetailPane({
                 onClick={() => setLifecyclePanel(null)}
                 className="px-3 py-1.5 rounded-lg border border-[#d6dce6] text-[#515f74] cursor-pointer"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -487,7 +503,7 @@ function ProjectDetailPane({
                 onClick={handleDemote}
                 className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
               >
-                Confirm Move
+                {t('projects.confirmMove')}
               </button>
             </div>
           </div>
@@ -496,7 +512,7 @@ function ProjectDetailPane({
         {lifecyclePanel === 'delete' && (
           <div className="bg-[#fffaf8] rounded-xl border border-[#e7a9a2] p-4 flex flex-wrap items-center justify-between gap-3">
             <span className="text-[#b42318]">
-              Delete this project permanently? This is only allowed when no project updates exist.
+              {t('projects.confirmDeleteMsg')}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -504,7 +520,7 @@ function ProjectDetailPane({
                 onClick={() => setLifecyclePanel(null)}
                 className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] cursor-pointer"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -512,7 +528,7 @@ function ProjectDetailPane({
                 onClick={handleDelete}
                 className="px-3.5 py-1.5 rounded-lg bg-[#b42318] text-white font-medium hover:bg-[#912018] cursor-pointer disabled:opacity-60"
               >
-                Confirm Delete
+                {t('projects.confirmDelete')}
               </button>
             </div>
           </div>
@@ -529,6 +545,7 @@ function DirectionDetailPane({
   onPromoted,
   onDirtyChange,
 }) {
+  const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(direction.title || '');
   const [methodsDraft, setMethodsDraft] = useState(direction.methods || '');
@@ -649,7 +666,7 @@ function DirectionDetailPane({
             onClick={handleToggleArchive}
             className="px-3 py-1.5 rounded-lg border border-[#c7d9ea] bg-[#eef4f9] text-xs font-medium text-[#194d79] hover:bg-[#194d79] hover:text-white transition cursor-pointer shrink-0 disabled:opacity-60"
           >
-            Restore Direction
+            {t('projects.restoreDirection')}
           </button>
         )}
       </div>
@@ -665,8 +682,8 @@ function DirectionDetailPane({
 
       {!isArchived && !isPromoted && (
         <section className="bg-white rounded-xl border border-[#e2e6ee] px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-            Who can see this direction
+          <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+            {t('projects.whoCanSeeDirection')}
           </h3>
           <div
             className="flex flex-wrap items-center gap-2"
@@ -675,6 +692,12 @@ function DirectionDetailPane({
           >
             {VISIBILITY_OPTIONS.map((opt) => {
               const checked = direction.visibility === opt.value;
+              const visLabel =
+                opt.value === 'PRIVATE'
+                  ? t('projects.visibilityOnlyMe')
+                  : opt.value === 'ADMINS'
+                    ? t('projects.visibilityAdmins')
+                    : t('projects.visibilityEveryone');
               return (
                 <button
                   key={opt.value}
@@ -683,14 +706,14 @@ function DirectionDetailPane({
                   aria-checked={checked}
                   disabled={busy}
                   onClick={() => handleVisibility(opt.value)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-60 ${
+                  className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[14px] font-medium transition-colors cursor-pointer disabled:opacity-60 ${
                     checked
                       ? 'bg-[#e6f0f9] text-[#194d79]'
                       : 'bg-[#f3f5f8] text-[#1c2430] hover:bg-[#e8edf4]'
                   }`}
                 >
                   <VisibilityIcon value={opt.value} />
-                  <span>{opt.label}</span>
+                  <span>{visLabel}</span>
                 </button>
               );
             })}
@@ -700,8 +723,8 @@ function DirectionDetailPane({
 
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3 text-xs">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-            Research Direction
+          <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+            {t('projects.researchDirection')}
           </h3>
           {!editing && !isPromoted && (
             <button
@@ -714,7 +737,7 @@ function DirectionDetailPane({
               }}
               className="text-[#194d79] font-medium hover:underline cursor-pointer"
             >
-              Edit
+              {t('common.edit')}
             </button>
           )}
         </div>
@@ -723,7 +746,7 @@ function DirectionDetailPane({
           <form onSubmit={handleSaveDetails} className="space-y-3">
             <div className="space-y-1">
               <label htmlFor="dir-edit-title" className="block font-medium text-[#515f74]">
-                Title
+                {t('reflections.fieldTitle')}
               </label>
               <input
                 id="dir-edit-title"
@@ -736,7 +759,7 @@ function DirectionDetailPane({
             </div>
             <div className="space-y-1">
               <label htmlFor="dir-edit-methods" className="block font-medium text-[#515f74]">
-                Methods / Tags
+                {t('projects.methodsTags')}
               </label>
               <input
                 id="dir-edit-methods"
@@ -744,13 +767,13 @@ function DirectionDetailPane({
                 aria-label="Direction methods"
                 value={methodsDraft}
                 onChange={(e) => setMethodsDraft(e.target.value)}
-                placeholder="Methods / Tags"
+                placeholder={t('projects.methodsTags')}
                 className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs focus:outline-none focus:border-[#194d79]"
               />
             </div>
             <div className="space-y-1">
               <label htmlFor="dir-edit-desc" className="block font-medium text-[#515f74]">
-                Description
+                {t('projects.descriptionLabel')}
               </label>
               <textarea
                 id="dir-edit-desc"
@@ -767,26 +790,26 @@ function DirectionDetailPane({
                 onClick={() => setEditing(false)}
                 className="px-3 py-1.5 rounded-lg border border-[#d6dce6] text-[#515f74] cursor-pointer"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={busy}
                 className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
               >
-                Save Direction
+                {t('projects.saveDirection')}
               </button>
             </div>
           </form>
         ) : (
           <>
             <p className="text-sm text-[#1c2430] leading-relaxed">
-              {direction.description || 'No description provided yet.'}
+              {direction.description || t('projects.noDescriptionYet')}
             </p>
             <div className="pt-3 border-t border-[#eef0f5] flex flex-wrap gap-x-6 gap-y-1.5 text-[#515f74]">
               <div>
-                <span className="font-medium text-[#1c2430]">Methods:</span>{' '}
-                {direction.methods || 'TBD'}
+                <span className="font-medium text-[#1c2430]">{t('projects.methodsLabel')}</span>{' '}
+                {direction.methods || t('projects.tbd')}
               </div>
             </div>
           </>
@@ -795,11 +818,11 @@ function DirectionDetailPane({
 
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-            Interested Students
+          <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+            {t('projects.interestedStudents')}
           </h3>
           <span className="text-xs text-[#515f74]">
-            {direction.interest_count ?? direction.interests?.length ?? 0} interested
+            {t('projects.interestedCount', { count: direction.interest_count ?? direction.interests?.length ?? 0 })}
           </span>
         </div>
 
@@ -817,8 +840,8 @@ function DirectionDetailPane({
         ) : (
           <p className="text-sm text-[#515f74]">
             {direction.visibility === 'LAB'
-              ? 'No students have expressed interest yet.'
-              : 'Switch visibility to "Everyone in lab" when ready for students to browse.'}
+              ? t('projects.noInterestYet')
+              : t('projects.switchToLabHint')}
           </p>
         )}
 
@@ -831,21 +854,21 @@ function DirectionDetailPane({
                 onChange={(e) => setLeadUserId(e.target.value)}
                 className="rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
               >
-                <option value="">Auto-assign lead</option>
+                <option value="">{t('projects.autoAssignLead')}</option>
                 {interestedUsers.length > 0 && (
-                  <optgroup label="Interested students">
+                  <optgroup label={t('projects.interestedStudentsOptgroup')}>
                     {interestedUsers.map((u) => (
                       <option key={u.id} value={u.id}>
-                        Lead: {u.name}
+                        {t('projects.leadLabel')} {u.name}
                       </option>
                     ))}
                   </optgroup>
                 )}
                 {otherUsers.length > 0 && (
-                  <optgroup label={interestedUsers.length > 0 ? 'Other lab members' : 'Lab members'}>
+                  <optgroup label={interestedUsers.length > 0 ? t('settings.labMembers') : t('settings.labMembers')}>
                     {otherUsers.map((u) => (
                       <option key={u.id} value={u.id}>
-                        Lead: {u.name}
+                        {t('projects.leadLabel')} {u.name}
                       </option>
                     ))}
                   </optgroup>
@@ -858,7 +881,7 @@ function DirectionDetailPane({
               onClick={handlePromote}
               className="academic-blue px-4 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-60"
             >
-              Start Active Project
+              {t('projects.startActiveProject')}
             </button>
           </div>
         )}
@@ -872,7 +895,7 @@ function DirectionDetailPane({
             onClick={handleToggleArchive}
             className="text-xs text-[#8a96a8] hover:text-[#b42318] transition cursor-pointer"
           >
-            Move to Archived
+            {t('projects.moveToArchived')}
           </button>
         </div>
       )}
@@ -881,6 +904,7 @@ function DirectionDetailPane({
 }
 
 export default function ProjectsManager() {
+  const { t } = useI18n();
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -1119,6 +1143,31 @@ export default function ProjectsManager() {
       active = false;
     };
   }, [isDirectionsTab, selectedProjectId, detailRetryKey]);
+
+  useEventStream(
+    ['project.updated'],
+    (payload) => {
+      const targetId = payload?.project_id;
+      if (!targetId) return;
+      projectsApi
+        .list({ scope: 'all' })
+        .then((projList) => {
+          if (Array.isArray(projList)) setProjects(projList);
+        })
+        .catch(() => {});
+      if (!isDirectionsTab && selectedProjectIdRef.current === targetId && !detailDirty) {
+        projectsApi
+          .get(targetId, { notes_limit: notesLimit })
+          .then((detail) => {
+            if (selectedProjectIdRef.current === targetId && detail?.id === targetId) {
+              setSelectedProject(detail);
+            }
+          })
+          .catch(() => {});
+      }
+    },
+    { enabled: true },
+  );
 
   const activeProjects = useMemo(
     () => projects.filter((p) => p.status === 'ACTIVE'),
@@ -1431,13 +1480,13 @@ export default function ProjectsManager() {
           ref={expandBtnRef}
           collapsed
           onClick={sidebar.toggleCollapsed}
-          className="hidden lg:inline-flex lg:absolute lg:top-4 lg:left-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs"
+          className="hidden lg:inline-flex lg:fixed lg:top-20 lg:left-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs"
         />
       )}
 
       {/* Left column: foldable sections matching Reports Timeline */}
       <aside
-        aria-label="Projects and directions"
+        aria-label={t('student.projectsAndDirections')}
         className={`bg-white border-b lg:border-b-0 border-[#e2e6ee] min-w-0 lg:overflow-hidden transition-[width,opacity,visibility] duration-200 ease-out lg:shrink-0 ${
           sidebar.collapsed
             ? 'lg:w-0 lg:opacity-0 lg:invisible'
@@ -1447,7 +1496,7 @@ export default function ProjectsManager() {
         <div className="p-3 space-y-1.5 lg:border-r border-[#e2e6ee] h-full lg:w-[var(--sidebar-panel-w)]">
         <div className="flex items-center justify-between gap-2 px-1.5 pb-2 border-b border-[#eef0f5] min-h-[2rem]">
           <span className="text-xs uppercase tracking-wider font-semibold text-[#515f74]">
-            Projects
+            {t('projects.title')}
           </span>
           {!sidebar.collapsed && (
             <SidebarToggleButton
@@ -1460,7 +1509,7 @@ export default function ProjectsManager() {
         </div>
 
         {loadingList ? (
-          <p className="text-xs text-[#515f74] py-2 px-1">Loading...</p>
+          <p className="text-xs text-[#515f74] py-2 px-1">{t('common.loading')}</p>
         ) : listError ? (
           <div role="alert" className="py-2 px-1 space-y-2 text-xs text-[#b42318]">
             <p>{listError}</p>
@@ -1472,7 +1521,7 @@ export default function ProjectsManager() {
               }}
               className="px-2.5 py-1 rounded-md border border-[#d6dce6] bg-white text-[#194d79] font-medium hover:border-[#194d79] cursor-pointer"
             >
-              Retry
+              {t('common.retry')}
             </button>
           </div>
         ) : (
@@ -1483,9 +1532,9 @@ export default function ProjectsManager() {
                 type="button"
                 aria-expanded={expandedSections.active}
                 onClick={() => toggleSection('active')}
-                className="w-full flex items-center justify-between px-1 py-1 text-[13px] font-semibold text-[#1c2430] hover:text-[#194d79] transition-colors cursor-pointer"
+                className="w-full flex items-center justify-between px-1 py-1 text-[14px] font-semibold text-[#1c2430] hover:text-[#194d79] transition-colors cursor-pointer"
               >
-                <span>Active ({activeProjects.length})</span>
+                <span>{t('projects.activeTab')} ({activeProjects.length})</span>
                 <ChevronIcon
                   open={expandedSections.active}
                   className="w-4 h-4 text-[#515f74] shrink-0"
@@ -1499,11 +1548,11 @@ export default function ProjectsManager() {
                       project={p}
                       selected={tab === 'active' && selectedProjectId === p.id}
                       onClick={() => handleSelectProject(p.id)}
-                      meta={p.active_stage_label || 'In progress'}
+                      meta={p.active_stage_label || t('student.inProgress')}
                     />
                   ))}
                   {activeProjects.length === 0 && (
-                    <p className="text-xs text-[#8a96a8] px-1 py-1">No active projects yet.</p>
+                    <p className="text-xs text-[#8a96a8] px-1 py-1">{t('projects.noActiveProjectsYet')}</p>
                   )}
                 </div>
               )}
@@ -1515,9 +1564,9 @@ export default function ProjectsManager() {
                 type="button"
                 aria-expanded={expandedSections.directions}
                 onClick={() => toggleSection('directions')}
-                className="w-full flex items-center justify-between px-1 py-1 text-[13px] font-semibold text-[#1c2430] hover:text-[#194d79] transition-colors cursor-pointer"
+                className="w-full flex items-center justify-between px-1 py-1 text-[14px] font-semibold text-[#1c2430] hover:text-[#194d79] transition-colors cursor-pointer"
               >
-                <span>Directions ({openDirections.length})</span>
+                <span>{t('projects.directionsTab')} ({openDirections.length})</span>
                 <ChevronIcon
                   open={expandedSections.directions}
                   className="w-4 h-4 text-[#515f74] shrink-0"
@@ -1526,7 +1575,7 @@ export default function ProjectsManager() {
               {expandedSections.directions && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between px-1">
-                    <span className="text-xs text-[#515f74]">Proposed directions</span>
+                    <span className="text-xs text-[#515f74]">{t('projects.proposedDirections')}</span>
                     <button
                       type="button"
                       onClick={() =>
@@ -1539,12 +1588,12 @@ export default function ProjectsManager() {
                       }
                       className="text-xs font-medium text-[#194d79] hover:underline cursor-pointer"
                     >
-                      + New Direction
+                      {t('projects.newDirection')}
                     </button>
                   </div>
 
                   {openDirections.length === 0 ? (
-                    <p className="text-xs text-[#8a96a8] px-1 py-1">No active directions.</p>
+                    <p className="text-xs text-[#8a96a8] px-1 py-1">{t('projects.noActiveDirections')}</p>
                   ) : (
                     <div className="space-y-2">
                       {openDirections.map((d) => {
@@ -1553,6 +1602,12 @@ export default function ProjectsManager() {
                           !showNewDirectionForm &&
                           selectedDirection?.id === d.id;
                         const vis = visibilityMeta(d.visibility);
+                        const visLabel =
+                          d.visibility === 'PRIVATE'
+                            ? t('projects.visibilityOnlyMe')
+                            : d.visibility === 'ADMINS'
+                              ? t('projects.visibilityAdmins')
+                              : t('projects.visibilityEveryone');
                         return (
                           <button
                             key={d.id}
@@ -1565,15 +1620,15 @@ export default function ProjectsManager() {
                             }`}
                           >
                             <div className="text-xs font-semibold text-[#194d79]">{d.title}</div>
-                            <div className="text-xs text-[#515f74]">{d.methods || 'TBD'}</div>
+                            <div className="text-xs text-[#515f74]">{d.methods || t('projects.tbd')}</div>
                             <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
                               <span
                                 className={`px-2 py-0.5 rounded-full font-medium ${vis.badgeClass}`}
                               >
-                                {vis.badgeText}
+                                {visLabel}
                               </span>
                               <span className="text-[#515f74]">
-                                {d.interest_count ?? 0} interested
+                                {t('projects.interestedCount', { count: d.interest_count ?? 0 })}
                               </span>
                             </div>
                           </button>
@@ -1589,7 +1644,7 @@ export default function ProjectsManager() {
                         onClick={() => setShowArchivedDirections((prev) => !prev)}
                         className="w-full flex items-center justify-between px-1 py-1 text-xs font-medium text-[#515f74] hover:text-[#194d79] cursor-pointer"
                       >
-                        <span>Archived ({archivedDirections.length})</span>
+                        <span>{t('projects.archivedPrefix')} ({archivedDirections.length})</span>
                         <ChevronIcon
                           open={showArchivedDirections}
                           className="w-3.5 h-3.5 text-[#515f74] shrink-0"
@@ -1615,7 +1670,7 @@ export default function ProjectsManager() {
                               >
                                 <div className="text-xs font-medium text-[#515f74]">{d.title}</div>
                                 <div className="text-xs text-[#8a96a8]">
-                                  Archived · {d.methods || 'TBD'}
+                                  {t('projects.archivedPrefix')} · {d.methods || t('projects.tbd')}
                                 </div>
                               </button>
                             );
@@ -1634,9 +1689,9 @@ export default function ProjectsManager() {
                 type="button"
                 aria-expanded={expandedSections.completed}
                 onClick={() => toggleSection('completed')}
-                className="w-full flex items-center justify-between px-1 py-1 text-[13px] font-semibold text-[#1c2430] hover:text-[#194d79] transition-colors cursor-pointer"
+                className="w-full flex items-center justify-between px-1 py-1 text-[14px] font-semibold text-[#1c2430] hover:text-[#194d79] transition-colors cursor-pointer"
               >
-                <span>Done ({completedProjects.length})</span>
+                <span>{t('projects.doneTab')} ({completedProjects.length})</span>
                 <ChevronIcon
                   open={expandedSections.completed}
                   className="w-4 h-4 text-[#515f74] shrink-0"
@@ -1650,11 +1705,11 @@ export default function ProjectsManager() {
                       project={p}
                       selected={tab === 'completed' && selectedProjectId === p.id}
                       onClick={() => handleSelectProject(p.id)}
-                      meta={p.completed_at ? `Completed: ${p.completed_at}` : 'Completed'}
+                      meta={p.completed_at ? `${t('projects.completedPrefix')} ${p.completed_at}` : t('status.COMPLETED')}
                     />
                   ))}
                   {completedProjects.length === 0 && (
-                    <p className="text-xs text-[#8a96a8] px-1 py-1">No completed projects yet.</p>
+                    <p className="text-xs text-[#8a96a8] px-1 py-1">{t('projects.noCompletedProjectsYet')}</p>
                   )}
 
                   {archivedProjects.length > 0 && (
@@ -1664,7 +1719,7 @@ export default function ProjectsManager() {
                         onClick={() => setShowArchivedProjects((prev) => !prev)}
                         className="w-full flex items-center justify-between px-1 py-1 text-xs font-medium text-[#515f74] hover:text-[#194d79] cursor-pointer"
                       >
-                        <span>Archived ({archivedProjects.length})</span>
+                        <span>{t('projects.archivedPrefix')} ({archivedProjects.length})</span>
                         <ChevronIcon
                           open={showArchivedProjects}
                           className="w-3.5 h-3.5 text-[#515f74] shrink-0"
@@ -1678,7 +1733,7 @@ export default function ProjectsManager() {
                               project={p}
                               selected={tab === 'completed' && selectedProjectId === p.id}
                               onClick={() => handleSelectProject(p.id)}
-                              meta="Archived"
+                              meta={t('projects.archivedPrefix')}
                             />
                           ))}
                         </div>
@@ -1719,10 +1774,10 @@ export default function ProjectsManager() {
                 }
                 className="text-xs font-medium text-[#376593] hover:text-[#194d79] cursor-pointer"
               >
-                ← Cancel
+                ← {t('common.cancel')}
               </button>
               <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
-                New Research Direction
+                {t('projects.newResearchDirection')}
               </h2>
               <form
                 onSubmit={handleCreateDirection}
@@ -1735,34 +1790,34 @@ export default function ProjectsManager() {
                 )}
                 <div className="space-y-1.5">
                   <label htmlFor="new-dir-title" className="block font-medium text-[#1c2430]">
-                    Title
+                    {t('reflections.fieldTitle')}
                   </label>
                   <input
                     id="new-dir-title"
                     type="text"
                     value={newDirTitle}
                     onChange={(e) => setNewDirTitle(e.target.value)}
-                    placeholder="e.g., Classroom Voice Prosody & Student Engagement"
+                    placeholder={t('projects.dirTitlePlaceholder')}
                     className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-sm text-[#1c2430] focus:outline-none focus:border-[#194d79]"
                   />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <label htmlFor="new-dir-methods" className="block font-medium text-[#1c2430]">
-                      Methods / Tags
+                      {t('projects.methodsTags')}
                     </label>
                     <input
                       id="new-dir-methods"
                       type="text"
                       value={newDirMethods}
                       onChange={(e) => setNewDirMethods(e.target.value)}
-                      placeholder="e.g., fNIRS, Behavioral coding"
+                      placeholder={t('projects.dirMethodsPlaceholder')}
                       className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
                     />
                   </div>
                   <div className="space-y-1.5">
                     <label htmlFor="new-dir-vis" className="block font-medium text-[#1c2430]">
-                      Visibility
+                      {t('projects.visibilityLabel')}
                     </label>
                     <select
                       id="new-dir-vis"
@@ -1770,22 +1825,22 @@ export default function ProjectsManager() {
                       onChange={(e) => setNewDirVisibility(e.target.value)}
                       className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
                     >
-                      <option value="PRIVATE">Only me</option>
-                      <option value="ADMINS">Admins only</option>
-                      <option value="LAB">Everyone in lab</option>
+                      <option value="PRIVATE">{t('projects.visibilityOnlyMe')}</option>
+                      <option value="ADMINS">{t('projects.visibilityAdmins')}</option>
+                      <option value="LAB">{t('projects.visibilityEveryone')}</option>
                     </select>
                   </div>
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor="new-dir-desc" className="block font-medium text-[#1c2430]">
-                    Description
+                    {t('projects.descriptionLabel')}
                   </label>
                   <textarea
                     id="new-dir-desc"
                     rows={4}
                     value={newDirDesc}
                     onChange={(e) => setNewDirDesc(e.target.value)}
-                    placeholder="Describe the research question, expected scope, or what kind of collaborator would fit..."
+                    placeholder={t('projects.dirDescPlaceholder')}
                     className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-sm leading-relaxed text-[#1c2430] focus:outline-none focus:border-[#194d79] resize-none"
                   />
                 </div>
@@ -1802,14 +1857,14 @@ export default function ProjectsManager() {
                     }
                     className="px-3.5 py-2 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] font-medium cursor-pointer"
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={creatingDir}
                     className="academic-blue px-4 py-2 rounded-lg font-medium cursor-pointer disabled:opacity-60"
                   >
-                    {creatingDir ? 'Creating...' : 'Create Direction'}
+                    {creatingDir ? t('projects.creating') : t('projects.createDirection')}
                   </button>
                 </div>
               </form>
@@ -1825,11 +1880,11 @@ export default function ProjectsManager() {
             />
           ) : (
             <section className="max-w-5xl w-full bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
-              Select or create a research direction to manage visibility and interest.
+              {t('projects.selectOrCreateDirection')}
             </section>
           )
         ) : loadingDetail ? (
-          <div className="max-w-5xl w-full py-12 text-sm text-[#515f74]">Loading project...</div>
+          <div className="max-w-5xl w-full py-12 text-sm text-[#515f74]">{t('projects.loadingProject')}</div>
         ) : detailError ? (
           <section
             role="alert"
@@ -1841,7 +1896,7 @@ export default function ProjectsManager() {
               onClick={() => setDetailRetryKey((n) => n + 1)}
               className="px-3.5 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#194d79] hover:border-[#194d79] cursor-pointer"
             >
-              Retry
+              {t('common.retry')}
             </button>
           </section>
         ) : selectedProject ? (
@@ -1860,16 +1915,16 @@ export default function ProjectsManager() {
           />
         ) : (
           <section className="max-w-5xl w-full bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
-            No project selected.
+            {t('projects.noProjectSelected')}
           </section>
         )}
       </main>
 
       <ConfirmDialog
         open={Boolean(pendingSwitchAction)}
-        title="Discard unsaved changes?"
-        description="You have unsaved edits in the current item. Switching will discard those changes."
-        confirmLabel="Discard & Switch"
+        title={t('projects.discardTitle')}
+        description={t('projects.discardDesc')}
+        confirmLabel={t('projects.discardConfirm')}
         confirmVariant="danger"
         onCancel={() => setPendingSwitchAction(null)}
         onConfirm={() => {

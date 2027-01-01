@@ -31,6 +31,11 @@ class MemberRole(str, enum.Enum):
     ADMIN = "ADMIN"
 
 
+class InviteStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    ACCEPTED = "ACCEPTED"
+
+
 class StageStatus(str, enum.Enum):
     DONE = "DONE"
     ACTIVE = "ACTIVE"
@@ -87,6 +92,12 @@ class ProjectMember(Base):
     )
     member_role: Mapped[MemberRole] = mapped_column(
         SAEnum(MemberRole, name="member_role"), nullable=False
+    )
+    invite_status: Mapped[InviteStatus] = mapped_column(
+        SAEnum(InviteStatus, name="project_invite_status"),
+        nullable=False,
+        default=InviteStatus.ACCEPTED,
+        server_default=InviteStatus.ACCEPTED.value,
     )
     invited_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False

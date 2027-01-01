@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models import DirectionVisibility, MemberRole, ProjectStatus, StageStatus
+from app.models import DirectionVisibility, InviteStatus, MemberRole, ProjectStatus, StageStatus
 
 _NON_NULLABLE_PROJECT_FIELDS = ("title", "thesis", "proposal_note", "progress_value", "status")
 
@@ -36,9 +36,20 @@ class ProjectMemberOut(BaseModel):
     name: str
     avatar_url: str | None
     member_role: MemberRole
+    invite_status: InviteStatus = InviteStatus.ACCEPTED
     is_active: bool
     invited_by: UUID
     joined_at: datetime
+
+
+class ProjectInvitationOut(BaseModel):
+    project_id: UUID
+    project_title: str
+    member_role: MemberRole
+    invited_by: UUID
+    invited_by_name: str
+    joined_at: datetime
+    active_stage_label: str | None = None
 
 
 class ProjectStageOut(BaseModel):
@@ -102,6 +113,7 @@ class ProjectSummaryOut(BaseModel):
     stage_statuses: list[StageStatus] = Field(default_factory=list)
     member_count: int
     is_member: bool
+    my_invite_status: InviteStatus | None = None
     can_edit: bool
     can_manage_lifecycle: bool
     created_at: datetime
@@ -218,6 +230,10 @@ class ProjectReferenceCreateRequest(BaseModel):
 class ProjectMemberInviteRequest(BaseModel):
     user_id: UUID
     member_role: MemberRole = MemberRole.COLLABORATOR
+
+
+class ProjectMemberRoleUpdateRequest(BaseModel):
+    member_role: MemberRole
 
 
 class ProjectDemoteRequest(BaseModel):
