@@ -16,6 +16,8 @@ from app.schemas.users import (
     AdminUserUpdateRequest,
 )
 from app.services.audit import record_audit
+from app.services.events import event_hub
+from app.services.reflections import auto_enroll_user_in_open_reflections
 from app.services.auth import (
     hash_password,
     normalize_email,
@@ -65,7 +67,12 @@ async def list_users(
         if cleaned_degree:
             pattern = f"%{escape_ilike_pattern(cleaned_degree)}%"
             stmt = stmt.where(User.degree_track.ilike(pattern, escape="\\"))
-    stmt = stmt.order_by(User.is_active.desc(), User.name.asc(), User.email.asc())
+    stmt = stmt.order_by(
+        User.is_active.desc(),
+        User.activated_at.isnot(None).desc(),
+        User.name.asc(),
+        User.email.asc(),
+    )
     result = await db.execute(stmt)
     return list(result.scalars().all())
 
@@ -98,6 +105,7 @@ async def create_user(
             degree_track=payload.degree_track,
             must_change_password=True,
             is_active=True,
+            activated=False,
             current_week_key=current_week_key_shanghai(),
         )
         record_audit(
@@ -109,6 +117,7 @@ async def create_user(
             before=None,
             after=serialize_user_audit(user),
         )
+        enrolled_count = await auto_enroll_user_in_open_reflections(db, user)
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
@@ -117,6 +126,9 @@ async def create_user(
             detail="Email is already registered",
         ) from exc
 
+    if enrolled_count > 0:
+        event_hub.publish("reflection.updated")
+    event_hub.publish("user.updated", user_id=str(user.id))
     await db.refresh(user)
     return AdminUserCreateResponse(
         user=UserOut.model_validate(user),

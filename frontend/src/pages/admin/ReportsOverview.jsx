@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { adminApi } from '../../api/admin.js';
+import { useI18n } from '../../i18n/I18nContext.jsx';
 import { UserAvatar } from '../../components/AccountMenu.jsx';
 import StatusPill, {
   StatusCountsGrid,
@@ -145,6 +146,7 @@ function patchReportIntoOverview(prev, updatedReport) {
 }
 
 function MonthlyRollupView({ yearMonth }) {
+  const { locale, t } = useI18n();
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -174,7 +176,7 @@ function MonthlyRollupView({ yearMonth }) {
   if (loading) {
     return (
       <div className="max-w-5xl w-full py-12 text-sm text-[#515f74]">
-        Loading monthly digest...
+        {t('monthly.loading')}
       </div>
     );
   }
@@ -224,27 +226,27 @@ function MonthlyRollupView({ yearMonth }) {
       </div>
 
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-4">
-        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-          Monthly Summary
+        <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+          {t('monthly.title')}
         </h3>
         <StatusCountsGrid counts={summary.counts} />
       </section>
 
       {weeks.length > 0 && (
         <section className="bg-white rounded-xl border border-[#e2e6ee] overflow-hidden">
-          <div className="px-6 py-4 border-b border-[#eef0f5] text-[15px] font-semibold text-[#1c2430] tracking-tight">
-            Weekly Breakdown
+          <div className="px-6 py-4 border-b border-[#eef0f5] text-base font-semibold text-[#1c2430] tracking-tight">
+            {t('monthly.weeklyBreakdown')}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-[#eef0f5] text-[#515f74]">
-                  <th className="py-2.5 px-6 font-medium">Week</th>
-                  <th className="py-2.5 px-4 text-right font-medium">Submitted</th>
-                  <th className="py-2.5 px-4 text-right font-medium">On Track</th>
-                  <th className="py-2.5 px-4 text-right font-medium">Slow</th>
-                  <th className="py-2.5 px-4 text-right font-medium">Need PI</th>
-                  <th className="py-2.5 px-6 text-right font-medium">Missing</th>
+                  <th className="py-2.5 px-6 font-medium">{t('monthly.weekHeader')}</th>
+                  <th className="py-2.5 px-4 text-right font-medium">{t('monthly.submittedHeader')}</th>
+                  <th className="py-2.5 px-4 text-right font-medium">{t('status.ON_TRACK')}</th>
+                  <th className="py-2.5 px-4 text-right font-medium">{t('status.SLOW')}</th>
+                  <th className="py-2.5 px-4 text-right font-medium">{t('status.NEED_PI')}</th>
+                  <th className="py-2.5 px-6 text-right font-medium">{t('status.MISSING')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#eef0f5]">
@@ -282,12 +284,12 @@ function MonthlyRollupView({ yearMonth }) {
       )}
 
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
-        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-          Overall Progress
+        <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+          {t('monthly.overallProgress')}
         </h3>
         {overallUpdates.length === 0 ? (
           <p className="text-sm text-[#8a96a8]">
-            No overall progress updates submitted for this month.
+            {t('monthly.noOverallUpdates')}
           </p>
         ) : (
           <ul className="divide-y divide-[#eef0f5] -my-2">
@@ -330,11 +332,11 @@ function MonthlyRollupView({ yearMonth }) {
       </section>
 
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
-        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-          Project Updates
+        <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+          {t('monthly.projectUpdates')}
         </h3>
         {updates.length === 0 ? (
-          <p className="text-sm text-[#8a96a8]">No project updates recorded for this month.</p>
+          <p className="text-sm text-[#8a96a8]">{t('monthly.noProjectUpdatesRecorded')}</p>
         ) : (
           <ul className="divide-y divide-[#eef0f5] -my-2">
             {updates.map((item, idx) => (
@@ -398,6 +400,7 @@ function loadPeekWidth() {
 }
 
 export default function ReportsOverview() {
+  const { locale, t } = useI18n();
   const { weekKey, yearMonth } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -521,6 +524,9 @@ export default function ReportsOverview() {
   const [resolveBusyId, setResolveBusyId] = useState(null);
   const [feedbackBusyId, setFeedbackBusyId] = useState(null);
   const [remindBusyKey, setRemindBusyKey] = useState(null);
+  const [waiveFormOpen, setWaiveFormOpen] = useState(false);
+  const [waiveNoteDraft, setWaiveNoteDraft] = useState('');
+  const [waiveBusy, setWaiveBusy] = useState(false);
   const [remindNotice, setRemindNotice] = useState('');
   const weekHeadingRef = useRef(null);
   const updatePillRef = useRef(null);
@@ -586,7 +592,9 @@ export default function ReportsOverview() {
   const activeWeekKey = isMonthMode ? null : weekKey || timeline?.current_week_key || null;
 
   const hasOverview = Boolean(overview);
-  const hasActiveMutation = Boolean(seenBusyId || resolveBusyId || feedbackBusyId || remindBusyKey);
+  const hasActiveMutation = Boolean(
+    seenBusyId || resolveBusyId || feedbackBusyId || remindBusyKey || waiveBusy,
+  );
 
   const fetchWeekUpdate = useCallback(async (targetWeekKey) => {
     const yr = timelineYearRef.current;
@@ -924,6 +932,23 @@ export default function ReportsOverview() {
   const counts = overview?.lab_summary?.counts || {};
   const expectedCount = Number(counts.expected ?? sortedRows.length);
   const submittedCount = Number(counts.submitted ?? submittedRows.length);
+  async function handleSetWeekWaived(waived, note = null) {
+    if (!overview || waiveBusy) return;
+    setWaiveBusy(true);
+    setActionError('');
+    try {
+      const updated = await adminApi.setWeekWaived(overview.week_key, { waived, note });
+      setOverview(updated);
+      setWaiveFormOpen(false);
+      setWaiveNoteDraft('');
+      invalidatePendingUpdates();
+    } catch (err) {
+      setActionError(err?.message || 'Unable to update week waiver.');
+    } finally {
+      setWaiveBusy(false);
+    }
+  }
+
   const isDraftWeek = activeTimelineWeek?.due_tag === 'Draft';
   const hideKpiGrid = submittedCount === 0;
   const hideRemindButtons = isDraftWeek || submittedCount === 0;
@@ -956,7 +981,7 @@ export default function ReportsOverview() {
           ref={expandBtnRef}
           collapsed
           onClick={sidebar.toggleCollapsed}
-          className="hidden lg:inline-flex lg:absolute lg:top-4 lg:left-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs"
+          className="hidden lg:inline-flex lg:fixed lg:top-20 lg:left-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs"
         />
       )}
 
@@ -1003,7 +1028,9 @@ export default function ReportsOverview() {
       <main
         className={`flex-1 min-w-0 bg-[#f9f9fd] p-6 sm:p-8 ${
           peekOpen
-            ? 'lg:pl-8 lg:pr-6'
+            ? sidebar.collapsed
+              ? 'lg:pl-14 lg:pr-6'
+              : 'lg:pl-8 lg:pr-6'
             : 'lg:pl-[max(3.5rem,calc(50vw-32rem-var(--sidebar-w)))] lg:pr-8'
         } transition-[padding] duration-200 ease-out`}
       >
@@ -1055,12 +1082,17 @@ export default function ReportsOverview() {
                   tabIndex={-1}
                   className="text-2xl font-semibold tracking-tight text-[#194d79] focus:outline-none"
                 >
-                  {weekLongLabel(overview.week_key)}
+                  {weekLongLabel(overview.week_key, locale)}
                 </h2>
                 <span className="text-sm text-[#515f74] tabular-nums">
-                  {formatWeekDateRange(overview.week_start, overview.week_end)}
+                  {formatWeekDateRange(overview.week_start, overview.week_end, locale)}
                 </span>
                 {isDraftWeek && <StatusPill status="DRAFT" variant="badge" />}
+                {overview.is_waived && (
+                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-[#f1f3f7] text-[#515f74] border border-[#dce2ec]">
+                    {t('admin.weekWaivedBadge')}
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
                 {hasPendingUpdate && (
@@ -1071,18 +1103,86 @@ export default function ReportsOverview() {
                     className="inline-flex items-center gap-1.5 rounded-full border border-[#c7d9ea] bg-[#eef4f9] px-3 py-1 text-xs font-medium text-[#194d79] hover:bg-[#dfe9f4] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#194d79]/40"
                   >
                     <RefreshIcon />
-                    <span>Updates available</span>
+                    <span>{t('common.updatesAvailable')}</span>
                   </button>
                 )}
                 {!isDraftWeek && (expectedCount > 0 || submittedCount > 0) && (
                   <span className="text-xs font-medium text-[#515f74] tabular-nums">
                     {expectedCount > 0
-                      ? `${submittedCount} / ${expectedCount} reported`
-                      : `${submittedCount} reported`}
+                      ? t('admin.reportedRatio', {
+                          submitted: submittedCount,
+                          expected: expectedCount,
+                        })
+                      : t('admin.reportedCount', { submitted: submittedCount })}
                   </span>
+                )}
+                {overview.is_waived ? (
+                  <button
+                    type="button"
+                    disabled={waiveBusy}
+                    onClick={() => handleSetWeekWaived(false, null)}
+                    className="px-2.5 py-1 rounded-full border border-[#d6dce6] bg-white text-xs font-medium text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] transition cursor-pointer disabled:opacity-60"
+                  >
+                    {t('admin.unwaiveWeek')}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={waiveBusy}
+                    onClick={() => {
+                      setWaiveNoteDraft(overview.waived_note || '');
+                      setWaiveFormOpen((prev) => !prev);
+                    }}
+                    className="px-2.5 py-1 rounded-full border border-[#d6dce6] bg-white text-xs font-medium text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] transition cursor-pointer disabled:opacity-60"
+                  >
+                    {t('admin.waiveWeek')}
+                  </button>
                 )}
               </div>
             </div>
+
+            {waiveFormOpen && !overview.is_waived && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSetWeekWaived(true, waiveNoteDraft.trim() || null);
+                }}
+                className="rounded-xl border border-[#e2e6ee] bg-white px-4 py-3 flex flex-wrap items-center gap-2 text-xs"
+              >
+                <input
+                  type="text"
+                  value={waiveNoteDraft}
+                  onChange={(e) => setWaiveNoteDraft(e.target.value)}
+                  placeholder={t('admin.waiveNotePlaceholder')}
+                  className="flex-1 min-w-[200px] rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-1.5 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setWaiveFormOpen(false)}
+                  className="px-3 py-1.5 rounded-lg border border-[#d6dce6] text-[#515f74] cursor-pointer"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={waiveBusy}
+                  className="academic-blue px-3 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
+                >
+                  {t('admin.waiveConfirm')}
+                </button>
+              </form>
+            )}
+
+            {overview.is_waived && (
+              <div className="rounded-xl border border-[#dce2ec] bg-[#f1f3f7] px-4 py-2.5 text-xs text-[#515f74] flex flex-wrap items-center gap-2">
+                <span>{t('admin.waivedAdminBanner')}</span>
+                {overview.waived_note && (
+                  <span className="font-medium text-[#1c2430]">
+                    {locale === 'zh-CN' ? `（${overview.waived_note}）` : `(${overview.waived_note})`}
+                  </span>
+                )}
+              </div>
+            )}
 
             {actionError && (
               <div
@@ -1098,8 +1198,8 @@ export default function ReportsOverview() {
               <div className="rounded-lg border border-[#e2e6ee] bg-white px-4 py-2 text-xs text-[#515f74] flex flex-wrap items-center gap-x-1.5 gap-y-1">
                 <span>
                   {totalEarlierOpen === 1
-                    ? '1 unresolved request from earlier weeks:'
-                    : `${totalEarlierOpen} unresolved requests from earlier weeks:`}
+                    ? t('admin.earlierUnresolvedOne')
+                    : t('admin.earlierUnresolvedMany', { count: totalEarlierOpen })}
                 </span>
                 {earlierOpenRequests.map((req, idx) => (
                   <span key={req.week_key} className="inline-flex items-center">
@@ -1127,12 +1227,12 @@ export default function ReportsOverview() {
             {/* 1. Member Updates (Who did what — Need PI pinned first, zero duplication) */}
             <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                  Member Updates
+                <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+                  {t('admin.memberUpdates')}
                 </h3>
                 {submittedRows.length > 0 && missingRows.length === 0 && (
                   <span className="text-xs text-[#515f74]">
-                    All {expectedCount || submittedRows.length} submitted
+                    {t('admin.allSubmitted', { count: expectedCount || submittedRows.length })}
                   </span>
                 )}
               </div>
@@ -1140,10 +1240,10 @@ export default function ReportsOverview() {
               {hideKpiGrid ? (
                 <p className="py-3 text-sm text-[#8a96a8]">
                   {isDraftWeek
-                    ? "Draft week — submissions aren't open yet."
+                    ? t('admin.draftEmpty')
                     : sortedRows.length === 0
-                      ? 'No tracked members for this week.'
-                      : 'Submissions will appear here as members check in.'}
+                      ? t('admin.noTrackedMembers')
+                      : t('admin.awaitingCheckins')}
                 </p>
               ) : (
                 <div className="divide-y divide-[#eef0f5] -my-1">
@@ -1208,8 +1308,8 @@ export default function ReportsOverview() {
                               </p>
                             )}
                             {(rep.feedback?.length || 0) > 0 && (
-                              <div className="text-[11px] font-medium text-[#194d79]">
-                                Replied ✓
+                              <div className="text-xs font-medium text-[#194d79]">
+                                {t('admin.replied')}
                               </div>
                             )}
                           </div>
@@ -1225,21 +1325,21 @@ export default function ReportsOverview() {
                                 onClick={() => handleToggleResolve(rep.id, true)}
                                 className="px-2.5 py-1 rounded-md border border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#194d79] hover:text-white text-xs font-medium transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
                               >
-                                {resolveBusyId === rep.id ? 'Saving...' : 'Resolve'}
+                                {resolveBusyId === rep.id ? t('common.saving') : t('admin.resolve')}
                               </button>
                             )}
                             <button
                               type="button"
                               disabled={seenBusyId === rep.id}
                               onClick={() => handleToggleSeen(rep.id, !rep.seen_by_admin)}
-                              title="Acknowledge report (does not resolve open requests)"
+                              title={t('admin.seenTitle')}
                               className={`px-2 py-1 rounded-md text-xs font-medium transition cursor-pointer disabled:opacity-60 whitespace-nowrap ${
                                 rep.seen_by_admin
                                   ? 'bg-[#eef4f9] text-[#194d79]'
                                   : 'text-[#515f74] hover:bg-[#f1f3f7] hover:text-[#194d79]'
                               }`}
                             >
-                              {rep.seen_by_admin ? '✓ Seen' : 'Seen'}
+                              {rep.seen_by_admin ? t('admin.seenDone') : t('admin.seen')}
                             </button>
                           </div>
                         </div>
@@ -1251,11 +1351,11 @@ export default function ReportsOverview() {
             </section>
 
             {/* 2. Not reported yet (Who didn't report + Remind / Remind All) */}
-            {!hideRemindButtons && missingRows.length > 0 && (
+            {!hideRemindButtons && !overview.is_waived && missingRows.length > 0 && (
               <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                    Not reported yet ({missingRows.length})
+                  <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+                    {t('admin.notReportedYet', { count: missingRows.length })}
                   </h3>
                   <div className="flex items-center gap-3">
                     {remindNotice && (
@@ -1271,19 +1371,19 @@ export default function ReportsOverview() {
                           className="text-xs text-[#376593] hover:text-[#194d79] font-medium cursor-pointer disabled:opacity-60 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
                         >
                           {remindBusyKey === 'all'
-                            ? 'Sending...'
-                            : `Remind All (${unremindedMissingRows.length})`}
+                            ? t('admin.sending')
+                            : `${t('admin.remindAll')} (${unremindedMissingRows.length})`}
                         </button>
                         <span
                           id="remind-all-tooltip"
                           role="tooltip"
-                          className="pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[16rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:translate-y-0 z-20"
+                          className="pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[16rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-xs leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:translate-y-0 z-20"
                         >
-                          In-app reminders only — no email or WeChat message is sent.
+                          {t('admin.remindTooltip')}
                         </span>
                       </span>
                     ) : (
-                      <span className="text-xs text-[#515f74]">All missing reminded</span>
+                      <span className="text-xs text-[#515f74]">{t('admin.allMissingReminded')}</span>
                     )}
                   </div>
                 </div>
@@ -1304,8 +1404,8 @@ export default function ReportsOverview() {
                         onClick={() => handleRemind(row.user_id)}
                         title={
                           row.has_reminder
-                            ? 'In-app reminder already sent (no email or WeChat message sent)'
-                            : 'Send in-app reminder only (no email or WeChat message sent)'
+                            ? t('admin.remindTitleAlready')
+                            : t('admin.remindTitleSend')
                         }
                         className={`text-xs font-medium whitespace-nowrap shrink-0 ${
                           row.has_reminder
@@ -1314,10 +1414,10 @@ export default function ReportsOverview() {
                         }`}
                       >
                         {remindBusyKey === row.user_id
-                          ? 'Sending...'
+                          ? t('admin.sending')
                           : row.has_reminder
-                            ? 'In-app reminder sent'
-                            : 'Remind (in-app)'}
+                            ? t('admin.reminderSent')
+                            : t('admin.remindInApp')}
                       </button>
                     </div>
                   ))}
@@ -1328,8 +1428,8 @@ export default function ReportsOverview() {
             {/* 3. Project Updates (cleanly grouped by project) */}
             {projectGroups.length > 0 && (
               <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-4">
-                <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                  Project Updates
+                <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+                  {t('admin.projectUpdates')}
                 </h3>
 
                 <div className="space-y-5">
@@ -1357,7 +1457,7 @@ export default function ReportsOverview() {
                               </button>
                               {entry.stage_label && (
                                 <div className="text-xs text-[#515f74]">
-                                  Stage: {entry.stage_label}
+                                  {t('admin.stageLabel')} {entry.stage_label}
                                 </div>
                               )}
                             </div>
@@ -1530,27 +1630,27 @@ export default function ReportsOverview() {
                                 : 'border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#194d79] hover:text-white'
                             }`}
                           >
-                            {rep.request_resolved ? 'Reopen' : 'Mark Resolved'}
+                            {rep.request_resolved ? t('admin.reopen') : t('admin.markResolved')}
                           </button>
                         )}
                       </div>
                     )}
 
                     <div className="space-y-1.5">
-                      <div className="font-semibold text-[#515f74] uppercase tracking-wider text-[11px]">
-                        This Week&apos;s Progress
+                      <div className="font-semibold text-[#515f74] uppercase tracking-wider text-xs">
+                        {t('admin.thisWeeksProgress')}
                       </div>
                       <div className="bg-[#f9f9fd] rounded-xl border border-[#eef0f5] p-3.5">
                         <p className="text-sm text-[#1c2430] leading-relaxed whitespace-pre-wrap">
-                          {rep.overall_text || 'No progress update provided.'}
+                          {rep.overall_text || t('admin.noProgressProvided')}
                         </p>
                       </div>
                     </div>
 
                     {(rep.project_updates || []).length > 0 && (
                       <div className="space-y-1.5">
-                        <div className="font-semibold text-[#515f74] uppercase tracking-wider text-[11px]">
-                          Project Updates
+                        <div className="font-semibold text-[#515f74] uppercase tracking-wider text-xs">
+                          {t('admin.projectUpdates')}
                         </div>
                         <div className="space-y-2">
                           {rep.project_updates.map((pu) => (
@@ -1566,7 +1666,9 @@ export default function ReportsOverview() {
                                   {pu.project_title}
                                 </Link>
                                 {pu.stage_label && (
-                                  <span className="text-[#515f74]">Stage: {pu.stage_label}</span>
+                                  <span className="text-[#515f74]">
+                                    {t('admin.stageLabel')} {pu.stage_label}
+                                  </span>
                                 )}
                               </div>
                               <p className="text-sm text-[#1c2430] leading-relaxed">
@@ -1579,12 +1681,12 @@ export default function ReportsOverview() {
                     )}
 
                     <div className="space-y-1.5">
-                      <div className="font-semibold text-[#515f74] uppercase tracking-wider text-[11px]">
-                        Next Week&apos;s Goal
+                      <div className="font-semibold text-[#515f74] uppercase tracking-wider text-xs">
+                        {t('admin.nextWeeksGoal')}
                       </div>
                       <div className="bg-[#f9f9fd] rounded-xl border border-[#eef0f5] p-3.5">
                         <p className="text-sm text-[#1c2430] leading-relaxed">
-                          {rep.next_goal_text || 'No goal specified.'}
+                          {rep.next_goal_text || t('admin.noGoalSpecified')}
                         </p>
                       </div>
                     </div>
@@ -1614,7 +1716,7 @@ export default function ReportsOverview() {
                                     {fb.author_name}
                                   </span>
                                   <span className="text-[#8a96a8]">
-                                    {formatTimestamp(fb.created_at)}
+                                    {formatTimestamp(fb.created_at, locale)}
                                   </span>
                                 </div>
                                 <p className="text-[#1c2430] leading-relaxed">
@@ -1642,7 +1744,7 @@ export default function ReportsOverview() {
                               }));
                             }
                           }}
-                          placeholder={`Write a short note to ${row.user_name}...`}
+                          placeholder={t('admin.replyPlaceholder', { name: row.user_name })}
                           className="w-full rounded-xl border border-[#d6dce6] bg-white px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] resize-none"
                         />
                         {rowReplyError && (
@@ -1658,7 +1760,7 @@ export default function ReportsOverview() {
                           onClick={() => handleSendFeedback(rep.id, false)}
                           className="px-3.5 py-1.5 rounded-full border border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] hover:bg-[#dfe9f4] font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                          Send Reply
+                          {t('admin.sendReply')}
                         </button>
                         {hasOpenPiRequest && (
                           <button
@@ -1667,7 +1769,7 @@ export default function ReportsOverview() {
                             onClick={() => handleSendFeedback(rep.id, true)}
                             className="academic-blue px-3.5 py-1.5 rounded-full font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
-                            Reply &amp; Resolve
+                            {t('admin.replyAndResolve')}
                           </button>
                         )}
                       </div>

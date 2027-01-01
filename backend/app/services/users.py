@@ -44,6 +44,7 @@ def serialize_user_audit(user: User) -> dict[str, Any]:
         "degree_track": user.degree_track,
         "must_change_password": user.must_change_password,
         "joined_at": user.joined_at.isoformat() if user.joined_at else None,
+        "activated_at": user.activated_at.isoformat() if user.activated_at else None,
         "deactivated_at": user.deactivated_at.isoformat() if user.deactivated_at else None,
     }
 
@@ -58,7 +59,9 @@ async def sync_reporting_period(
         if current_week_key is None
         else week_info_from_key(current_week_key).week_key
     )
-    effective_tracked = bool(user.is_active and user.participates_in_reports)
+    effective_tracked = bool(
+        user.is_active and user.activated_at is not None and user.participates_in_reports
+    )
 
     open_periods = list(
         (
@@ -129,6 +132,7 @@ async def create_user_with_period(
     degree_track: str | None = None,
     must_change_password: bool = True,
     is_active: bool = True,
+    activated: bool = True,
     current_week_key: str | None = None,
 ) -> User:
     resolved_participates = (
@@ -136,6 +140,7 @@ async def create_user_with_period(
         if participates_in_reports is None
         else participates_in_reports
     )
+    now = now_shanghai()
     user = User(
         email=normalize_email(email),
         password_hash=password_hash,
@@ -148,8 +153,9 @@ async def create_user_with_period(
         degree_track=degree_track,
         must_change_password=must_change_password,
         password_updated_at=None,
-        joined_at=now_shanghai(),
-        deactivated_at=None if is_active else now_shanghai(),
+        joined_at=now,
+        activated_at=now if activated else None,
+        deactivated_at=None if is_active else now,
     )
     db.add(user)
     await db.flush()

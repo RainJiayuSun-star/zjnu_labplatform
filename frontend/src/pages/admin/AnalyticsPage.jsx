@@ -4,8 +4,10 @@ import { adminApi } from '../../api/admin.js';
 import { StatusMarker, statusDotLabel } from '../../components/StatusPill.jsx';
 import { ChevronIcon } from '../../components/Timeline.jsx';
 import { formatWeekDateRange, weekLongLabel, weekShortLabel } from '../../utils/dates.js';
+import { useI18n } from '../../i18n/I18nContext.jsx';
 
 export default function AnalyticsPage() {
+  const { locale, t } = useI18n();
   const navigate = useNavigate();
   const [weeksWindow, setWeeksWindow] = useState(8);
   const [data, setData] = useState(null);
@@ -42,17 +44,17 @@ export default function AnalyticsPage() {
       <div className="max-w-5xl mx-auto w-full space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
-            Analytics
+            {t('analytics.title')}
           </h2>
           <div className="relative inline-flex items-center">
             <select
-              aria-label="Analytics range"
+              aria-label={t('analytics.rangeLabel')}
               value={weeksWindow}
               onChange={(e) => setWeeksWindow(Number(e.target.value))}
               className="appearance-none text-xs font-medium text-[#1c2430] bg-white border border-[#d6dce6] hover:border-[#9fb0c7] rounded-lg pl-3 pr-8 py-1.5 focus:outline-none focus:border-[#194d79] cursor-pointer"
             >
-              <option value={8}>Last 8 Weeks</option>
-              <option value={4}>Last 4 Weeks</option>
+              <option value={8}>{t('analytics.lastNWeeks', { n: 8 })}</option>
+              <option value={4}>{t('analytics.lastNWeeks', { n: 4 })}</option>
             </select>
             <ChevronIcon
               open
@@ -72,35 +74,36 @@ export default function AnalyticsPage() {
               onClick={() => setRetryKey((n) => n + 1)}
               className="px-3 py-1 rounded-md border border-[#d6dce6] bg-white text-[#194d79] font-medium hover:border-[#194d79] cursor-pointer"
             >
-              Retry
+              {t('common.retry')}
             </button>
           </div>
         )}
 
         {loading ? (
-          <div className="py-12 text-sm text-[#515f74]">Loading analytics...</div>
+          <div className="py-12 text-sm text-[#515f74]">{t('analytics.loading')}</div>
         ) : (
           <>
             {/* Weekly Status Matrix */}
             <section className="bg-white rounded-xl border border-[#e2e6ee] overflow-hidden">
               <div className="px-5 py-3.5 border-b border-[#eef0f5] flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                  Weekly Status Matrix
+                <span className="text-base font-semibold text-[#1c2430] tracking-tight">
+                  {t('analytics.weeklyStatusMatrix')}
                 </span>
                 <span className="text-xs text-[#515f74] tabular-nums">
-                  Avg {Number(data?.avg_submitted ?? 0).toFixed(1)} /{' '}
-                  {Number(data?.avg_expected ?? 0).toFixed(1)} submitted
+                  {locale === 'zh-CN'
+                    ? `平均 ${Number(data?.avg_submitted ?? 0).toFixed(1)} / ${Number(data?.avg_expected ?? 0).toFixed(1)} 已提交`
+                    : `Avg ${Number(data?.avg_submitted ?? 0).toFixed(1)} / ${Number(data?.avg_expected ?? 0).toFixed(1)} submitted`}
                 </span>
               </div>
 
               {matrix.length === 0 ? (
                 <div className="px-5 py-6 text-sm text-[#8a96a8] flex flex-wrap items-center justify-between gap-2">
-                  <span>No tracked members found for this window.</span>
+                  <span>{t('analytics.noTrackedMembers')}</span>
                   <Link
                     to="/admin/settings"
                     className="text-xs font-medium text-[#194d79] hover:underline"
                   >
-                    Manage members in Lab Settings →
+                    {t('analytics.manageMembersLink')}
                   </Link>
                 </div>
               ) : (
@@ -109,7 +112,7 @@ export default function AnalyticsPage() {
                     <thead>
                       <tr className="border-b border-[#eef0f5] text-[#515f74]">
                         <th className="py-2.5 px-5 font-medium sticky left-0 bg-white z-10 border-r border-[#eef0f5]">
-                          Member
+                          {t('analytics.member')}
                         </th>
                         {weeks.map((w) => {
                           const range = formatWeekDateRange(w.week_start, w.week_end);
@@ -195,29 +198,29 @@ export default function AnalyticsPage() {
               <div className="px-5 py-3 border-t border-[#eef0f5] bg-[#fcfcfd] flex flex-wrap items-center gap-5 text-xs text-[#515f74]">
                 <span className="flex items-center gap-1.5">
                   <StatusMarker status="ON_TRACK" />
-                  On Track
+                  {t('status.ON_TRACK')}
                 </span>
                 <span className="flex items-center gap-1.5">
                   <StatusMarker status="SLOW" />
-                  Slow
+                  {t('status.SLOW')}
                 </span>
                 <span className="flex items-center gap-1.5">
                   <StatusMarker status="NEED_PI" />
-                  Need PI
+                  {t('status.NEED_PI')}
                 </span>
                 <span className="flex items-center gap-1.5">
                   <StatusMarker status="NEED_PI" resolved />
-                  Resolved
+                  {t('status.RESOLVED')}
                 </span>
                 <span className="flex items-center gap-1.5">
                   <StatusMarker status="MISSING" />
-                  Missing
+                  {t('status.MISSING')}
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="text-[#8a96a8] font-medium leading-none" aria-hidden="true">
                     —
                   </span>
-                  Not expected
+                  {t('analytics.notExpected')}
                 </span>
               </div>
             </section>
@@ -225,19 +228,19 @@ export default function AnalyticsPage() {
             {/* Active Projects Table */}
             <section className="bg-white rounded-xl border border-[#e2e6ee] overflow-hidden">
               <div className="px-5 py-3.5 border-b border-[#eef0f5] flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                  Active Projects
+                <span className="text-base font-semibold text-[#1c2430] tracking-tight">
+                  {t('analytics.activeProjects')}
                 </span>
-                <span className="text-xs text-[#515f74]">Last 4 weeks</span>
+                <span className="text-xs text-[#515f74]">{t('analytics.lastNWeeks', { n: 4 })}</span>
               </div>
               {activeProjects.length === 0 ? (
                 <div className="px-5 py-6 text-sm text-[#8a96a8] flex flex-wrap items-center justify-between gap-2">
-                  <span>No active projects.</span>
+                  <span>{t('analytics.noActiveProjects')}</span>
                   <Link
                     to="/admin/projects"
                     className="text-xs font-medium text-[#194d79] hover:underline"
                   >
-                    Open Projects →
+                    {t('analytics.viewAllProjects')}
                   </Link>
                 </div>
               ) : (
@@ -245,10 +248,10 @@ export default function AnalyticsPage() {
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="border-b border-[#eef0f5] text-[#515f74]">
-                        <th className="py-2.5 px-5 font-medium">Project</th>
-                        <th className="py-2.5 px-4 font-medium">Lead</th>
-                        <th className="py-2.5 px-4 font-medium">Current Stage</th>
-                        <th className="py-2.5 px-5 text-right font-medium">Activity</th>
+                        <th className="py-2.5 px-5 font-medium">{t('projects.title')}</th>
+                        <th className="py-2.5 px-4 font-medium">{locale === 'zh-CN' ? '负责人' : 'Lead'}</th>
+                        <th className="py-2.5 px-4 font-medium">{locale === 'zh-CN' ? '当前阶段' : 'Current Stage'}</th>
+                        <th className="py-2.5 px-5 text-right font-medium">{locale === 'zh-CN' ? '近期动态' : 'Activity'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#eef0f5]">

@@ -5,7 +5,9 @@ import { UserAvatar } from '../../components/AccountMenu.jsx';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import { ChevronIcon } from '../../components/Timeline.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useI18n } from '../../i18n/I18nContext.jsx';
 import { useDialogFocusTrap } from '../../utils/useDialogFocusTrap.js';
+import { useEventStream } from '../../utils/useEventStream.js';
 import { formatAcademicMeta } from './AdminLayout.jsx';
 
 const DEFAULT_DEGREES = ['PhD', 'Master', 'Undergrad', 'Visiting'];
@@ -325,7 +327,7 @@ function MemberEditModal({ member, isSelf, degreeOptions, busy, onSave, onCancel
               <option value="ADMIN">Administrator</option>
             </select>
             {!isSelf && role !== member.role && (
-              <p className="text-[11px] text-[#9a5b08]">
+              <p className="text-xs text-[#9a5b08]">
                 Changing role alters administrator permissions immediately.
               </p>
             )}
@@ -403,6 +405,7 @@ function MemberEditModal({ member, isSelf, degreeOptions, busy, onSave, onCancel
 }
 
 export default function LabSettingsPage() {
+  const { t } = useI18n();
   const { user: currentUser } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -494,6 +497,23 @@ export default function LabSettingsPage() {
     };
   }, [filterYear, filterDegree, fetchRoster, retryKey]);
 
+  useEventStream(
+    ['user.updated'],
+    () => {
+      const seq = ++requestSeqRef.current;
+      fetchRoster(filterYear, filterDegree)
+        .then((refreshed) => {
+          if (seq !== requestSeqRef.current) return;
+          setMembers(refreshed);
+          if (!filterYear && !filterDegree) {
+            setAllUsers(refreshed);
+          }
+        })
+        .catch(() => {});
+    },
+    { enabled: true },
+  );
+
   const yearOptions = useMemo(() => {
     const years = new Set();
     allUsers.forEach((u) => {
@@ -515,9 +535,14 @@ export default function LabSettingsPage() {
     return Array.from(degrees);
   }, [allUsers, filterDegree]);
 
-  const allActiveCount = allUsers.filter((u) => u.is_active).length;
+  const isUserActiveJoined = (u) => Boolean(u.is_active && u.activated_at);
+  const isUserInvited = (u) => Boolean(u.is_active && !u.activated_at);
+
+  const allActiveCount = allUsers.filter(isUserActiveJoined).length;
+  const allInvitedCount = allUsers.filter(isUserInvited).length;
   const allInactiveCount = allUsers.filter((u) => !u.is_active).length;
-  const activeMembers = members.filter((u) => u.is_active);
+  const activeMembers = members.filter(isUserActiveJoined);
+  const invitedMembers = members.filter(isUserInvited);
   const inactiveMembers = members.filter((u) => !u.is_active);
   const isFiltered = Boolean(filterYear || filterDegree);
 
@@ -701,13 +726,13 @@ export default function LabSettingsPage() {
             onClick={handleBack}
             className="text-xs font-medium text-[#376593] hover:text-[#194d79] cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
           >
-            ← Back to Reports
+            ← {t('nav.backToReports')}
           </button>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
-            Lab Settings
+            {t('settings.labTitle')}
           </h2>
           <button
             ref={addMemberBtnRef}
@@ -718,31 +743,39 @@ export default function LabSettingsPage() {
             }}
             className="academic-blue px-4 py-2 rounded-full text-xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
           >
-            + Add Member
+            + {t('settings.addMember')}
           </button>
         </div>
 
         {/* Dedicated Roster Overview strip */}
         <div
           className={`grid gap-3 text-xs ${
-            isFiltered ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'
+            isFiltered
+              ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+              : 'grid-cols-1 sm:grid-cols-3'
           }`}
         >
           <div className="bg-white rounded-xl border border-[#e2e6ee] px-5 py-3.5 flex items-center justify-between gap-3">
-            <span className="text-sm font-medium text-[#515f74]">Active Members</span>
+            <span className="text-sm font-medium text-[#515f74]">{t('settings.activeMembers')}</span>
             <span className="text-xl font-semibold text-[#1c2430] tabular-nums">
               {allActiveCount}
             </span>
           </div>
           <div className="bg-white rounded-xl border border-[#e2e6ee] px-5 py-3.5 flex items-center justify-between gap-3">
-            <span className="text-sm font-medium text-[#515f74]">Alumni / Inactive</span>
+            <span className="text-sm font-medium text-[#515f74]">{t('settings.invitedMembers')}</span>
+            <span className="text-xl font-semibold text-[#9a5b08] tabular-nums">
+              {allInvitedCount}
+            </span>
+          </div>
+          <div className="bg-white rounded-xl border border-[#e2e6ee] px-5 py-3.5 flex items-center justify-between gap-3">
+            <span className="text-sm font-medium text-[#515f74]">{t('settings.alumni')}</span>
             <span className="text-xl font-semibold text-[#515f74] tabular-nums">
               {allInactiveCount}
             </span>
           </div>
           {isFiltered && (
             <div className="bg-white rounded-xl border border-[#e2e6ee] px-5 py-3.5 flex items-center justify-between gap-3">
-              <span className="text-sm font-medium text-[#515f74]">Matching Filter</span>
+              <span className="text-sm font-medium text-[#515f74]">{t('settings.matchingFilter')}</span>
               <span className="text-xl font-semibold text-[#194d79] tabular-nums">
                 {members.length}
               </span>
@@ -788,29 +821,28 @@ export default function LabSettingsPage() {
               <h3
                 tabIndex={0}
                 aria-describedby="lab-members-tooltip"
-                className="text-[15px] font-semibold text-[#1c2430] tracking-tight rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
+                className="text-base font-semibold text-[#1c2430] tracking-tight rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
               >
-                Lab Members
+                {t('settings.labMembers')}
               </h3>
               <span
                 id="lab-members-tooltip"
                 role="tooltip"
-                className="pointer-events-none absolute left-0 bottom-full mb-2 w-max max-w-[18rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:translate-y-0 z-20"
+                className="pointer-events-none absolute left-0 bottom-full mb-2 w-max max-w-[18rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-xs leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:translate-y-0 z-20"
               >
-                Accounts are never deleted. Inactive members are excluded from weekly tracking
-                while preserving past history.
+              {t('settings.memberInfoTooltip')}
               </span>
             </span>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <div className="relative inline-flex items-center">
                 <select
-                  aria-label="Filter by year"
+                  aria-label={t('settings.filterByYear')}
                   value={filterYear}
                   onChange={(e) => setFilterYear(e.target.value)}
                   className="appearance-none text-xs font-medium text-[#1c2430] bg-white border border-[#d6dce6] hover:border-[#9fb0c7] rounded-lg pl-2.5 pr-7 py-1.5 focus:outline-none focus:border-[#194d79] cursor-pointer transition"
                 >
-                  <option value="">All Years</option>
+                  <option value="">{t('settings.allYears')}</option>
                   {yearOptions.map((yr) => (
                     <option key={yr} value={String(yr)}>
                       {yr}
@@ -825,12 +857,12 @@ export default function LabSettingsPage() {
 
               <div className="relative inline-flex items-center">
                 <select
-                  aria-label="Filter by degree"
+                  aria-label={t('settings.filterByDegree')}
                   value={filterDegree}
                   onChange={(e) => setFilterDegree(e.target.value)}
                   className="appearance-none text-xs font-medium text-[#1c2430] bg-white border border-[#d6dce6] hover:border-[#9fb0c7] rounded-lg pl-2.5 pr-7 py-1.5 focus:outline-none focus:border-[#194d79] cursor-pointer transition"
                 >
-                  <option value="">All Degrees</option>
+                  <option value="">{t('settings.allDegrees')}</option>
                   {degreeOptions.map((deg) => (
                     <option key={deg} value={deg}>
                       {deg}
@@ -946,9 +978,100 @@ export default function LabSettingsPage() {
                 })}
               </div>
 
+              {invitedMembers.length > 0 && (
+                <div className="pt-4 border-t border-[#eef0f5] space-y-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h4 className="text-base font-semibold text-[#1c2430] tracking-tight">
+                      {t('settings.invitedMembers')}
+                    </h4>
+                    <span className="text-xs text-[#9a5b08]">
+                      {t('settings.invitedSectionSubtitle')}
+                    </span>
+                  </div>
+                  <div className="divide-y divide-[#eef0f5]">
+                    {invitedMembers.map((m) => {
+                      const meta = formatAcademicMeta(m);
+                      const roleLabel =
+                        m.role === 'ADMIN' ? t('account.administrator') : t('account.student');
+                      return (
+                        <div key={m.id} id={`lab-member-${m.id}`} className="py-3">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <UserAvatar user={m} size="sm" />
+                              <div className="space-y-0.5 min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-semibold text-[#1c2430]">{m.name}</span>
+                                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-[#fef6e7] text-[#9a5b08] border border-[#f0ce8c]">
+                                    {t('settings.awaitingJoin')}
+                                  </span>
+                                  <span className="text-[#8a96a8]">{m.email}</span>
+                                </div>
+                                <div className="text-[#515f74]">
+                                  {meta ? `${meta} · ${roleLabel}` : roleLabel}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                disabled={busyUserId === m.id}
+                                onClick={() =>
+                                  handleUpdateMember(m, {
+                                    participates_in_reports: !m.participates_in_reports,
+                                  }).catch(() => {})
+                                }
+                                title={t('settings.weeklyReportsInvitedTitle')}
+                                className={`px-2.5 py-1 rounded-full border text-xs font-medium transition cursor-pointer disabled:opacity-60 ${
+                                  m.participates_in_reports
+                                    ? 'border-[#c7d9ea] bg-[#eef4f9] text-[#194d79]'
+                                    : 'border-[#d6dce6] bg-white text-[#8a96a8] hover:text-[#515f74]'
+                                }`}
+                              >
+                                {m.participates_in_reports
+                                  ? t('settings.weeklyReportsOn')
+                                  : t('settings.weeklyReportsOff')}
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={busyUserId === m.id}
+                                onClick={() => setEditingMemberId(m.id)}
+                                className="px-2.5 py-1 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] font-medium transition cursor-pointer disabled:opacity-60"
+                              >
+                                {t('common.edit')}
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={busyUserId === m.id}
+                                onClick={() => setConfirmAction({ type: 'reset', member: m })}
+                                className="px-2.5 py-1 rounded-lg border border-[#d6dce6] bg-white text-[#376593] hover:border-[#194d79] hover:text-[#194d79] font-medium transition cursor-pointer disabled:opacity-60"
+                              >
+                                {t('settings.reissueCode')}
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={busyUserId === m.id}
+                                onClick={() => setConfirmAction({ type: 'deactivate', member: m })}
+                                title={t('settings.deactivatePendingInviteTitle')}
+                                className="px-2.5 py-1 rounded-lg border border-[#e7a9a2] bg-white text-[#b42318] hover:bg-[#fdecea] font-medium transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                              >
+                                {t('settings.deactivate')}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {inactiveMembers.length > 0 && (
                 <div className="pt-4 border-t border-[#eef0f5] space-y-2">
-                  <h4 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+                  <h4 className="text-base font-semibold text-[#1c2430] tracking-tight">
                     Alumni
                   </h4>
                   <div className="divide-y divide-[#eef0f5]">
@@ -1029,13 +1152,13 @@ export default function LabSettingsPage() {
                 id="add-member-dialog-title"
                 className="text-lg font-semibold text-[#1c2430] tracking-tight"
               >
-                Add Lab Member
+                {t('settings.inviteMemberTitle')}
               </h3>
               <button
                 type="button"
                 disabled={adding}
                 onClick={closeAddModal}
-                aria-label="Close Add Lab Member dialog"
+                aria-label="Close Invite Lab Member dialog"
                 className="w-9 h-9 rounded-full border border-[#1c2430]/70 text-[#1c2430] hover:bg-[#f4f6f9] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
               >
                 <svg
@@ -1051,6 +1174,10 @@ export default function LabSettingsPage() {
                 </svg>
               </button>
             </div>
+
+            <p className="text-xs text-[#515f74] leading-relaxed">
+              {t('settings.inviteModalHint')}
+            </p>
 
             {addError && (
               <div
@@ -1161,7 +1288,7 @@ export default function LabSettingsPage() {
                   disabled={adding}
                   className="academic-blue px-5 py-2.5 rounded-full text-xs font-medium cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
                 >
-                  {adding ? 'Creating...' : 'Create Member'}
+                  {adding ? t('settings.creatingInvite') : t('settings.createInvite')}
                 </button>
                 <button
                   type="button"

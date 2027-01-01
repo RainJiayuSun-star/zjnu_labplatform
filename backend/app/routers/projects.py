@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models import (
+    InviteStatus,
     MemberRole,
     Project,
     ProjectMember,
@@ -22,8 +23,10 @@ from app.schemas.projects import (
     ProjectCreateRequest,
     ProjectDemoteRequest,
     ProjectDetailOut,
+    ProjectInvitationOut,
     ProjectMemberInviteRequest,
     ProjectMemberOut,
+    ProjectMemberRoleUpdateRequest,
     ProjectReferenceCreateRequest,
     ProjectReferenceOut,
     ProjectStageOut,
@@ -32,6 +35,7 @@ from app.schemas.projects import (
     ProjectUpdateRequest,
 )
 from app.services.audit import record_audit
+from app.services.events import event_hub
 from app.services.auth import (
     allow_password_change_only_if_forced,
     require_active_admin,
@@ -99,7 +103,10 @@ async def list_projects(
     membership_project_ids = set(
         (
             await db.execute(
-                select(ProjectMember.project_id).where(ProjectMember.user_id == user.id)
+                select(ProjectMember.project_id).where(
+                    ProjectMember.user_id == user.id,
+                    ProjectMember.invite_status == InviteStatus.ACCEPTED,
+                )
             )
         )
         .scalars()
@@ -150,6 +157,7 @@ async def create_project(
     )
     await db.commit()
     await db.refresh(project)
+    event_hub.publish("project.updated", project_id=str(project.id))
     membership = await get_membership(db, project.id, user.id)
     return await build_project_detail(db, project, user, membership)
 
@@ -257,6 +265,7 @@ async def update_project(
         )
         await db.commit()
         await db.refresh(project)
+        event_hub.publish("project.updated", project_id=str(project.id))
 
     return await build_project_detail(db, project, user, membership)
 
@@ -406,6 +415,7 @@ async def replace_project_stages(
         after={"stages": after_snapshot, "progress_value": project.progress_value},
     )
     await db.commit()
+    event_hub.publish("project.updated", project_id=str(project.id))
     return resulting
 
 
@@ -444,6 +454,7 @@ async def add_project_reference(
     )
     await db.commit()
     await db.refresh(ref)
+    event_hub.publish("project.updated", project_id=str(project.id))
     return ref
 
 
@@ -487,6 +498,7 @@ async def delete_project_reference(
         after=None,
     )
     await db.commit()
+    event_hub.publish("project.updated", project_id=str(project.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -525,10 +537,12 @@ async def add_project_member(
             detail="User is already a member of this project",
         )
 
+    invite_status = InviteStatus.ACCEPTED if target_user.id == user.id else InviteStatus.PENDING
     member = ProjectMember(
         project_id=project.id,
         user_id=target_user.id,
         member_role=payload.member_role,
+        invite_status=invite_status,
         invited_by=user.id,
     )
     db.add(member)
@@ -536,25 +550,201 @@ async def add_project_member(
     record_audit(
         db,
         actor_id=user.id,
-        action="project.member.add",
+        action="project.member.invite",
         entity_type="project",
         entity_id=project.id,
         before=None,
         after={
             "user_id": str(target_user.id),
             "member_role": member.member_role.value,
+            "invite_status": member.invite_status.value,
         },
     )
     await db.commit()
     await db.refresh(member)
+    event_hub.publish("project.updated", project_id=str(project.id))
     return ProjectMemberOut(
         user_id=target_user.id,
         name=target_user.name,
         avatar_url=target_user.avatar_url,
         member_role=member.member_role,
+        invite_status=member.invite_status,
         is_active=target_user.is_active,
         invited_by=member.invited_by,
         joined_at=member.joined_at,
+    )
+
+
+@router.get("/api/v1/me/invitations", response_model=list[ProjectInvitationOut])
+async def list_my_invitations(
+    user: User = Depends(require_active_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ProjectInvitationOut]:
+    rows = (
+        await db.execute(
+            select(ProjectMember, Project, User)
+            .join(Project, Project.id == ProjectMember.project_id)
+            .join(User, User.id == ProjectMember.invited_by)
+            .where(
+                ProjectMember.user_id == user.id,
+                ProjectMember.invite_status == InviteStatus.PENDING,
+                Project.status == ProjectStatus.ACTIVE,
+            )
+            .order_by(ProjectMember.joined_at.desc())
+        )
+    ).all()
+    if not rows:
+        return []
+    project_ids = [proj.id for _, proj, _ in rows]
+    stage_rows = (
+        await db.execute(
+            select(ProjectStage.project_id, ProjectStage.name)
+            .where(
+                ProjectStage.project_id.in_(project_ids),
+                ProjectStage.status == "ACTIVE",
+            )
+            .order_by(ProjectStage.project_id.asc(), ProjectStage.position.asc())
+        )
+    ).all()
+    active_stage_map: dict[UUID, str] = {}
+    for pid, sname in stage_rows:
+        active_stage_map.setdefault(pid, sname)
+    return [
+        ProjectInvitationOut(
+            project_id=proj.id,
+            project_title=proj.title,
+            member_role=pm.member_role,
+            invited_by=pm.invited_by,
+            invited_by_name=inviter.name,
+            joined_at=pm.joined_at,
+            active_stage_label=active_stage_map.get(proj.id),
+        )
+        for pm, proj, inviter in rows
+    ]
+
+
+@router.post(
+    "/api/v1/projects/{project_id}/invitation/accept",
+    response_model=ProjectDetailOut,
+)
+async def accept_project_invitation(
+    project_id: UUID,
+    user: User = Depends(require_active_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProjectDetailOut:
+    project = await get_project_or_404(db, project_id, for_update=True)
+    if project.status != ProjectStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot accept invitation for a non-active project",
+        )
+    membership = await get_membership(db, project.id, user.id)
+    if membership is None or membership.invite_status != InviteStatus.PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Pending invitation not found",
+        )
+    membership.invite_status = InviteStatus.ACCEPTED
+    membership.joined_at = now_shanghai()
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="project.invite.accept",
+        entity_type="project",
+        entity_id=project.id,
+        before={"user_id": str(user.id), "invite_status": "PENDING"},
+        after={"user_id": str(user.id), "invite_status": "ACCEPTED"},
+    )
+    await db.commit()
+    event_hub.publish("project.updated", project_id=str(project.id))
+    return await build_project_detail(db, project, user, membership)
+
+
+@router.post(
+    "/api/v1/projects/{project_id}/invitation/decline",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def decline_project_invitation(
+    project_id: UUID,
+    user: User = Depends(require_active_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    project = await get_project_or_404(db, project_id, for_update=True)
+    membership = await get_membership(db, project.id, user.id)
+    if membership is None or membership.invite_status != InviteStatus.PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Pending invitation not found",
+        )
+    await db.delete(membership)
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="project.invite.decline",
+        entity_type="project",
+        entity_id=project.id,
+        before={"user_id": str(user.id), "invite_status": "PENDING"},
+        after=None,
+    )
+    await db.commit()
+    event_hub.publish("project.updated", project_id=str(project.id))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch(
+    "/api/v1/projects/{project_id}/members/{user_id}",
+    response_model=ProjectMemberOut,
+)
+async def update_project_member_role(
+    project_id: UUID,
+    user_id: UUID,
+    payload: ProjectMemberRoleUpdateRequest,
+    user: User = Depends(require_active_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProjectMemberOut:
+    project, _, admin_view = await require_project_editor(db, project_id, user, for_update=True)
+    target = await get_membership(db, project.id, user_id)
+    if target is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project member not found",
+        )
+    if not admin_view and (
+        payload.member_role == MemberRole.ADMIN or target.member_role == MemberRole.ADMIN
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required to change ADMIN member role",
+        )
+    target_user = await db.get(User, user_id)
+    if target_user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    old_role = target.member_role
+    if old_role != payload.member_role:
+        target.member_role = payload.member_role
+        record_audit(
+            db,
+            actor_id=user.id,
+            action="project.member.role_update",
+            entity_type="project",
+            entity_id=project.id,
+            before={"user_id": str(user_id), "member_role": old_role.value},
+            after={"user_id": str(user_id), "member_role": target.member_role.value},
+        )
+        await db.commit()
+        await db.refresh(target)
+        event_hub.publish("project.updated", project_id=str(project.id))
+
+    return ProjectMemberOut(
+        user_id=target_user.id,
+        name=target_user.name,
+        avatar_url=target_user.avatar_url,
+        member_role=target.member_role,
+        invite_status=target.invite_status,
+        is_active=target_user.is_active,
+        invited_by=target.invited_by,
+        joined_at=target.joined_at,
     )
 
 
@@ -607,6 +797,7 @@ async def remove_project_member(
         after=None,
     )
     await db.commit()
+    event_hub.publish("project.updated", project_id=str(project.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

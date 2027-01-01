@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import (
     DirectionStatus,
     DirectionVisibility,
+    InviteStatus,
     MemberRole,
     Project,
     ProjectMember,
@@ -18,6 +19,7 @@ from app.models import (
     ProjectStage,
     ProjectStatus,
     ProjectUpdate,
+    ReportVisibility,
     ResearchDirection,
     StageStatus,
     User,
@@ -132,10 +134,10 @@ async def require_project_editor(
     membership = await get_membership(db, project.id, user.id)
     admin_view = is_active_admin(user)
     if not admin_view:
-        if membership is None:
+        if membership is None or membership.invite_status != InviteStatus.ACCEPTED:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Project membership or admin access required",
+                detail="Accepted project membership or admin access required",
             )
         if project.status != ProjectStatus.ACTIVE:
             raise HTTPException(
@@ -167,6 +169,7 @@ async def load_project_members_map(
                 name=user.name,
                 avatar_url=user.avatar_url,
                 member_role=pm.member_role,
+                invite_status=pm.invite_status,
                 is_active=user.is_active,
                 invited_by=pm.invited_by,
                 joined_at=pm.joined_at,
@@ -242,11 +245,13 @@ def _to_project_summary(
     stage_statuses: Sequence[StageStatus] = (),
     viewer: User,
     is_member: bool,
+    my_invite_status: InviteStatus | None = None,
 ) -> ProjectSummaryOut:
     admin_view = is_active_admin(viewer)
+    accepted_member = is_member and (my_invite_status in (None, InviteStatus.ACCEPTED))
     can_edit = bool(
         viewer.is_active
-        and (admin_view or (is_member and project.status == ProjectStatus.ACTIVE))
+        and (admin_view or (accepted_member and project.status == ProjectStatus.ACTIVE))
     )
     return ProjectSummaryOut(
         id=project.id,
@@ -261,7 +266,8 @@ def _to_project_summary(
         active_stage_label=active_stage_label,
         stage_statuses=list(stage_statuses),
         member_count=len(members),
-        is_member=is_member,
+        is_member=accepted_member,
+        my_invite_status=my_invite_status,
         can_edit=can_edit,
         can_manage_lifecycle=admin_view,
         created_at=project.created_at,
@@ -318,6 +324,7 @@ async def build_project_recent_summary(
             .join(WeeklyReport, WeeklyReport.id == ProjectUpdate.report_id)
             .where(
                 ProjectUpdate.project_id == project_id,
+                WeeklyReport.visibility != ReportVisibility.PRIVATE,
                 WeeklyReport.week_start >= cutoff_start,
                 WeeklyReport.week_start <= current_week.week_start,
             )
@@ -341,7 +348,10 @@ async def build_project_recent_summary(
             select(User.name, WeeklyReport.week_key)
             .join(WeeklyReport, WeeklyReport.user_id == User.id)
             .join(ProjectUpdate, ProjectUpdate.report_id == WeeklyReport.id)
-            .where(ProjectUpdate.project_id == project_id)
+            .where(
+                ProjectUpdate.project_id == project_id,
+                WeeklyReport.visibility != ReportVisibility.PRIVATE,
+            )
             .order_by(
                 WeeklyReport.week_start.desc(),
                 ProjectUpdate.updated_at.desc(),
@@ -380,7 +390,10 @@ async def _load_team_notes(
                 select(ProjectUpdate, WeeklyReport, User)
                 .join(WeeklyReport, WeeklyReport.id == ProjectUpdate.report_id)
                 .join(User, User.id == WeeklyReport.user_id)
-                .where(ProjectUpdate.project_id == project_id)
+                .where(
+                    ProjectUpdate.project_id == project_id,
+                    WeeklyReport.visibility != ReportVisibility.PRIVATE,
+                )
                 .order_by(
                     WeeklyReport.week_start.desc(),
                     ProjectUpdate.created_at.desc(),
@@ -424,12 +437,15 @@ async def _load_team_notes(
             .join(User, User.id == WeeklyReport.user_id)
             .where(
                 WeeklyReport.user_id.in_(member_user_ids),
+                WeeklyReport.visibility != ReportVisibility.PRIVATE,
                 func.btrim(WeeklyReport.overall_text) != "",
                 ~duplicate_explicit,
             )
         )
         if require_shared_overall:
-            overall_stmt = overall_stmt.where(WeeklyReport.share_with_teammates.is_(True))
+            overall_stmt = overall_stmt.where(
+                WeeklyReport.visibility == ReportVisibility.TEAMMATES
+            )
         overall_stmt = overall_stmt.order_by(
             WeeklyReport.week_start.desc(),
             WeeklyReport.submitted_at.desc(),
@@ -471,7 +487,8 @@ async def build_project_detail(
     notes_limit: int = DEFAULT_NOTES_LIMIT,
 ) -> ProjectDetailOut:
     admin_view = is_active_admin(viewer)
-    is_member = membership is not None
+    my_invite_status = membership.invite_status if membership is not None else None
+    is_member = membership is not None and membership.invite_status == InviteStatus.ACCEPTED
 
     members_map = await load_project_members_map(db, [project.id])
     members = members_map.get(project.id, [])
@@ -568,6 +585,7 @@ async def build_project_detail(
         stage_statuses=[s.status for s in stages],
         viewer=viewer,
         is_member=is_member,
+        my_invite_status=my_invite_status,
     )
     return ProjectDetailOut(
         **summary.model_dump(),

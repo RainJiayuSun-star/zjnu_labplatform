@@ -20,8 +20,10 @@ from app.models import (
     ReportFeedback,
     ReportReminder,
     ReportStatus,
+    ReportVisibility,
     ReportingPeriod,
     User,
+    WaivedWeek,
     WeeklyReport,
 )
 from app.schemas.admin import (
@@ -298,6 +300,7 @@ def _to_weekly_report_out(
         bucket_year_month=report.bucket_year_month,
         overall_text=report.overall_text,
         share_with_teammates=report.share_with_teammates,
+        visibility=report.visibility,
         next_goal_text=report.next_goal_text,
         status=report.status,
         blocker_text=report.blocker_text,
@@ -361,8 +364,11 @@ async def get_report_or_404(
     report_id: UUID,
     *,
     for_update: bool = False,
+    exclude_private: bool = True,
 ) -> WeeklyReport:
     stmt = select(WeeklyReport).where(WeeklyReport.id == report_id)
+    if exclude_private:
+        stmt = stmt.where(WeeklyReport.visibility != ReportVisibility.PRIVATE)
     if for_update:
         stmt = stmt.with_for_update().execution_options(populate_existing=True)
     report = (await db.execute(stmt)).scalar_one_or_none()
@@ -474,6 +480,7 @@ async def save_weekly_report(
             bucket_year_month=week_info.bucket_year_month,
             overall_text=payload.overall_text,
             share_with_teammates=payload.share_with_teammates,
+            visibility=payload.visibility or ReportVisibility.ADMINS,
             next_goal_text=payload.next_goal_text,
             status=payload.status,
             blocker_text=new_blocker,
@@ -533,6 +540,7 @@ async def save_weekly_report(
         now_utc = _advance_utc_after(existing.seen_at if existing.seen_by_admin else None)
         existing.overall_text = payload.overall_text
         existing.share_with_teammates = payload.share_with_teammates
+        existing.visibility = payload.visibility or ReportVisibility.ADMINS
         existing.next_goal_text = payload.next_goal_text
         existing.status = payload.status
         existing.blocker_text = new_blocker
@@ -680,11 +688,23 @@ async def build_student_timeline(
         else None
     )
 
+    waived_rows = (
+        await db.execute(
+            select(WaivedWeek.week_key, WaivedWeek.note).where(
+                WaivedWeek.week_key.in_(week_keys)
+            )
+        )
+    ).all()
+    waived_by_week: dict[str, str | None] = {wk: note for wk, note in waived_rows}
+
     months_map: dict[str, list[TimelineWeekItem]] = defaultdict(list)
     for wi in sorted(year_weeks, key=lambda w: w.week_start, reverse=True):
         report = reports_by_week.get(wi.week_key)
-        submitted = report is not None
-        is_expected = user.id in expected_by_week.get(wi.week_key, set())
+        is_private = bool(report and report.visibility == ReportVisibility.PRIVATE)
+        submitted = report is not None and not is_private
+        is_waived = wi.week_key in waived_by_week
+        waived_note = waived_by_week.get(wi.week_key)
+        is_expected = (user.id in expected_by_week.get(wi.week_key, set())) and not is_waived
         months_map[wi.bucket_year_month].append(
             TimelineWeekItem(
                 week_key=wi.week_key,
@@ -692,19 +712,26 @@ async def build_student_timeline(
                 week_end=wi.week_end,
                 bucket_year_month=wi.bucket_year_month,
                 submitted=submitted,
+                is_private=is_private,
+                is_waived=is_waived,
+                waived_note=waived_note,
                 expected=is_expected,
-                status=report.status if report else None,
-                due_tag=student_week_due_tag(
-                    week_info=wi,
-                    submitted=submitted,
-                    expected=is_expected,
-                    current_week_start=current_week.week_start,
-                    now_dt=now_cst,
+                status=report.status if submitted else None,
+                due_tag=(
+                    "Waived"
+                    if (is_waived and not submitted)
+                    else student_week_due_tag(
+                        week_info=wi,
+                        submitted=submitted,
+                        expected=is_expected,
+                        current_week_start=current_week.week_start,
+                        now_dt=now_cst,
+                    )
                 ),
-                has_reminder=(not submitted and wi.week_key in reminded_weeks),
-                seen_by_admin=bool(report.seen_by_admin) if report else False,
-                request_resolved=bool(report.request_resolved) if report else False,
-                edited_after_seen=_is_edited_after_seen(report) if report else False,
+                has_reminder=(not submitted and not is_waived and wi.week_key in reminded_weeks),
+                seen_by_admin=bool(report.seen_by_admin) if submitted else False,
+                request_resolved=bool(report.request_resolved) if submitted else False,
+                edited_after_seen=_is_edited_after_seen(report) if submitted else False,
             )
         )
 
@@ -988,6 +1015,21 @@ async def build_admin_timeline(
     year_weeks = [wi for wi in weeks_for_year(target_year) if wi.week_start <= max_start]
     week_keys = [wi.week_key for wi in year_weeks]
     expected_by_week = await expected_reporter_ids_by_week(db, week_keys)
+    waived_keys: set[str] = set()
+    if week_keys:
+        waived_keys = set(
+            (
+                await db.execute(
+                    select(WaivedWeek.week_key).where(
+                        WaivedWeek.week_key.in_(week_keys)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for wk in waived_keys:
+            expected_by_week[wk] = set()
 
     submitted_ids_by_week: dict[str, set[UUID]] = defaultdict(set)
     open_need_pi_counts: dict[str, int] = defaultdict(int)
@@ -999,7 +1041,10 @@ async def build_admin_timeline(
                     WeeklyReport.user_id,
                     WeeklyReport.status,
                     WeeklyReport.request_resolved,
-                ).where(WeeklyReport.week_key.in_(week_keys))
+                ).where(
+                    WeeklyReport.week_key.in_(week_keys),
+                    WeeklyReport.visibility != ReportVisibility.PRIVATE,
+                )
             )
         ).all()
         for wk, uid, rep_status, resolved in report_rows:
@@ -1009,13 +1054,16 @@ async def build_admin_timeline(
 
     months_map: dict[str, list[AdminTimelineWeekItem]] = defaultdict(list)
     for wi in sorted(year_weeks, key=lambda w: w.week_start, reverse=True):
+        is_waived = wi.week_key in waived_keys
         exp_set = expected_by_week.get(wi.week_key, set())
         sub_ids = submitted_ids_by_week.get(wi.week_key, set())
         exp = len(exp_set)
         sub = len(exp_set & sub_ids)
         missing = len(exp_set - sub_ids)
-        if wi.week_start > current_week.week_start:
-            due_tag: str | None = "Draft"
+        if is_waived:
+            due_tag: str | None = "Waived"
+        elif wi.week_start > current_week.week_start:
+            due_tag = "Draft"
         elif missing > 0:
             due_tag = due_tag_for_week(wi.week_key, now_cst)
         else:
@@ -1071,14 +1119,26 @@ async def build_admin_week_overview(
     week_info: WeekInfo,
 ) -> AdminWeekOverviewOut:
     wk = week_info.week_key
-    expected_ids = await expected_reporter_ids_for_week(db, wk)
+    waived_row = (
+        await db.execute(select(WaivedWeek).where(WaivedWeek.week_key == wk))
+    ).scalar_one_or_none()
+    is_waived = waived_row is not None
+    raw_expected_ids = await expected_reporter_ids_for_week(db, wk)
+    effective_expected_ids = set() if is_waived else raw_expected_ids
     reports = list(
-        (await db.execute(select(WeeklyReport).where(WeeklyReport.week_key == wk)))
+        (
+            await db.execute(
+                select(WeeklyReport).where(
+                    WeeklyReport.week_key == wk,
+                    WeeklyReport.visibility != ReportVisibility.PRIVATE,
+                )
+            )
+        )
         .scalars()
         .all()
     )
     reports_by_user = {r.user_id: r for r in reports}
-    displayed_ids = expected_ids | set(reports_by_user.keys())
+    displayed_ids = raw_expected_ids | set(reports_by_user.keys())
 
     displayed_users_map: dict[UUID, User] = {}
     if displayed_ids:
@@ -1109,6 +1169,7 @@ async def build_admin_week_overview(
                 select(WeeklyReport).where(
                     WeeklyReport.user_id.in_(displayed_ids),
                     WeeklyReport.week_key.in_(window_keys),
+                    WeeklyReport.visibility != ReportVisibility.PRIVATE,
                 )
             )
         ).scalars().all()
@@ -1118,6 +1179,19 @@ async def build_admin_week_overview(
         expected_by_window_wk = await expected_reporter_ids_by_week(
             db, window_keys, restrict_user_ids=displayed_ids
         )
+        window_waived_keys = set(
+            (
+                await db.execute(
+                    select(WaivedWeek.week_key).where(
+                        WaivedWeek.week_key.in_(window_keys)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for w_wk in window_waived_keys:
+            expected_by_window_wk[w_wk] = set()
         reminder_rows = (
             await db.execute(
                 select(ReportReminder).where(
@@ -1135,7 +1209,7 @@ async def build_admin_week_overview(
 
     lab_summary = build_lab_week_summary(
         week_key=wk,
-        expected_ids=expected_ids,
+        expected_ids=effective_expected_ids,
         reports=reports,
         users_by_id=all_users_map,
         project_updates_by_report=updates_raw_map,
@@ -1185,7 +1259,9 @@ async def build_admin_week_overview(
             reports_by_week=strip_reports_by_user.get(uid, {}),
             expected_weeks=expected_weeks_by_user.get(uid, set()),
         )
-        reminded_at = reminders_by_user.get(uid) if report is None else None
+        reminded_at = (
+            reminders_by_user.get(uid) if (report is None and not is_waived) else None
+        )
         member_rows.append(
             MemberUpdateRowOut(
                 user_id=member.id,
@@ -1197,7 +1273,7 @@ async def build_admin_week_overview(
                 enrolled_year=member.enrolled_year,
                 cohort_year=member.cohort_year,
                 degree_track=member.degree_track,
-                expected_this_week=(uid in expected_ids),
+                expected_this_week=(uid in effective_expected_ids),
                 submitted=(report is not None),
                 has_reminder=(reminded_at is not None),
                 reminded_at=reminded_at,
@@ -1227,6 +1303,7 @@ async def build_admin_week_overview(
                 WeeklyReport.week_start < week_info.week_start,
                 WeeklyReport.status == ReportStatus.NEED_PI,
                 WeeklyReport.request_resolved.is_(False),
+                WeeklyReport.visibility != ReportVisibility.PRIVATE,
             )
             .order_by(WeeklyReport.week_start.desc(), User.name.asc(), User.id.asc())
         )
@@ -1250,6 +1327,8 @@ async def build_admin_week_overview(
         week_start=week_info.week_start,
         week_end=week_info.week_end,
         bucket_year_month=week_info.bucket_year_month,
+        is_waived=is_waived,
+        waived_note=waived_row.note if waived_row is not None else None,
         lab_summary=lab_summary,
         earlier_open_requests=earlier_open_requests,
         needs_your_input=needs_your_input,
@@ -1265,11 +1344,29 @@ async def build_admin_month_summary_view(
     month_weeks = month_weeks_for_year_month(year_month)
     week_keys = [wi.week_key for wi in month_weeks]
     expected_by_week = await expected_reporter_ids_by_week(db, week_keys)
+    waived_keys: set[str] = set()
+    if week_keys:
+        waived_keys = set(
+            (
+                await db.execute(
+                    select(WaivedWeek.week_key).where(
+                        WaivedWeek.week_key.in_(week_keys)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for wk in waived_keys:
+            expected_by_week[wk] = set()
 
     reports = list(
         (
             await db.execute(
-                select(WeeklyReport).where(WeeklyReport.bucket_year_month == year_month)
+                select(WeeklyReport).where(
+                    WeeklyReport.bucket_year_month == year_month,
+                    WeeklyReport.visibility != ReportVisibility.PRIVATE,
+                )
             )
         )
         .scalars()
@@ -1332,8 +1429,30 @@ async def build_admin_analytics(
     week_keys = [wi.week_key for wi in window_infos]
 
     expected_by_week = await expected_reporter_ids_by_week(db, week_keys)
+    waived_keys: set[str] = set()
+    if week_keys:
+        waived_keys = set(
+            (
+                await db.execute(
+                    select(WaivedWeek.week_key).where(
+                        WaivedWeek.week_key.in_(week_keys)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for wk in waived_keys:
+            expected_by_week[wk] = set()
     reports = list(
-        (await db.execute(select(WeeklyReport).where(WeeklyReport.week_key.in_(week_keys))))
+        (
+            await db.execute(
+                select(WeeklyReport).where(
+                    WeeklyReport.week_key.in_(week_keys),
+                    WeeklyReport.visibility != ReportVisibility.PRIVATE,
+                )
+            )
+        )
         .scalars()
         .all()
     )
@@ -1447,6 +1566,7 @@ async def build_admin_analytics(
                     ProjectUpdate.project_id.in_(pids),
                     WeeklyReport.week_start >= cutoff_start,
                     WeeklyReport.week_start <= current_week.week_start,
+                    WeeklyReport.visibility != ReportVisibility.PRIVATE,
                 )
                 .group_by(ProjectUpdate.project_id)
             )
@@ -1463,7 +1583,10 @@ async def build_admin_analytics(
                 .ext(distinct_on(ProjectUpdate.project_id))
                 .join(WeeklyReport, WeeklyReport.id == ProjectUpdate.report_id)
                 .join(User, User.id == WeeklyReport.user_id)
-                .where(ProjectUpdate.project_id.in_(pids))
+                .where(
+                    ProjectUpdate.project_id.in_(pids),
+                    WeeklyReport.visibility != ReportVisibility.PRIVATE,
+                )
                 .order_by(
                     ProjectUpdate.project_id.asc(),
                     WeeklyReport.week_start.desc(),

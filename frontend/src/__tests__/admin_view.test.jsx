@@ -39,6 +39,7 @@ function makeAdmin(overrides = {}) {
     must_change_password: false,
     password_updated_at: '2026-09-01T08:00:00Z',
     joined_at: '2020-09-01T08:00:00Z',
+    activated_at: '2020-09-01T08:00:00Z',
     deactivated_at: null,
     ...overrides,
   };
@@ -454,6 +455,7 @@ const ROSTER_USERS = [
     must_change_password: false,
     password_updated_at: '2026-09-01T08:00:00Z',
     joined_at: '2025-09-01T08:00:00Z',
+    activated_at: '2025-09-01T08:00:00Z',
     deactivated_at: null,
   },
   {
@@ -470,6 +472,7 @@ const ROSTER_USERS = [
     must_change_password: false,
     password_updated_at: '2026-09-01T08:00:00Z',
     joined_at: '2026-09-01T08:00:00Z',
+    activated_at: '2026-09-01T08:00:00Z',
     deactivated_at: null,
   },
   {
@@ -486,6 +489,7 @@ const ROSTER_USERS = [
     must_change_password: false,
     password_updated_at: '2026-01-01T08:00:00Z',
     joined_at: '2023-09-01T08:00:00Z',
+    activated_at: '2023-09-01T08:00:00Z',
     deactivated_at: '2026-06-30T08:00:00Z',
   },
 ];
@@ -505,6 +509,7 @@ describe('Admin View', () => {
   beforeEach(() => {
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
     window.localStorage.clear();
+    window.localStorage.setItem('labplatform_locale', 'en');
   });
 
   it('renders fixed-format Lab Summary, scrolls/expands attention item, keeps Seen independent of Resolve, and handles Undo', async () => {
@@ -1013,12 +1018,12 @@ describe('Admin View', () => {
     const selfRow = document.getElementById('lab-member-admin-1');
     expect(within(selfRow).getByRole('button', { name: 'Deactivate' })).toBeDisabled();
 
-    // Expand collapsed Add Lab Member form and create member
-    await user.click(screen.getByRole('button', { name: '+ Add Member' }));
+    // Expand collapsed Invite Lab Member form and create invite
+    await user.click(screen.getByRole('button', { name: '+ Invite Member' }));
     await user.type(screen.getByLabelText('Full Name'), 'Song Mei');
     await user.type(screen.getByLabelText('School Email'), 'song.mei@zjnu.edu.cn');
     await user.type(screen.getByLabelText('Enrollment Year'), '2026');
-    await user.click(screen.getByRole('button', { name: 'Create Member' }));
+    await user.click(screen.getByRole('button', { name: 'Create Invite' }));
 
     const addModal = await screen.findByRole('dialog');
     expect(within(addModal).getByText('TempAdd!2026')).toBeInTheDocument();
@@ -2180,10 +2185,10 @@ describe('Admin View', () => {
     renderApp(['/admin/settings']);
 
     expect(await screen.findByText('Zhao Lei')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '+ Add Member' }));
+    await user.click(screen.getByRole('button', { name: '+ Invite Member' }));
     await user.type(screen.getByLabelText('Full Name'), 'Song Mei');
     await user.type(screen.getByLabelText('School Email'), 'song.mei@zjnu.edu.cn');
-    await user.click(screen.getByRole('button', { name: 'Create Member' }));
+    await user.click(screen.getByRole('button', { name: 'Create Invite' }));
 
     const modal = await screen.findByRole('dialog');
     expect(within(modal).getByText('TempSafe!99')).toBeInTheDocument();
@@ -2253,9 +2258,9 @@ describe('Admin View', () => {
 
     expect(await screen.findByText('Zhao Lei')).toBeInTheDocument();
 
-    // Add Lab Member starts collapsed behind + Add Member
+    // Invite Lab Member starts collapsed behind + Invite Member
     expect(screen.queryByLabelText('Full Name')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '+ Add Member' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ Invite Member' })).toBeInTheDocument();
 
     // yearOptions derives strictly from loaded users (no hardcoded 2023/2024/2026)
     const yearSelect = screen.getByRole('combobox', { name: /Filter by year/i });
@@ -2264,7 +2269,7 @@ describe('Admin View', () => {
 
     // Dedicated summary cards replace inline count; row omits redundant ● Active bullet badge
     expect(screen.getByText('Active Members')).toBeInTheDocument();
-    expect(screen.getByText('Alumni / Inactive')).toBeInTheDocument();
+    expect(screen.getByText('Alumni')).toBeInTheDocument();
     const zhaoRow = document.getElementById('lab-member-stu-zhao');
     expect(within(zhaoRow).queryByText(/● Active/)).not.toBeInTheDocument();
 
@@ -2543,10 +2548,10 @@ describe('Admin View', () => {
     renderApp(['/admin/settings']);
 
     expect(await screen.findByText('Zhao Lei')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '+ Add Member' }));
+    await user.click(screen.getByRole('button', { name: '+ Invite Member' }));
     await user.type(screen.getByLabelText('Full Name'), 'Song Mei');
     await user.type(screen.getByLabelText('School Email'), 'song.mei@zjnu.edu.cn');
-    await user.click(screen.getByRole('button', { name: 'Create Member' }));
+    await user.click(screen.getByRole('button', { name: 'Create Invite' }));
 
     const modal = await screen.findByRole('dialog');
     const copyMsgBtn = within(modal).getByRole('button', { name: 'Copy login message' });
@@ -2871,6 +2876,7 @@ describe('Admin View', () => {
 
   it('recovers from corrupted/empty localStorage and clamps sidebar widths safely', () => {
     window.localStorage.clear();
+    window.localStorage.setItem('labplatform_locale', 'en');
     expect(loadSidebarPrefs()).toEqual({ collapsed: false, width: DEFAULT_SIDEBAR_WIDTH });
 
     window.localStorage.setItem(SIDEBAR_STORAGE_KEY, '{not-valid-json');
@@ -3105,22 +3111,22 @@ describe('Admin View', () => {
     });
 
     renderApp(['/admin/settings']);
-    const addBtn = await screen.findByRole('button', { name: '+ Add Member' });
+    const addBtn = await screen.findByRole('button', { name: '+ Invite Member' });
     await user.click(addBtn);
 
-    const dialog = await screen.findByRole('dialog', { name: 'Add Lab Member' });
+    const dialog = await screen.findByRole('dialog', { name: 'Invite Lab Member' });
     const nameInput = within(dialog).getByLabelText('Full Name');
     expect(nameInput).toHaveFocus();
 
     // Validation error stays local inside modal
-    await user.click(within(dialog).getByRole('button', { name: 'Create Member' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create Invite' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Full name and school email are required.',
     );
 
     // Tab cycles inside dialog (from Cancel back to close X button)
     const cancelBtn = within(dialog).getByRole('button', { name: 'Cancel' });
-    const closeBtn = within(dialog).getByRole('button', { name: 'Close Add Lab Member dialog' });
+    const closeBtn = within(dialog).getByRole('button', { name: 'Close Invite Lab Member dialog' });
     cancelBtn.focus();
     await user.tab();
     expect(closeBtn).toHaveFocus();
@@ -3191,6 +3197,7 @@ describe('Admin View', () => {
 
   it('manages peek panel focus, honors defaultPrevented Escape, aligns Stage label, and supports right-edge resize persistence', async () => {
     window.localStorage.clear();
+    window.localStorage.setItem('labplatform_locale', 'en');
     const user = userEvent.setup();
     global.fetch = vi.fn(async (input) => {
       const url = new URL(String(input), 'http://localhost');
@@ -3593,5 +3600,56 @@ describe('Admin View', () => {
       }
       nowSpy.mockRestore();
     }
+  });
+
+  it('separates Invited members from Active and keeps password-reset active members in Active', async () => {
+    const users = [
+      makeAdmin(),
+      {
+        ...ROSTER_USERS[1],
+        id: 'stu-reset-active',
+        name: 'Reset Active',
+        email: 'reset.active@zjnu.edu.cn',
+        must_change_password: true,
+        password_updated_at: null,
+        activated_at: '2025-09-01T08:00:00Z',
+      },
+      {
+        ...ROSTER_USERS[2],
+        id: 'stu-invited',
+        name: 'Pending Student',
+        email: 'pending@zjnu.edu.cn',
+        must_change_password: true,
+        password_updated_at: null,
+        activated_at: null,
+      },
+      ROSTER_USERS[3],
+    ];
+
+    global.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/auth/me') return jsonResponse(makeAdmin());
+      if (url.pathname === '/api/v1/admin/users') return jsonResponse(users);
+      return jsonResponse({ detail: `Unhandled ${url.pathname}` }, { status: 404 });
+    });
+
+    renderApp(['/admin/settings']);
+
+    expect(await screen.findByText('Reset Active')).toBeInTheDocument();
+    expect(screen.getByText('Pending Student')).toBeInTheDocument();
+
+    // Dedicated Invited heading and Pending first sign-in badge render
+    expect(screen.getByRole('heading', { name: 'Invited' })).toBeInTheDocument();
+    expect(screen.getByText('Pending first sign-in and password setup')).toBeInTheDocument();
+
+    // Invited row shows Re-issue Code and Pending first sign-in badge
+    const invitedRow = document.getElementById('lab-member-stu-invited');
+    expect(within(invitedRow).getByText('Pending first sign-in')).toBeInTheDocument();
+    expect(within(invitedRow).getByRole('button', { name: 'Re-issue Code' })).toBeInTheDocument();
+
+    // Active member with must_change_password=true and non-null activated_at stays in Active
+    const resetActiveRow = document.getElementById('lab-member-stu-reset-active');
+    expect(within(resetActiveRow).queryByText('Pending first sign-in')).not.toBeInTheDocument();
+    expect(within(resetActiveRow).getByRole('button', { name: 'Reset Password' })).toBeInTheDocument();
   });
 });

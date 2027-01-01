@@ -4,6 +4,7 @@ import { meApi } from '../../api/me.js';
 import { UserAvatar } from '../../components/AccountMenu.jsx';
 import StatusPill from '../../components/StatusPill.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useI18n } from '../../i18n/I18nContext.jsx';
 import {
   formatTimestamp,
   formatWeekDateRange,
@@ -144,15 +145,19 @@ function snapshotFromReport(report) {
       status: 'ON_TRACK',
       overallText: '',
       shareWithTeammates: false,
+      visibility: 'ADMINS',
       nextGoalText: '',
       blockerText: '',
       projectBlocks: [],
     };
   }
+  const visibility =
+    report.visibility || (report.share_with_teammates ? 'TEAMMATES' : 'ADMINS');
   return {
     status: report.status || 'ON_TRACK',
     overallText: report.overall_text || '',
-    shareWithTeammates: Boolean(report.share_with_teammates),
+    shareWithTeammates: visibility === 'TEAMMATES',
+    visibility,
     nextGoalText: report.next_goal_text || '',
     blockerText: report.blocker_text || '',
     projectBlocks: (report.project_updates || []).map((pu) => ({
@@ -184,6 +189,7 @@ function isFormDirty(form, baseline) {
   if (!baseline) return false;
   if (form.status !== baseline.status) return true;
   if (form.overallText !== baseline.overallText) return true;
+  if ((form.visibility || 'ADMINS') !== (baseline.visibility || 'ADMINS')) return true;
   if (Boolean(form.shareWithTeammates) !== Boolean(baseline.shareWithTeammates)) return true;
   if (form.nextGoalText !== baseline.nextGoalText) return true;
   if (form.status === 'NEED_PI' && form.blockerText !== baseline.blockerText) return true;
@@ -204,6 +210,7 @@ function isFormDirty(form, baseline) {
 
 export default function WeekWorkspace() {
   const { user, isAlumni } = useAuth();
+  const { locale, t } = useI18n();
   const userId = user?.id || null;
   const { weekKey: paramWeekKey } = useParams();
   const navigate = useNavigate();
@@ -232,6 +239,7 @@ export default function WeekWorkspace() {
   const [status, setStatus] = useState('ON_TRACK');
   const [overallText, setOverallText] = useState('');
   const [shareWithTeammates, setShareWithTeammates] = useState(false);
+  const [visibility, setVisibility] = useState('ADMINS');
   const [nextGoalText, setNextGoalText] = useState('');
   const [blockerText, setBlockerText] = useState('');
   const [projectBlocks, setProjectBlocks] = useState([]);
@@ -361,6 +369,16 @@ export default function WeekWorkspace() {
                 typeof stored.shareWithTeammates === 'boolean'
                   ? stored.shareWithTeammates
                   : baseline.shareWithTeammates,
+              visibility:
+                stored.visibility === 'PRIVATE' ||
+                stored.visibility === 'ADMINS' ||
+                stored.visibility === 'TEAMMATES'
+                  ? stored.visibility
+                  : typeof stored.shareWithTeammates === 'boolean'
+                    ? stored.shareWithTeammates
+                      ? 'TEAMMATES'
+                      : 'ADMINS'
+                    : baseline.visibility,
               nextGoalText:
                 typeof stored.nextGoalText === 'string'
                   ? stored.nextGoalText
@@ -384,6 +402,7 @@ export default function WeekWorkspace() {
         setStatus(initial.status);
         setOverallText(initial.overallText);
         setShareWithTeammates(Boolean(initial.shareWithTeammates));
+        setVisibility(initial.visibility || (initial.shareWithTeammates ? 'TEAMMATES' : 'ADMINS'));
         setNextGoalText(initial.nextGoalText);
         setBlockerText(initial.blockerText);
         setProjectBlocks(initial.projectBlocks);
@@ -414,11 +433,12 @@ export default function WeekWorkspace() {
       status,
       overallText,
       shareWithTeammates,
+      visibility,
       nextGoalText,
       blockerText,
       projectBlocks,
     }),
-    [status, overallText, shareWithTeammates, nextGoalText, blockerText, projectBlocks],
+    [status, overallText, shareWithTeammates, visibility, nextGoalText, blockerText, projectBlocks],
   );
 
   const isDirty = useMemo(
@@ -730,7 +750,8 @@ export default function WeekWorkspace() {
     setFieldErrors({});
     const payload = {
       overall_text: trimmedOverall,
-      share_with_teammates: Boolean(shareWithTeammates),
+      share_with_teammates: visibility === 'TEAMMATES',
+      visibility,
       next_goal_text: nextGoalText.trim() || null,
       status,
       blocker_text: status === 'NEED_PI' ? trimmedBlocker : null,
@@ -757,6 +778,7 @@ export default function WeekWorkspace() {
       setStatus(savedSnap.status);
       setOverallText(savedSnap.overallText);
       setShareWithTeammates(savedSnap.shareWithTeammates);
+      setVisibility(savedSnap.visibility);
       setNextGoalText(savedSnap.nextGoalText);
       setBlockerText(savedSnap.blockerText);
       setProjectBlocks(savedSnap.projectBlocks);
@@ -791,18 +813,18 @@ export default function WeekWorkspace() {
   if (!resolvedWeekKey) {
     return (
       <div className="space-y-4">
-        <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">Weekly Reports</h2>
+        <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">{t('nav.reports')}</h2>
         <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
-          No weeks are available yet. Once a reporting period opens, your weekly workspace will appear here.
+          {t('student.noWeeksAvailable')}
         </section>
       </div>
     );
   }
 
   const shortLabel = weekShortLabel(resolvedWeekKey);
-  const longLabel = weekLongLabel(resolvedWeekKey);
+  const longLabel = weekLongLabel(resolvedWeekKey, locale);
   const dateRange = weekDetail
-    ? formatWeekDateRange(weekDetail.week_start, weekDetail.week_end)
+    ? formatWeekDateRange(weekDetail.week_start, weekDetail.week_end, locale)
     : '';
   const report = weekDetail?.report || null;
   const feedbackList = report?.feedback || [];
@@ -831,7 +853,11 @@ export default function WeekWorkspace() {
           {report?.seen_by_admin && (
             <StatusPill
               status={report.edited_after_seen ? 'EDITED' : 'SEEN'}
-              label={report.edited_after_seen ? 'Edited after seen' : 'Seen'}
+              label={
+                report.edited_after_seen
+                  ? t('student.editedAfterSeen')
+                  : t('status.SEEN')
+              }
             />
           )}
           {!readOnly && report?.status === 'NEED_PI' && report?.request_resolved && (
@@ -851,15 +877,15 @@ export default function WeekWorkspace() {
         >
           <div className="flex items-center gap-2">
             <span className="px-2 py-0.5 rounded-full bg-white border border-[#f5d7a3] font-semibold">
-              Reminder
+              {t('status.REMINDER')}
             </span>
             <span>
-              Lab admins sent a reminder for {longLabel}. Please submit your update when ready.
+              {t('student.reminderBanner', { week: longLabel })}
             </span>
           </div>
           {weekDetail?.reminded_at && (
             <span className="text-[#9a5b08]/80 whitespace-nowrap">
-              {formatTimestamp(weekDetail.reminded_at)}
+              {formatTimestamp(weekDetail.reminded_at, locale)}
             </span>
           )}
         </div>
@@ -867,7 +893,7 @@ export default function WeekWorkspace() {
 
       {isHydrating ? (
         <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
-          Loading {longLabel}...
+          {t('student.loadingWeek', { week: longLabel })}
         </section>
       ) : loadError ? (
         <section className="bg-white rounded-xl border border-[#e7a9a2] p-6 text-sm text-[#b42318]">
@@ -875,7 +901,7 @@ export default function WeekWorkspace() {
         </section>
       ) : readOnly && !report ? (
         <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
-          No report was submitted for {longLabel}.
+          {t('student.noReportSubmitted', { week: longLabel })}
         </section>
       ) : (
         <div className="space-y-4">
@@ -888,8 +914,8 @@ export default function WeekWorkspace() {
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                Overall Progress
+              <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+                {t('student.overallProgress')}
               </h3>
 
               {readOnly ? (
@@ -901,43 +927,66 @@ export default function WeekWorkspace() {
                   >
                     <AudienceIcon shared={shareWithTeammates} />
                     <span>
-                      {shareWithTeammates ? 'Shared with project teammates' : 'Admins only'}
+                      {shareWithTeammates
+                        ? t('student.sharedWithTeammates')
+                        : t('audience.adminsOnly')}
                     </span>
                   </span>
                   <span
                     id="overall-audience-tooltip"
                     role="tooltip"
-                    className="pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[16rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:translate-y-0 z-20"
+                    className="pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[16rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-xs leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:translate-y-0 z-20"
                   >
                     {shareWithTeammates
-                      ? 'Admins and your project teammates can read this.'
-                      : 'Only lab admins can read this update.'}
+                      ? t('audience.teammatesTooltip')
+                      : t('audience.adminsTooltip')}
                   </span>
                 </span>
               ) : (
                 <div
                   className="flex flex-wrap items-center gap-1.5"
                   role="radiogroup"
-                  aria-label="Overall progress visibility"
+                  aria-label={t('student.overallVisibility')}
                 >
-                  {AUDIENCE_OPTIONS.map((opt) => {
-                    const checked = shareWithTeammates === opt.shared;
-                    const tooltipId = opt.shared
-                      ? 'audience-tooltip-teammates'
-                      : 'audience-tooltip-admins';
-                    const tooltipText = opt.shared
-                      ? 'Admins and your project teammates can read this.'
-                      : 'Only lab admins can read this update.';
+                  {[
+                    {
+                      value: 'PRIVATE',
+                      label: t('audience.privateOnly'),
+                      tooltip: t('audience.privateTooltip'),
+                      id: 'audience-tooltip-private',
+                      shared: false,
+                    },
+                    {
+                      value: 'ADMINS',
+                      label: t('audience.adminsOnly'),
+                      tooltip: t('audience.adminsTooltip'),
+                      id: 'audience-tooltip-admins',
+                      shared: false,
+                    },
+                    {
+                      value: 'TEAMMATES',
+                      label: t('audience.teammates'),
+                      tooltip: t('audience.teammatesTooltip'),
+                      id: 'audience-tooltip-teammates',
+                      shared: true,
+                    },
+                  ].map((opt) => {
+                    const checked = visibility === opt.value;
                     return (
-                      <span key={opt.label} className="relative group inline-flex items-center">
+                      <span key={opt.value} className="relative group inline-flex items-center">
                         <button
                           type="button"
                           role="radio"
                           aria-checked={checked}
-                          aria-describedby={tooltipId}
+                          aria-describedby={opt.id}
                           onClick={() => {
-                            if (shareWithTeammates !== opt.shared) {
-                              setShareWithTeammates(opt.shared);
+                            if (visibility !== opt.value) {
+                              setVisibility(opt.value);
+                              setShareWithTeammates(opt.value === 'TEAMMATES');
+                              if (opt.value === 'PRIVATE' && status === 'NEED_PI') {
+                                setStatus('ON_TRACK');
+                                clearFieldError('blocker');
+                              }
                               setSavedNotice(false);
                             }
                           }}
@@ -951,11 +1000,11 @@ export default function WeekWorkspace() {
                           <span>{opt.label}</span>
                         </button>
                         <span
-                          id={tooltipId}
+                          id={opt.id}
                           role="tooltip"
-                          className="pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[16rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:translate-y-0 z-20"
+                          className="pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[16rem] rounded-lg bg-[#1c2430] px-2.5 py-1.5 text-xs leading-snug text-white shadow-md opacity-0 translate-y-0.5 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:translate-y-0 z-20"
                         >
-                          {tooltipText}
+                          {opt.tooltip}
                         </span>
                       </span>
                     );
@@ -966,7 +1015,7 @@ export default function WeekWorkspace() {
 
             {!readOnly && prevWeekGoal && (
               <p className="pl-2.5 border-l-2 border-[#c7d9ea] text-xs leading-relaxed text-[#515f74] whitespace-pre-wrap">
-                <span className="font-medium text-[#5f6b7a]">Last week&apos;s goal:</span>{' '}
+                <span className="font-medium text-[#5f6b7a]">{t('student.lastWeeksGoal')}</span>{' '}
                 &ldquo;{prevWeekGoal}&rdquo;
               </p>
             )}
@@ -985,10 +1034,10 @@ export default function WeekWorkspace() {
                   setSavedNotice(false);
                   clearFieldError('overall');
                 }}
-                aria-label="Overall Progress"
+                aria-label={t('student.overallProgress')}
                 aria-invalid={Boolean(fieldErrors.overall)}
                 className="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none placeholder:text-[#8a96a8]"
-                placeholder={`What moved forward in ${shortLabel}—and what surprised you or got stuck? (rough notes are fine)`}
+                placeholder={t('student.overallPlaceholder', { week: shortLabel })}
               />
             )}
 
@@ -1002,33 +1051,35 @@ export default function WeekWorkspace() {
               <div
                 className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#eef0f5] text-xs"
                 role="group"
-                aria-label="Weekly report status"
+                aria-label={t('student.reportStatusGroup')}
               >
                 {STATUS_OPTIONS.map((opt) => {
                   const isSelected = status === opt.value;
+                  const disabledNeedPi = opt.value === 'NEED_PI' && visibility === 'PRIVATE';
                   return (
                     <button
                       key={opt.value}
                       type="button"
+                      disabled={disabledNeedPi}
+                      title={disabledNeedPi ? t('audience.privateNeedPiHint') : undefined}
                       aria-pressed={isSelected}
                       onClick={() => {
+                        if (disabledNeedPi) return;
                         setStatus(opt.value);
                         setSavedNotice(false);
                         if (opt.value !== 'NEED_PI') {
                           clearFieldError('blocker');
                         }
                       }}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition-colors cursor-pointer ${
-                        isSelected
-                          ? opt.activeClass
-                          : 'bg-white text-[#515f74] border-[#e2e6ee] hover:border-[#b5c2d4]'
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition-colors ${
+                        disabledNeedPi
+                          ? 'opacity-45 cursor-not-allowed bg-[#f4f6fa] text-[#8a96a8] border-[#e2e6ee]'
+                          : isSelected
+                            ? `${opt.activeClass} cursor-pointer`
+                            : 'bg-white text-[#515f74] border-[#e2e6ee] hover:border-[#b5c2d4] cursor-pointer'
                       }`}
                     >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${isSelected ? opt.dotClass : 'bg-[#aeb7c4]'}`}
-                        aria-hidden="true"
-                      />
-                      <span>{opt.label}</span>
+                      <span>{t(`status.${opt.value}`)}</span>
                     </button>
                   );
                 })}
@@ -1039,7 +1090,7 @@ export default function WeekWorkspace() {
               (readOnly ? (
                 blockerText ? (
                   <div className="rounded-lg border border-[#f5c2bc] bg-[#fffaf8] px-3 py-2 text-xs text-[#b42318]">
-                    <span className="font-semibold">Needed from PI / lab admins:</span>{' '}
+                    <span className="font-semibold">{t('student.neededFromPi')}</span>{' '}
                     {blockerText}
                   </div>
                 ) : null
@@ -1050,9 +1101,9 @@ export default function WeekWorkspace() {
                       htmlFor={blockerId}
                       className="block text-xs font-medium text-[#b42318]"
                     >
-                      Decision or help needed from PI / lab admins
+                      {t('student.blockerLabel')}
                     </label>
-                    <span className="text-[11px] text-[#8a96a8]">Private — admins only</span>
+                    <span className="text-xs text-[#8a96a8]">{t('audience.privateBlocker')}</span>
                   </div>
                   <AutoGrowTextarea
                     ref={blockerRef}
@@ -1065,7 +1116,7 @@ export default function WeekWorkspace() {
                       clearFieldError('blocker');
                     }}
                     aria-invalid={Boolean(fieldErrors.blocker)}
-                    placeholder="What's the exact question or decision you need help with from the PI / lab admins?"
+                    placeholder={t('student.blockerPlaceholder')}
                     className="w-full rounded-lg border border-[#e7a9a2] bg-[#fffaf8] px-3 py-2 text-xs leading-relaxed text-[#1c2430] focus:outline-none focus:border-[#b42318] resize-none placeholder:text-[#a87c78]"
                   />
                   {fieldErrors.blocker && (
@@ -1081,10 +1132,10 @@ export default function WeekWorkspace() {
           {(!readOnly || nextGoalText) && (
             <section className="bg-white rounded-xl border border-[#e2e6ee] focus-within:border-[#9fb0c7] transition-colors p-5 sm:p-6 space-y-2.5">
               <div className="flex items-baseline justify-between gap-2">
-                <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                  Next Week&apos;s Goal
+                <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+                  {t('student.nextWeeksGoal')}
                 </h3>
-                {!readOnly && <span className="text-xs text-[#8a96a8]">Optional</span>}
+                {!readOnly && <span className="text-xs text-[#8a96a8]">{t('student.optional')}</span>}
               </div>
               {readOnly ? (
                 <p className="text-sm leading-relaxed text-[#1c2430] whitespace-pre-wrap">
@@ -1098,9 +1149,9 @@ export default function WeekWorkspace() {
                     setNextGoalText(e.target.value);
                     setSavedNotice(false);
                   }}
-                  aria-label="Next Week's Goal"
+                  aria-label={t('student.nextWeeksGoal')}
                   className="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none placeholder:text-[#8a96a8]"
-                  placeholder="What's the main thing to finish next week, and what does 'done' look like?"
+                  placeholder={t('student.nextGoalPlaceholder')}
                 />
               )}
             </section>
@@ -1127,7 +1178,7 @@ export default function WeekWorkspace() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <h3 className="text-[15px] font-semibold text-[#194d79] tracking-tight">
+                    <h3 className="text-base font-semibold text-[#194d79] tracking-tight">
                       {blk.project_title}
                     </h3>
                     {readOnly ? (
@@ -1154,7 +1205,7 @@ export default function WeekWorkspace() {
                         {(!blk.stage_id ||
                           !stageOptions.some((s) => s.id === blk.stage_id)) && (
                           <option value={blk.stage_id || ''}>
-                            {blk.stage_label || 'No stage'}
+                            {blk.stage_label || t('student.noStage')}
                           </option>
                         )}
                         {stageOptions.map((s) => (
@@ -1171,7 +1222,7 @@ export default function WeekWorkspace() {
                       onClick={() => removeProjectBlock(blk.project_id)}
                       className="text-xs text-[#8a96a8] hover:text-[#1c2430] cursor-pointer"
                     >
-                      Remove
+                      {t('common.remove')}
                     </button>
                   )}
                 </div>
@@ -1191,10 +1242,10 @@ export default function WeekWorkspace() {
                     onChange={(e) =>
                       updateProjectBlock(blk.project_id, { body_text: e.target.value })
                     }
-                    aria-label={`Notes for ${blk.project_title}`}
+                    aria-label={t('student.notesForProject', { project: blk.project_title })}
                     aria-invalid={Boolean(blockError)}
                     className="w-full text-sm leading-relaxed text-[#1c2430] bg-transparent focus:outline-none resize-none placeholder:text-[#8a96a8]"
-                    placeholder={`What actually changed on ${blk.project_title} this week, or what's still unclear?`}
+                    placeholder={t('student.projectUpdatePlaceholder', { project: blk.project_title })}
                   />
                 )}
 
@@ -1217,11 +1268,11 @@ export default function WeekWorkspace() {
                   aria-expanded={availableActiveProjects.length > 1 ? showProjectPicker : undefined}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-[#c7d9ea] bg-white text-xs font-medium text-[#194d79] hover:border-[#194d79] hover:bg-[#eef4f9]/60 transition cursor-pointer"
                 >
-                  + Add project update
+                  {t('student.addProjectUpdate')}
                 </button>
                 {projectBlocks.length === 0 && (
                   <span className="text-xs text-[#8a96a8]">
-                    Optional: attach notes tied to a specific project.
+                    {t('student.optionalProjectHint')}
                   </span>
                 )}
               </div>
@@ -1234,13 +1285,13 @@ export default function WeekWorkspace() {
                   }}
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-[#515f74]">Choose a project</span>
+                    <span className="font-medium text-[#515f74]">{t('student.chooseProject')}</span>
                     <button
                       type="button"
                       onClick={() => setShowProjectPicker(false)}
                       className="text-[#8a96a8] hover:text-[#1c2430] cursor-pointer"
                     >
-                      Cancel
+                      {t('common.cancel')}
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -1269,10 +1320,12 @@ export default function WeekWorkspace() {
                 </span>
               ) : isDirty ? (
                 <span className="font-medium text-[#9a5b08]">
-                  Unsaved changes
+                  {t('common.unsavedChanges')}
                 </span>
               ) : savedAt ? (
-                <span className="text-[#515f74]">Saved {formatTimestamp(savedAt)}</span>
+                <span className="text-[#515f74]">
+                  {t('student.savedAt', { time: formatTimestamp(savedAt, locale) })}
+                </span>
               ) : null}
 
               <button
@@ -1282,10 +1335,10 @@ export default function WeekWorkspace() {
                 className="academic-blue px-4 py-2 rounded-full font-medium transition cursor-pointer disabled:opacity-60"
               >
                 {saving
-                  ? 'Saving...'
+                  ? t('common.saving')
                   : savedNotice && !isDirty
-                    ? `✓ ${shortLabel} Saved`
-                    : `Save ${shortLabel} Update`}
+                    ? t('student.weekSaved', { week: shortLabel })
+                    : t('student.saveWeekUpdate', { week: shortLabel })}
               </button>
             </div>
           )}
@@ -1295,10 +1348,10 @@ export default function WeekWorkspace() {
             <div className="pt-5 border-t border-[#e2e6ee]">
               <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-                    Feedback
+                  <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+                    {t('student.feedback')}
                   </h3>
-                  <span className="text-xs text-[#8a96a8]">Private — admins &amp; you</span>
+                  <span className="text-xs text-[#8a96a8]">{t('student.privateAdminsAndYou')}</span>
                 </div>
                 <div className="divide-y divide-[#eef0f5] -my-2">
                   {feedbackList.map((fb) => (
@@ -1310,7 +1363,7 @@ export default function WeekWorkspace() {
                       <div className="flex-1 min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="font-semibold text-[#1c2430]">{fb.author_name}</span>
-                          <span className="text-[#8a96a8]">{formatTimestamp(fb.created_at)}</span>
+                          <span className="text-[#8a96a8]">{formatTimestamp(fb.created_at, locale)}</span>
                         </div>
                         <p className="text-sm text-[#1c2430] leading-relaxed whitespace-pre-wrap">
                           {fb.body_text}

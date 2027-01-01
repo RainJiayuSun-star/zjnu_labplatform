@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { authApi } from '../../api/auth.js';
 import { meApi } from '../../api/me.js';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useI18n } from '../../i18n/I18nContext.jsx';
 import { UserAvatar } from '../../components/AccountMenu.jsx';
 import { ChevronIcon } from '../../components/Timeline.jsx';
 
@@ -13,11 +14,11 @@ const DEGREE_TRACK_OPTIONS = [
   'Visiting / Postdoc',
 ];
 
-function formatDate(iso) {
-  if (!iso) return 'Not updated yet';
+function formatDate(iso, locale, t) {
+  if (!iso) return t('settings.notUpdatedYet');
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return 'Recently updated';
-  return date.toLocaleDateString('en-US', {
+  if (Number.isNaN(date.getTime())) return t('settings.recentlyUpdated');
+  return date.toLocaleDateString(locale === 'zh-CN' ? 'zh-CN' : 'en-US', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -32,6 +33,7 @@ function parseOptionalYear(raw) {
 }
 
 export default function AccountSettingsPage() {
+  const { t, locale } = useI18n();
   const { user, isAdmin, isAlumni, canEditAcademic, logout, refreshMe, setUser } = useAuth();
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
@@ -83,7 +85,7 @@ export default function AccountSettingsPage() {
 
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setProfileError('Display name cannot be empty.');
+      setProfileError(t('settings.displayNameEmpty'));
       return;
     }
 
@@ -98,9 +100,9 @@ export default function AccountSettingsPage() {
     try {
       const updated = await authApi.updateProfile(payload);
       setUser(updated);
-      setProfileMessage('Profile saved.');
+      setProfileMessage(t('settings.profileSaved'));
     } catch (err) {
-      setProfileError(err?.message || 'Unable to save profile changes.');
+      setProfileError(err?.message || t('settings.unableToSaveProfile'));
     } finally {
       setProfileSaving(false);
     }
@@ -117,7 +119,7 @@ export default function AccountSettingsPage() {
       await authApi.uploadAvatar(file);
       await refreshMe();
     } catch (err) {
-      setAvatarError(err?.message || 'Unable to upload profile photo.');
+      setAvatarError(err?.message || t('settings.unableToUploadPhoto'));
     } finally {
       setAvatarUploading(false);
     }
@@ -130,15 +132,15 @@ export default function AccountSettingsPage() {
     setPasswordError('');
 
     if (!currentPassword) {
-      setPasswordError('Enter your current password.');
+      setPasswordError(t('settings.enterCurrentPassword'));
       return;
     }
     if (newPassword.trim().length < 8) {
-      setPasswordError('New password must be at least 8 non-blank characters.');
+      setPasswordError(t('settings.newPasswordMinLength'));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPasswordError('New passwords do not match.');
+      setPasswordError(t('settings.passwordsDoNotMatch'));
       return;
     }
 
@@ -153,9 +155,9 @@ export default function AccountSettingsPage() {
       setNewPassword('');
       setConfirmPassword('');
       setShowPasswordForm(false);
-      setPasswordMessage('Password updated.');
+      setPasswordMessage(t('settings.passwordUpdated'));
     } catch (err) {
-      setPasswordError(err?.message || 'Unable to update password.');
+      setPasswordError(err?.message || t('settings.unableToUpdatePassword'));
     } finally {
       setPasswordSaving(false);
     }
@@ -175,7 +177,7 @@ export default function AccountSettingsPage() {
       document.body.removeChild(anchor);
       setTimeout(() => URL.revokeObjectURL?.(url), 1000);
     } catch (err) {
-      setExportError(err?.message || 'Unable to download your lab history.');
+      setExportError(err?.message || t('settings.unableToDownloadHistory'));
     } finally {
       setExporting(false);
     }
@@ -194,13 +196,13 @@ export default function AccountSettingsPage() {
             to={backPath}
             className="text-xs font-medium text-[#376593] hover:text-[#194d79]"
           >
-            ← Back to {isAdmin ? 'Reports' : 'Weekly Reports'}
+            ← {isAdmin ? t('nav.backToReports') : t('nav.backToWorkspace')}
           </Link>
         </div>
 
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h1 className="text-2xl font-semibold tracking-tight text-[#194d79]">
-            Account Settings
+            {t('settings.accountTitle')}
           </h1>
           <span
             className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
@@ -211,7 +213,7 @@ export default function AccountSettingsPage() {
                   : 'bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea]'
             }`}
           >
-            {isAlumni ? 'Alumni Account' : isAdmin ? 'Administrator Account' : 'Student Account'}
+            {isAlumni ? t('settings.alumniAccount') : isAdmin ? t('settings.adminAccount') : t('settings.studentAccount')}
           </span>
         </div>
 
@@ -244,7 +246,7 @@ export default function AccountSettingsPage() {
               onClick={() => fileInputRef.current?.click()}
               className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-[#fcfcfd] text-[#376593] font-medium hover:border-[#376593] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {avatarUploading ? 'Uploading...' : 'Change Photo'}
+              {avatarUploading ? t('settings.uploading') : t('settings.changePhoto')}
             </button>
             {avatarError && <p className="text-xs text-[#b42318]">{avatarError}</p>}
           </div>
@@ -253,7 +255,7 @@ export default function AccountSettingsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1">
             <label htmlFor="account-display-name" className="block font-medium text-[#515f74]">
-              Display Name
+              {t('settings.displayName')}
             </label>
             <input
               id="account-display-name"
@@ -266,14 +268,14 @@ export default function AccountSettingsPage() {
           </div>
 
           <div className="space-y-1">
-            <span className="block font-medium text-[#515f74]">Account Type</span>
+            <span className="block font-medium text-[#515f74]">{t('settings.accountType')}</span>
             <div className="w-full rounded-lg border border-[#e2e6ee] bg-[#f4f7fb] px-3 py-2 text-xs text-[#194d79] font-medium flex items-center justify-between gap-2">
-              <span>{isAlumni ? 'Alumni' : isAdmin ? 'Administrator' : 'Student'}</span>
+              <span>{isAlumni ? t('account.alumni') : isAdmin ? t('account.administrator') : t('account.student')}</span>
               {!isAlumni && isAdmin && user.participates_in_reports && (
-                <span className="text-[#515f74] font-normal">Also reports weekly</span>
+                <span className="text-[#515f74] font-normal">{t('settings.alsoReportsWeekly')}</span>
               )}
               {isAlumni && (
-                <span className="text-[#515f74] font-normal">Read-only archive</span>
+                <span className="text-[#515f74] font-normal">{t('settings.readOnlyArchive')}</span>
               )}
             </div>
           </div>
@@ -282,7 +284,7 @@ export default function AccountSettingsPage() {
             <>
               <div className="space-y-1">
                 <label htmlFor="account-enrolled-year" className="block font-medium text-[#515f74]">
-                  Enrollment Year
+                  {t('settings.enrollmentYear')}
                 </label>
                 <input
                   id="account-enrolled-year"
@@ -299,7 +301,7 @@ export default function AccountSettingsPage() {
 
               <div className="space-y-1">
                 <label htmlFor="account-cohort-year" className="block font-medium text-[#515f74]">
-                  Class / Graduation Year
+                  {t('settings.cohortYear')}
                 </label>
                 <input
                   id="account-cohort-year"
@@ -316,7 +318,7 @@ export default function AccountSettingsPage() {
 
               <div className="space-y-1 sm:col-span-2">
                 <label htmlFor="account-degree-track" className="block font-medium text-[#515f74]">
-                  Program / Track
+                  {t('settings.programTrack')}
                 </label>
                 <div className="relative inline-flex items-center w-full">
                   <select
@@ -326,7 +328,7 @@ export default function AccountSettingsPage() {
                     disabled={isAlumni || profileSaving}
                     className="appearance-none w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] pl-3 pr-8 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] disabled:bg-[#f4f6fa] disabled:text-[#8a96a8] disabled:cursor-not-allowed"
                   >
-                    <option value="">Select program or track</option>
+                    <option value="">{t('settings.selectProgramTrack')}</option>
                     {trackOptions.map((option) => (
                       <option key={option} value={option}>
                         {option}
@@ -359,7 +361,7 @@ export default function AccountSettingsPage() {
             disabled={isAlumni || profileSaving}
             className="academic-blue px-4 py-2 rounded-lg font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {profileSaving ? 'Saving...' : 'Save Changes'}
+            {profileSaving ? t('common.saving') : t('settings.saveChanges')}
           </button>
         </div>
       </form>
@@ -367,27 +369,27 @@ export default function AccountSettingsPage() {
       {/* Sign-in Methods & Security */}
       <section className="bg-white rounded-xl border border-[#e2e6ee] divide-y divide-[#eef0f5] text-xs overflow-hidden">
         <div className="px-6 py-4 bg-[#fcfcfd]">
-          <h2 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-            Sign-in Methods &amp; Security
+          <h2 className="text-base font-semibold text-[#1c2430] tracking-tight">
+            {t('settings.signInSecurity')}
           </h2>
         </div>
 
         <div className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="font-medium text-[#1c2430]">School Email</div>
+            <div className="font-medium text-[#1c2430]">{t('auth.email')}</div>
             <div className="text-[#515f74] mt-0.5">{user.email}</div>
           </div>
           <span className="px-2 py-0.5 rounded-full bg-[#eaf6ee] text-[#1f6b3b] font-medium">
-            Primary
+            {t('settings.primary')}
           </span>
         </div>
 
         <div className="px-6 py-3.5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="font-medium text-[#1c2430]">Password</div>
+              <div className="font-medium text-[#1c2430]">{t('auth.password')}</div>
               <div className="text-[#515f74] mt-0.5">
-                Last updated: {formatDate(user.password_updated_at)}
+                {t('settings.lastUpdated', { date: formatDate(user.password_updated_at, locale, t) })}
               </div>
             </div>
             <button
@@ -400,7 +402,7 @@ export default function AccountSettingsPage() {
               }}
               className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-[#fcfcfd] text-[#376593] font-medium hover:border-[#376593] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {showPasswordForm ? 'Cancel' : 'Change Password'}
+              {showPasswordForm ? t('common.cancel') : t('settings.changePassword')}
             </button>
           </div>
 
@@ -412,7 +414,7 @@ export default function AccountSettingsPage() {
             <form onSubmit={handlePasswordSave} className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div className="space-y-1 sm:col-span-2">
                 <label htmlFor="account-current-password" className="block font-medium text-[#515f74]">
-                  Current Password
+                  {t('settings.currentPassword')}
                 </label>
                 <input
                   id="account-current-password"
@@ -426,7 +428,7 @@ export default function AccountSettingsPage() {
               </div>
               <div className="space-y-1">
                 <label htmlFor="account-new-password" className="block font-medium text-[#515f74]">
-                  New Password
+                  {t('settings.newPassword')}
                 </label>
                 <input
                   id="account-new-password"
@@ -441,7 +443,7 @@ export default function AccountSettingsPage() {
               </div>
               <div className="space-y-1">
                 <label htmlFor="account-confirm-password" className="block font-medium text-[#515f74]">
-                  Confirm New Password
+                  {t('settings.confirmNewPassword')}
                 </label>
                 <input
                   id="account-confirm-password"
@@ -470,7 +472,7 @@ export default function AccountSettingsPage() {
                   disabled={passwordSaving}
                   className="academic-blue px-3.5 py-1.5 rounded-lg font-medium transition cursor-pointer disabled:opacity-60"
                 >
-                  {passwordSaving ? 'Updating...' : 'Update Password'}
+                  {passwordSaving ? t('settings.updating') : t('dialogs.updatePassword')}
                 </button>
               </div>
             </form>
@@ -482,18 +484,18 @@ export default function AccountSettingsPage() {
       <section className="bg-white rounded-xl border border-[#e2e6ee] px-6 py-4 space-y-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-              Lab History Export
+            <h2 className="text-base font-semibold text-[#1c2430] tracking-tight">
+              {t('settings.labHistoryExport')}
             </h2>
             <p className="text-[#515f74] mt-0.5">
-              Download your weekly reports, project updates, and PI feedback as a portable archive.
+              {t('settings.exportDesc')}
             </p>
           </div>
 
           <div className="flex items-center gap-2">
             <div className="relative inline-flex items-center">
               <select
-                aria-label="Export format"
+                aria-label={t('settings.exportFormat')}
                 value={exportFormat}
                 onChange={(e) => setExportFormat(e.target.value)}
                 disabled={exporting}
@@ -513,7 +515,7 @@ export default function AccountSettingsPage() {
               disabled={exporting}
               className="px-3.5 py-2 rounded-lg border border-[#c7d9ea] bg-[#eef4f9] text-[#194d79] font-medium hover:bg-[#e1ecf6] transition cursor-pointer disabled:opacity-60"
             >
-              {exporting ? 'Preparing...' : 'Download my history'}
+              {exporting ? t('common.loading') : t('settings.downloadHistory')}
             </button>
           </div>
         </div>
@@ -530,15 +532,15 @@ export default function AccountSettingsPage() {
       {/* Session / Sign Out */}
       <section className="bg-white rounded-xl border border-[#e2e6ee] px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div>
-          <h2 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">Session</h2>
-          <p className="text-[#515f74] mt-0.5">Sign out of this device.</p>
+          <h2 className="text-base font-semibold text-[#1c2430] tracking-tight">{t('settings.sessionTitle')}</h2>
+          <p className="text-[#515f74] mt-0.5">{t('settings.sessionDesc')}</p>
         </div>
         <button
           type="button"
           onClick={handleSignOut}
           className="px-4 py-2 rounded-lg border border-[#e7a9a2] bg-[#fffaf8] text-[#b42318] font-medium hover:bg-[#fdecea] transition cursor-pointer"
         >
-          Sign out
+          {t('account.signOut')}
         </button>
       </section>
       </div>

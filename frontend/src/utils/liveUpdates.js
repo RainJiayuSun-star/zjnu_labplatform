@@ -38,6 +38,8 @@ export function buildWeekOverviewFingerprint(overview) {
 
   return JSON.stringify([
     overview.week_key || '',
+    overview.is_waived ? 1 : 0,
+    overview.waived_note || '',
     Number(counts.submitted ?? 0),
     Number(counts.expected ?? 0),
     rows,

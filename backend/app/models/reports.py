@@ -24,6 +24,12 @@ class ReportStatus(str, enum.Enum):
     NEED_PI = "NEED_PI"
 
 
+class ReportVisibility(str, enum.Enum):
+    PRIVATE = "PRIVATE"
+    ADMINS = "ADMINS"
+    TEAMMATES = "TEAMMATES"
+
+
 class WeeklyReport(Base):
     __tablename__ = "weekly_reports"
     __table_args__ = (
@@ -41,6 +47,13 @@ class WeeklyReport(Base):
     overall_text: Mapped[str] = mapped_column(Text, nullable=False)
     share_with_teammates: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
+    )
+    visibility: Mapped[ReportVisibility] = mapped_column(
+        SAEnum(ReportVisibility, name="report_visibility"),
+        nullable=False,
+        default=ReportVisibility.ADMINS,
+        server_default="ADMINS",
+        index=True,
     )
     next_goal_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[ReportStatus] = mapped_column(
@@ -136,5 +149,18 @@ class ReportReminder(Base):
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class WaivedWeek(Base):
+    __tablename__ = "waived_weeks"
+
+    week_key: Mapped[str] = mapped_column(Text, primary_key=True, nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    waived_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    waived_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

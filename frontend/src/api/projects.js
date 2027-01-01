@@ -68,10 +68,36 @@ export const projectsApi = {
     );
   },
 
+  updateMemberRole(projectId, userId, memberRole) {
+    return apiRequest(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`,
+      {
+        method: 'PATCH',
+        body: { member_role: memberRole },
+      },
+    );
+  },
+
   demote(projectId, payload = {}) {
     return apiRequest(`/api/v1/admin/projects/${encodeURIComponent(projectId)}/demote`, {
       method: 'POST',
       body: payload,
+    });
+  },
+
+  listMyInvitations() {
+    return apiRequest('/api/v1/me/invitations');
+  },
+
+  acceptInvitation(projectId) {
+    return apiRequest(`/api/v1/projects/${encodeURIComponent(projectId)}/invitation/accept`, {
+      method: 'POST',
+    });
+  },
+
+  declineInvitation(projectId) {
+    return apiRequest(`/api/v1/projects/${encodeURIComponent(projectId)}/invitation/decline`, {
+      method: 'POST',
     });
   },
 };

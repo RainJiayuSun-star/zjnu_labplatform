@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEventStream } from './useEventStream.js';
 
 export function useLiveUpdateCheck({
   enabled,
@@ -7,12 +8,12 @@ export function useLiveUpdateCheck({
   getFingerprint,
   fetcher,
   isBusy = false,
-  intervalMs = 30_000,
   debounceMs = 2000,
 }) {
   const [pendingUpdate, setPendingUpdate] = useState(null);
   const pollSeqRef = useRef(0);
   const lastCheckAtRef = useRef(0);
+  const sseTimerRef = useRef(null);
 
   const resourceKeyRef = useRef(resourceKey);
   resourceKeyRef.current = resourceKey;
@@ -44,22 +45,31 @@ export function useLiveUpdateCheck({
   }, []);
 
   useEffect(() => {
+    if (sseTimerRef.current) {
+      clearTimeout(sseTimerRef.current);
+      sseTimerRef.current = null;
+    }
     pollSeqRef.current += 1;
     lastCheckAtRef.current = 0;
     setPendingUpdate(null);
   }, [resourceKey]);
 
+  const runCheckRef = useRef(null);
+
   useEffect(() => {
-    if (!enabled || !resourceKey) return undefined;
+    if (!enabled || !resourceKey) {
+      runCheckRef.current = null;
+      return undefined;
+    }
     let cancelled = false;
 
-    const runBackgroundCheck = async () => {
+    const runBackgroundCheck = async ({ force = false } = {}) => {
       if (cancelled) return;
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       if (isBusyRef.current) return;
 
       const now = Date.now();
-      if (now - lastCheckAtRef.current < debounceMs) return;
+      if (!force && now - lastCheckAtRef.current < debounceMs) return;
       lastCheckAtRef.current = now;
 
       const seq = (pollSeqRef.current += 1);
@@ -82,6 +92,8 @@ export function useLiveUpdateCheck({
       }
     };
 
+    runCheckRef.current = runBackgroundCheck;
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         runBackgroundCheck();
@@ -93,15 +105,43 @@ export function useLiveUpdateCheck({
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('focus', handleFocus);
-    const intervalId = window.setInterval(runBackgroundCheck, intervalMs);
 
     return () => {
       cancelled = true;
+      runCheckRef.current = null;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleFocus);
-      window.clearInterval(intervalId);
     };
-  }, [enabled, resourceKey, intervalMs, debounceMs]);
+  }, [enabled, resourceKey, debounceMs]);
+
+  const sseEnabled = Boolean(enabled && resourceKey);
+
+  useEffect(() => {
+    if (!sseEnabled && sseTimerRef.current) {
+      clearTimeout(sseTimerRef.current);
+      sseTimerRef.current = null;
+    }
+    return () => {
+      if (sseTimerRef.current) {
+        clearTimeout(sseTimerRef.current);
+        sseTimerRef.current = null;
+      }
+    };
+  }, [sseEnabled]);
+
+  useEventStream(
+    ['report.updated'],
+    () => {
+      if (sseTimerRef.current) {
+        clearTimeout(sseTimerRef.current);
+      }
+      sseTimerRef.current = setTimeout(() => {
+        sseTimerRef.current = null;
+        runCheckRef.current?.({ force: true });
+      }, 600);
+    },
+    { enabled: sseEnabled },
+  );
 
   const hasPendingUpdate = Boolean(pendingUpdate && pendingUpdate.key === resourceKey);
 

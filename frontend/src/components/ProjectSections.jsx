@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useI18n } from '../i18n/I18nContext.jsx';
 import { UserAvatar } from './AccountMenu.jsx';
 import SegmentedProgressBar from './SegmentedProgressBar.jsx';
 import StatusPill from './StatusPill.jsx';
@@ -43,15 +44,15 @@ function safeExternalUrl(raw) {
   }
 }
 
-function formatRoleLabel(role) {
-  if (role === 'LEAD') return 'Lead';
-  if (role === 'ADMIN') return 'Admin';
-  return 'Collaborator';
+function formatRoleLabel(role, t) {
+  if (role === 'LEAD') return t('projects.roleLead');
+  if (role === 'ADMIN') return t('projects.roleAdmin');
+  return t('projects.roleCollaborator');
 }
 
 export function ProjectMetaCard({
-  heading = 'Research Question',
-  thesisLabel = 'Research Question / Thesis',
+  heading,
+  thesisLabel,
   idPrefix = 'proj',
   project,
   canEdit = false,
@@ -60,6 +61,9 @@ export function ProjectMetaCard({
   onDirtyChange,
   onSave,
 }) {
+  const { t } = useI18n();
+  const resolvedHeading = heading || t('projects.thesis');
+  const resolvedThesisLabel = thesisLabel || t('projects.thesisLabel');
   const [editing, setEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(project?.title || '');
   const [thesisDraft, setThesisDraft] = useState(project?.thesis || '');
@@ -137,8 +141,8 @@ export function ProjectMetaCard({
   return (
     <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3 text-xs">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-          {heading}
+        <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+          {resolvedHeading}
         </h3>
         {canEdit && !editing && (
           <button
@@ -152,7 +156,7 @@ export function ProjectMetaCard({
             }}
             className="text-[#194d79] font-medium hover:underline cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
           >
-            Edit
+            {t('common.edit')}
           </button>
         )}
       </div>
@@ -166,7 +170,7 @@ export function ProjectMetaCard({
           )}
           <div className="space-y-1">
             <label htmlFor={`${idPrefix}-title`} className="block font-medium text-[#515f74]">
-              Project Title
+              {t('projects.projectTitle')}
             </label>
             <input
               ref={titleInputRef}
@@ -179,7 +183,7 @@ export function ProjectMetaCard({
           </div>
           <div className="space-y-1">
             <label htmlFor={`${idPrefix}-thesis`} className="block font-medium text-[#515f74]">
-              {thesisLabel}
+              {resolvedThesisLabel}
             </label>
             <textarea
               id={`${idPrefix}-thesis`}
@@ -191,7 +195,7 @@ export function ProjectMetaCard({
           </div>
           <div className="space-y-1">
             <label htmlFor={`${idPrefix}-proposal`} className="block font-medium text-[#515f74]">
-              Proposal &amp; Notes
+              {t('projects.proposalAndNotes')}
             </label>
             <textarea
               id={`${idPrefix}-proposal`}
@@ -210,25 +214,25 @@ export function ProjectMetaCard({
               }}
               className="px-3 py-1.5 rounded-lg border border-[#d6dce6] text-[#515f74] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={saving}
               className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
             >
-              {saving ? 'Saving...' : 'Save Details'}
+              {saving ? t('common.saving') : t('projects.saveDetails')}
             </button>
           </div>
         </form>
       ) : (
         <>
           <p className="text-sm text-[#1c2430] leading-relaxed">
-            {project?.thesis || 'No research question added yet.'}
+            {project?.thesis || t('projects.noThesisYet')}
           </p>
           <div className="pt-2.5 border-t border-[#eef0f5] text-[#515f74] leading-relaxed">
-            <span className="font-semibold text-[#1c2430]">Proposal &amp; Notes:</span>{' '}
-            {project?.proposal_note || 'No proposal notes yet.'}
+            <span className="font-semibold text-[#1c2430]">{t('projects.proposalAndNotes')}:</span>{' '}
+            {project?.proposal_note || t('projects.noProposalYet')}
           </div>
         </>
       )}
@@ -289,10 +293,12 @@ function ChevronDownIcon({ className = '' }) {
 }
 
 function StageStatusDropdown({ value, ariaLabel, disabled = false, onChange }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
   const current = STAGE_STATUS_META[value] ? value : 'PLANNED';
   const meta = STAGE_STATUS_META[current];
+  const labelFor = (statusKey) => t(`status.${statusKey}`);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -326,7 +332,7 @@ function StageStatusDropdown({ value, ariaLabel, disabled = false, onChange }) {
         onClick={() => setOpen((cur) => !cur)}
         className={`inline-flex items-center justify-center gap-1.5 min-w-[6.25rem] h-9 px-4 rounded-full text-xs font-medium whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79] ${meta.pillClass}`}
       >
-        <span>{meta.label}</span>
+        <span>{labelFor(current)}</span>
         <ChevronDownIcon className={open ? 'rotate-180 transition-transform' : 'transition-transform'} />
       </button>
 
@@ -337,7 +343,6 @@ function StageStatusDropdown({ value, ariaLabel, disabled = false, onChange }) {
           className="absolute right-0 top-full mt-1.5 min-w-[7rem] rounded-xl border border-[#e2e6ee] bg-white p-1 shadow-lg z-30"
         >
           {STAGE_STATUS_ORDER.map((statusKey) => {
-            const optionMeta = STAGE_STATUS_META[statusKey];
             const selected = statusKey === current;
             return (
               <button
@@ -355,7 +360,7 @@ function StageStatusDropdown({ value, ariaLabel, disabled = false, onChange }) {
                     : 'text-[#515f74] hover:bg-[#f5f7fb] hover:text-[#1c2430]'
                 }`}
               >
-                <span>{optionMeta.label}</span>
+                <span>{labelFor(statusKey)}</span>
                 {selected && (
                   <span className="text-[#194d79]" aria-hidden="true">
                     ✓
@@ -380,6 +385,7 @@ export function ProjectStagesSection({
   onDirtyChange,
   onSaveStages,
 }) {
+  const { t } = useI18n();
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
   const [newTimeframe, setNewTimeframe] = useState('');
@@ -570,8 +576,8 @@ export function ProjectStagesSection({
   return (
     <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3 text-xs">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-          Procedures &amp; Stages
+        <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+          {t('projects.stages')}
         </h3>
       </div>
 
@@ -591,7 +597,7 @@ export function ProjectStagesSection({
       )}
 
       {stages.length === 0 && !adding ? (
-        <p className="text-xs text-[#8a96a8]">No stages defined yet.</p>
+        <p className="text-xs text-[#8a96a8]">{t('projects.noStagesYet')}</p>
       ) : (
         <div className="space-y-2">
           {stages.map((s, idx) => {
@@ -651,7 +657,7 @@ export function ProjectStagesSection({
                           cancelInlineEdit();
                         }
                       }}
-                      className={`block w-full rounded-md border border-[#194d79] bg-white px-2 py-0.5 -mx-2 text-[13px] leading-snug text-[#1c2430] focus:outline-none ${
+                      className={`block w-full rounded-md border border-[#194d79] bg-white px-2 py-0.5 -mx-2 text-[14px] leading-snug text-[#1c2430] focus:outline-none ${
                         isActiveStage ? 'font-bold' : stageStatus === 'DONE' ? 'font-normal' : 'font-medium'
                       }`}
                     />
@@ -660,7 +666,7 @@ export function ProjectStagesSection({
                       type="button"
                       onClick={() => startInlineEdit(idx, 'name')}
                       title="Click to edit stage name"
-                      className={`block w-full max-w-full text-left rounded-md border border-transparent px-2 py-0.5 -mx-2 text-[13px] leading-snug hover:text-[#194d79] cursor-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#194d79] ${
+                      className={`block w-full max-w-full text-left rounded-md border border-transparent px-2 py-0.5 -mx-2 text-[14px] leading-snug hover:text-[#194d79] cursor-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#194d79] ${
                         isActiveStage
                           ? 'font-bold text-[#1c2430]'
                           : stageStatus === 'DONE'
@@ -672,7 +678,7 @@ export function ProjectStagesSection({
                     </button>
                   ) : (
                     <div
-                      className={`px-2 py-0.5 -mx-2 border border-transparent text-[13px] leading-snug ${
+                      className={`px-2 py-0.5 -mx-2 border border-transparent text-[14px] leading-snug ${
                         isActiveStage
                           ? 'font-bold text-[#1c2430]'
                           : stageStatus === 'DONE'
@@ -715,7 +721,7 @@ export function ProjectStagesSection({
                           : 'text-[#8a96a8]'
                       }`}
                     >
-                      {s.timeframe_label || 'Add timeframe'}
+                      {s.timeframe_label || t('projects.addTimeframe')}
                     </button>
                   ) : (
                     s.timeframe_label && (
@@ -748,7 +754,7 @@ export function ProjectStagesSection({
                             onClick={() => setConfirmRemoveIndex(null)}
                             className="inline-flex items-center justify-center h-9 px-4 rounded-full border border-[#d6dce6] bg-white text-[#515f74] font-medium hover:bg-[#f9f9fd] cursor-pointer disabled:opacity-60"
                           >
-                            Cancel
+                            {t('common.cancel')}
                           </button>
                           <button
                             type="button"
@@ -756,7 +762,7 @@ export function ProjectStagesSection({
                             onClick={() => handleConfirmDelete(idx)}
                             className="inline-flex items-center justify-center h-9 px-4 rounded-full bg-[#b42318] text-white font-medium hover:bg-[#912018] cursor-pointer disabled:opacity-60"
                           >
-                            {saving ? 'Removing...' : 'Confirm Remove'}
+                            {saving ? t('projects.removing') : t('projects.confirmRemove')}
                           </button>
                         </div>
                       ) : (
@@ -771,7 +777,7 @@ export function ProjectStagesSection({
                           aria-label={`Remove ${s.name}`}
                           className="inline-flex items-center justify-center h-9 px-4 rounded-full font-medium text-[#515f74] hover:bg-[#fdecea] hover:text-[#b42318] transition-colors cursor-pointer disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
                         >
-                          Remove
+                          {t('common.remove')}
                         </button>
                       )}
 
@@ -838,16 +844,16 @@ export function ProjectStagesSection({
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="Stage name (e.g., Pilot Runs)"
+              placeholder={t('projects.stageNamePlaceholder')}
               aria-label="New stage name"
-              className="w-full rounded-md border border-[#d6dce6] bg-white px-2.5 py-1 text-[13px] font-medium text-[#1c2430] focus:outline-none focus:border-[#194d79]"
+              className="w-full rounded-md border border-[#d6dce6] bg-white px-2.5 py-1 text-[14px] font-medium text-[#1c2430] focus:outline-none focus:border-[#194d79]"
             />
             <input
               id="stage-new-time"
               type="text"
               value={newTimeframe}
               onChange={(e) => setNewTimeframe(e.target.value)}
-              placeholder="Timeframe (optional, e.g., Jan 2027)"
+              placeholder={t('projects.timeframePlaceholder')}
               aria-label="New stage timeframe"
               className="w-full max-w-[16rem] rounded-md border border-[#d6dce6] bg-white px-2.5 py-1 text-xs font-mono text-[#515f74] focus:outline-none focus:border-[#194d79]"
             />
@@ -868,14 +874,14 @@ export function ProjectStagesSection({
               }}
               className="inline-flex items-center justify-center h-9 px-4 rounded-full border border-[#d6dce6] bg-white text-[#515f74] font-medium hover:bg-[#f9f9fd] cursor-pointer"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={saving}
               className="academic-blue inline-flex items-center justify-center h-9 px-4 rounded-full font-medium cursor-pointer disabled:opacity-60"
             >
-              Add Stage
+              {t('projects.addStage')}
             </button>
           </div>
         </form>
@@ -891,7 +897,7 @@ export function ProjectStagesSection({
           }}
           className="w-full rounded-xl border border-dashed border-[#d6dce6] px-4 py-2.5 text-left text-xs font-medium text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] hover:bg-[#f5f7fb]/60 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
         >
-          + Add stage
+          + {t('projects.addStage')}
         </button>
       ))}
     </section>
@@ -906,6 +912,7 @@ export function ProjectReferencesSection({
   onAddReference,
   onDeleteReference,
 }) {
+  const { t } = useI18n();
   const [adding, setAdding] = useState(false);
   const [citation, setCitation] = useState('');
   const [url, setUrl] = useState('');
@@ -968,8 +975,8 @@ export function ProjectReferencesSection({
   return (
     <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3 text-xs">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-          Literature Reviewed
+        <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+          {t('projects.literatureReviewed')}
         </h3>
         {canEdit && !adding && (
           <button
@@ -981,7 +988,7 @@ export function ProjectReferencesSection({
             }}
             className="text-[#194d79] font-medium hover:underline cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
           >
-            + Add Reference
+            {t('projects.addReference')}
           </button>
         )}
       </div>
@@ -993,7 +1000,7 @@ export function ProjectReferencesSection({
       )}
 
       {references.length === 0 ? (
-        <p className="text-xs text-[#8a96a8]">No references logged yet.</p>
+        <p className="text-xs text-[#8a96a8]">{t('projects.noReferencesYet')}</p>
       ) : (
         <ul className="divide-y divide-[#eef0f5] -my-2">
           {references.map((ref) => {
@@ -1013,7 +1020,7 @@ export function ProjectReferencesSection({
                       className="text-[#194d79] hover:underline break-words"
                     >
                       {ref.citation_text}{' '}
-                      <span aria-hidden="true" className="inline-block text-[11px] opacity-80">
+                      <span aria-hidden="true" className="inline-block text-xs opacity-80">
                         ↗
                       </span>
                     </a>
@@ -1030,7 +1037,7 @@ export function ProjectReferencesSection({
                         onClick={() => setConfirmRemoveId(null)}
                         className="px-2 py-0.5 rounded border border-[#d6dce6] bg-white text-[#515f74] leading-tight cursor-pointer"
                       >
-                        Cancel
+                        {t('common.cancel')}
                       </button>
                       <button
                         type="button"
@@ -1038,7 +1045,7 @@ export function ProjectReferencesSection({
                         onClick={() => handleConfirmDelete(ref.id)}
                         className="px-2 py-0.5 rounded bg-[#b42318] text-white font-medium hover:bg-[#912018] disabled:opacity-50 cursor-pointer"
                       >
-                        {removingId === ref.id ? 'Removing...' : 'Confirm Remove'}
+                        {removingId === ref.id ? t('projects.removing') : t('projects.confirmRemove')}
                       </button>
                     </div>
                   ) : (
@@ -1048,7 +1055,7 @@ export function ProjectReferencesSection({
                       onClick={() => setConfirmRemoveId(ref.id)}
                       className="shrink-0 text-[#8a96a8] hover:text-[#b42318] disabled:opacity-50 cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
                     >
-                      Remove
+                      {t('common.remove')}
                     </button>
                   )
                 )}
@@ -1062,21 +1069,21 @@ export function ProjectReferencesSection({
         <form onSubmit={handleAdd} className="pt-3 border-t border-[#eef0f5] space-y-2.5">
           <div className="space-y-1">
             <label htmlFor="ref-citation-input" className="block font-medium text-[#515f74]">
-              Citation
+              {t('projects.citation')}
             </label>
             <textarea
               id="ref-citation-input"
               rows={2}
               value={citation}
               onChange={(e) => setCitation(e.target.value)}
-              placeholder="Authors (Year) — Title (Journal)"
+              placeholder={t('projects.citationPlaceholder')}
               aria-label="Citation text"
               className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79] resize-y"
             />
           </div>
           <div className="space-y-1">
             <label htmlFor="ref-url-input" className="block font-medium text-[#515f74]">
-              URL (optional)
+              {t('projects.urlOptional')}
             </label>
             <input
               id="ref-url-input"
@@ -1097,14 +1104,14 @@ export function ProjectReferencesSection({
               }}
               className="px-3 py-1.5 rounded-lg border border-[#d6dce6] text-[#515f74] cursor-pointer"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={saving}
               className="academic-blue px-3 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
             >
-              Add Reference
+              {t('projects.addReference').replace(/^\+\s*/, '')}
             </button>
           </div>
         </form>
@@ -1150,8 +1157,8 @@ function NoteRow({ item, badgeText, noteWeekHrefBuilder }) {
 }
 
 export function ProjectCollaborationSection({
-  title = 'Collaboration & Team Activity',
-  overallLabel = 'Shared overall update',
+  title,
+  overallLabel,
   members = [],
   teamNotes = [],
   explicitUpdates,
@@ -1170,11 +1177,15 @@ export function ProjectCollaborationSection({
   onDirtyChange,
   onInviteMember,
   onRemoveMember,
+  onUpdateMemberRole,
 }) {
+  const { t } = useI18n();
+  const resolvedTitle = title || t('projects.collaborationHeading');
   const [inviting, setInviting] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState('');
   const [memberRole, setMemberRole] = useState('COLLABORATOR');
   const [saving, setSaving] = useState(false);
+  const [updatingRoleUserId, setUpdatingRoleUserId] = useState(null);
   const [confirmRemoveMember, setConfirmRemoveMember] = useState(null);
   const [removingUserId, setRemovingUserId] = useState(null);
   const [error, setError] = useState('');
@@ -1245,8 +1256,8 @@ export function ProjectCollaborationSection({
   return (
     <section className="bg-white rounded-xl border border-[#e2e6ee] overflow-hidden">
       <div className="px-6 py-4 border-b border-[#eef0f5] bg-[#fcfcfd] flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-          {title}
+        <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+          {resolvedTitle}
         </h3>
         {canEdit && !inviting && (
           <button
@@ -1258,7 +1269,7 @@ export function ProjectCollaborationSection({
             }}
             className="px-3 py-1.5 rounded-lg border border-[#c7d9ea] bg-[#eef4f9] text-xs font-medium text-[#194d79] hover:bg-[#194d79] hover:text-white transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
           >
-            + Invite Collaborator
+            {t('projects.inviteCollaborator')}
           </button>
         )}
       </div>
@@ -1274,51 +1285,57 @@ export function ProjectCollaborationSection({
             </p>
           )}
           {candidates.length === 0 ? (
-            <p className="text-[#515f74]">All active lab members are already on this project.</p>
+            <p className="text-[#515f74]">{t('projects.allMembersOnProject')}</p>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="Select collaborator"
-                value={selectedUserId}
-                onChange={(e) => setSelectedUserId(e.target.value)}
-                className="flex-1 min-w-[180px] rounded-lg border border-[#d6dce6] bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
-              >
-                <option value="">Choose a lab member...</option>
-                {studentCandidates.length > 0 && (
-                  <optgroup label="Students">
-                    {studentCandidates.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name} ({u.email})
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {adminCandidates.length > 0 && (
-                  <optgroup label="Admins">
-                    {adminCandidates.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name} ({u.email})
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-              <select
-                aria-label="Member role"
-                value={memberRole}
-                onChange={(e) => setMemberRole(e.target.value)}
-                className="rounded-lg border border-[#d6dce6] bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#194d79]"
-              >
-                <option value="COLLABORATOR">Collaborator</option>
-                <option value="LEAD">Lead</option>
-                {isAdmin && <option value="ADMIN">Admin</option>}
-              </select>
+              <div className="relative inline-flex items-center flex-1 min-w-[180px]">
+                <select
+                  aria-label={t('projects.selectCollaboratorLabel')}
+                  value={selectedUserId}
+                  onChange={(e) => setSelectedUserId(e.target.value)}
+                  className="appearance-none w-full rounded-lg border border-[#d6dce6] bg-white pl-2.5 pr-8 py-1.5 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] cursor-pointer"
+                >
+                  <option value="">{t('projects.chooseLabMember')}</option>
+                  {studentCandidates.length > 0 && (
+                    <optgroup label={t('projects.studentsGroup')}>
+                      {studentCandidates.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name} ({u.email})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {adminCandidates.length > 0 && (
+                    <optgroup label={t('projects.adminsGroup')}>
+                      {adminCandidates.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name} ({u.email})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+                <ChevronDownIcon className="w-3.5 h-3.5 text-[#515f74] pointer-events-none absolute right-2.5" />
+              </div>
+              <div className="relative inline-flex items-center">
+                <select
+                  aria-label={t('projects.memberRoleLabel')}
+                  value={memberRole}
+                  onChange={(e) => setMemberRole(e.target.value)}
+                  className="appearance-none rounded-lg border border-[#d6dce6] bg-white pl-2.5 pr-8 py-1.5 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] cursor-pointer"
+                >
+                  <option value="COLLABORATOR">{t('projects.roleCollaborator')}</option>
+                  <option value="LEAD">{t('projects.roleLead')}</option>
+                  {isAdmin && <option value="ADMIN">{t('projects.roleAdmin')}</option>}
+                </select>
+                <ChevronDownIcon className="w-3.5 h-3.5 text-[#515f74] pointer-events-none absolute right-2.5" />
+              </div>
               <button
                 type="submit"
                 disabled={saving}
                 className="academic-blue px-3 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
               >
-                Invite
+                {t('projects.invite')}
               </button>
             </div>
           )}
@@ -1331,7 +1348,7 @@ export function ProjectCollaborationSection({
               }}
               className="text-[#515f74] hover:text-[#1c2430] cursor-pointer"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
           </div>
         </form>
@@ -1356,20 +1373,70 @@ export function ProjectCollaborationSection({
                 className="w-6 h-6"
               />
               <span className="font-medium text-[#1c2430]">{m.name}</span>
-              <span
-                className={`px-1.5 py-0.5 rounded text-xs ${
-                  m.member_role === 'LEAD'
-                    ? 'bg-[#194d79] text-white'
-                    : 'bg-white border border-[#e2e6ee] text-[#515f74]'
-                }`}
-              >
-                {formatRoleLabel(m.member_role)}
-              </span>
+              {canEdit && onUpdateMemberRole && (isAdmin || m.member_role !== 'ADMIN') ? (
+                <span className="relative inline-flex items-center">
+                  <select
+                    aria-label={t('projects.memberRoleAria', { name: m.name })}
+                    value={m.member_role}
+                    disabled={updatingRoleUserId === m.user_id}
+                    onChange={async (e) => {
+                      const nextRole = e.target.value;
+                      if (nextRole === m.member_role) return;
+                      setUpdatingRoleUserId(m.user_id);
+                      setError('');
+                      try {
+                        await onUpdateMemberRole(m.user_id, nextRole);
+                      } catch (err) {
+                        setError(err?.message || t('projects.unableToUpdateRole'));
+                      } finally {
+                        setUpdatingRoleUserId(null);
+                      }
+                    }}
+                    className={`appearance-none pl-2 pr-6 py-0.5 rounded text-xs font-medium cursor-pointer disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-[#194d79]/40 ${
+                      m.member_role === 'LEAD'
+                        ? 'bg-[#194d79] text-white'
+                        : 'bg-white border border-[#e2e6ee] text-[#515f74]'
+                    }`}
+                  >
+                    <option value="COLLABORATOR" className="text-[#1c2430] bg-white">
+                      {t('projects.roleCollaborator')}
+                    </option>
+                    <option value="LEAD" className="text-[#1c2430] bg-white">
+                      {t('projects.roleLead')}
+                    </option>
+                    {isAdmin && (
+                      <option value="ADMIN" className="text-[#1c2430] bg-white">
+                        {t('projects.roleAdmin')}
+                      </option>
+                    )}
+                  </select>
+                  <ChevronDownIcon
+                    className={`w-3 h-3 pointer-events-none absolute right-1.5 ${
+                      m.member_role === 'LEAD' ? 'text-white/80' : 'text-[#515f74]'
+                    }`}
+                  />
+                </span>
+              ) : (
+                <span
+                  className={`px-1.5 py-0.5 rounded text-xs ${
+                    m.member_role === 'LEAD'
+                      ? 'bg-[#194d79] text-white'
+                      : 'bg-white border border-[#e2e6ee] text-[#515f74]'
+                  }`}
+                >
+                  {formatRoleLabel(m.member_role, t)}
+                </span>
+              )}
+              {m.invite_status === 'PENDING' && (
+                <span className="px-1.5 py-0.5 rounded text-xs font-medium bg-[#fef6e7] text-[#9a5b08] border border-[#f0ce8c]">
+                  {t('projects.invitePendingBadge')}
+                </span>
+              )}
               {canManageMembers && members.length > 1 && onRemoveMember && (
                 <button
                   type="button"
                   disabled={removingUserId === m.user_id}
-                  aria-label={`Remove ${m.name}`}
+                  aria-label={t('projects.removeMemberAria', { name: m.name })}
                   onClick={() => setConfirmRemoveMember(m)}
                   className="text-[#8a96a8] hover:text-[#b42318] disabled:opacity-40 cursor-pointer ml-0.5 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
                 >
@@ -1383,7 +1450,7 @@ export function ProjectCollaborationSection({
         {canManageMembers && confirmRemoveMember && (
           <div className="rounded-lg border border-[#e7a9a2] bg-[#fffaf8] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-[#b42318]">
-              Remove <span className="font-semibold">{confirmRemoveMember.name}</span> from this project?
+              {t('projects.removeMemberConfirm', { name: confirmRemoveMember.name })}
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -1392,7 +1459,7 @@ export function ProjectCollaborationSection({
                 onClick={() => setConfirmRemoveMember(null)}
                 className="px-2.5 py-1 rounded border border-[#d6dce6] bg-white text-[#515f74] cursor-pointer"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -1400,7 +1467,7 @@ export function ProjectCollaborationSection({
                 onClick={() => handleConfirmRemove(confirmRemoveMember.user_id)}
                 className="px-2.5 py-1 rounded bg-[#b42318] text-white font-medium hover:bg-[#912018] disabled:opacity-60 cursor-pointer"
               >
-                {removingUserId === confirmRemoveMember.user_id ? 'Removing...' : 'Confirm Remove'}
+                {removingUserId === confirmRemoveMember.user_id ? t('projects.removing') : t('projects.confirmRemove')}
               </button>
             </div>
           </div>
@@ -1411,12 +1478,12 @@ export function ProjectCollaborationSection({
       <div className="divide-y divide-[#eef0f5]">
         <div className="px-5 py-2 bg-[#fcfcfd] flex items-center justify-between gap-2">
           <h4 className="text-xs uppercase tracking-wider font-semibold text-[#515f74]">
-            Project Updates{explicitList.length > 0 ? ` (${explicitList.length})` : ''}
+            {t('projects.projectUpdatesHeading')}{explicitList.length > 0 ? ` (${explicitList.length})` : ''}
           </h4>
         </div>
         {explicitList.length === 0 ? (
           <div className="px-5 py-4 text-xs text-[#8a96a8]">
-            No project updates logged yet.
+            {t('projects.noProjectUpdatesYet')}
           </div>
         ) : (
           explicitList.map((item) => (
@@ -1439,7 +1506,7 @@ export function ProjectCollaborationSection({
           )}
           {hasMore && atNotesLimit ? (
             <p className="text-xs text-[#8a96a8]">
-              Showing the latest {MAX_PROJECT_NOTES_LIMIT} notes
+              {t('projects.showingLatestNotes', { max: MAX_PROJECT_NOTES_LIMIT })}
             </p>
           ) : (
             hasMore &&
@@ -1450,7 +1517,7 @@ export function ProjectCollaborationSection({
                 onClick={onLoadMoreNotes}
                 className="px-3.5 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-xs font-medium text-[#376593] hover:border-[#194d79] hover:text-[#194d79] disabled:opacity-60 cursor-pointer transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
               >
-                {loadingMoreNotes ? 'Loading older notes...' : 'Load older notes'}
+                {loadingMoreNotes ? t('projects.loadingOlderNotes') : t('projects.loadOlderNotes')}
               </button>
             )
           )}

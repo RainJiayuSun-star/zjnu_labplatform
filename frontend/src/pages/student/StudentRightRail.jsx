@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useI18n } from '../../i18n/I18nContext.jsx';
 import ProjectCard from '../../components/ProjectCard.jsx';
 import SegmentedProgressBar from '../../components/SegmentedProgressBar.jsx';
 import { ChevronIcon } from '../../components/Timeline.jsx';
@@ -27,6 +28,7 @@ export default function StudentRightRail({
   headerAction = null,
   className = '',
 }) {
+  const { t } = useI18n();
   const [showOtherProjects, setShowOtherProjects] = useState(false);
   const [showOpenDirections, setShowOpenDirections] = useState(true);
   const [showCompleted, setShowCompleted] = useState(() => Boolean(isAlumni));
@@ -45,14 +47,14 @@ export default function StudentRightRail({
 
   return (
     <aside
-      aria-label="Projects and directions"
+      aria-label={t('student.projectsAndDirections')}
       className={`bg-white border-t lg:border-t-0 border-[#e2e6ee] ${className}`.trim()}
     >
       <div className="p-3 lg:border-l border-[#e2e6ee] space-y-4 h-full lg:w-[var(--right-sidebar-panel-w,100%)] overflow-y-auto">
       {/* Header matching Timeline header parity */}
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#eef0f5] min-h-[2rem]">
         <span className="text-xs uppercase tracking-wider font-semibold text-[#515f74] whitespace-nowrap">
-          {hideActiveForAlumni ? 'Projects' : 'Active Projects'}
+          {hideActiveForAlumni ? t('projects.title') : t('student.activeProjects')}
         </span>
         <div className="flex items-center gap-2 shrink-0">
           {!isAlumni && !hideActiveForAlumni && (
@@ -60,7 +62,7 @@ export default function StudentRightRail({
               to="/student/projects/new"
               className="text-xs font-medium text-[#194d79] hover:underline whitespace-nowrap"
             >
-              + New
+              {t('student.newShort')}
             </Link>
           )}
           {headerAction}
@@ -83,17 +85,17 @@ export default function StudentRightRail({
                   onClick={onRetryProjects}
                   className="shrink-0 font-semibold text-[#194d79] hover:underline cursor-pointer"
                 >
-                  Retry
+                  {t('common.retry')}
                 </button>
               )}
             </div>
           )}
 
           {loading && activeProjects.length === 0 ? (
-            <p className="text-xs text-[#8a96a8]">Loading projects...</p>
+            <p className="text-xs text-[#8a96a8]">{t('projects.loadingProjects')}</p>
           ) : activeProjects.length === 0 && !projectsError ? (
             <p className="text-xs text-[#8a96a8] leading-relaxed">
-              No active projects yet. Click + New to create one.
+              {t('student.noActiveProjectsHint')}
             </p>
           ) : activeProjects.length > 0 ? (
             <div className="space-y-2.5">
@@ -113,7 +115,7 @@ export default function StudentRightRail({
                               <button
                                 type="button"
                                 onClick={() => onLogProjectInWeek?.(project.id)}
-                                title={`Jump to ${project.title} in ${weekTag}`}
+                                title={t('student.jumpToProjectInWeek', { project: project.title, week: weekTag })}
                                 className={`font-medium cursor-pointer transition ${
                                   isDraft
                                     ? 'text-[#9a5b08] hover:text-[#7a4606]'
@@ -123,20 +125,20 @@ export default function StudentRightRail({
                                 }`}
                               >
                                 {isDraft
-                                  ? 'In draft'
+                                  ? t('student.inDraft')
                                   : isSaved
-                                    ? `✓ Saved in ${weekTag}`
-                                    : `+ Log in ${weekTag}`}
+                                    ? t('student.savedInWeek', { week: weekTag })
+                                    : t('student.logInWeek', { week: weekTag })}
                               </button>
                             )
                           : isDraft
                             ? (
-                                <span className="font-medium text-[#9a5b08]">In draft</span>
+                                <span className="font-medium text-[#9a5b08]">{t('student.inDraft')}</span>
                               )
                             : isSaved
                               ? (
                                   <span className="font-medium text-[#1f6b3b]">
-                                    ✓ Saved in {weekTag}
+                                    {t('student.savedInWeek', { week: weekTag })}
                                   </span>
                                 )
                               : null
@@ -157,12 +159,12 @@ export default function StudentRightRail({
             type="button"
             onClick={() => setShowOtherProjects((prev) => !prev)}
             aria-expanded={showOtherProjects}
-            className="w-full flex items-center justify-between gap-2 py-1 text-[13px] font-medium text-[#1c2430] hover:text-[#194d79] transition cursor-pointer"
+            className="w-full flex items-center justify-between gap-2 py-1 text-[14px] font-medium text-[#1c2430] hover:text-[#194d79] transition cursor-pointer"
           >
             <span className="flex items-center gap-1.5 min-w-0">
-              <span className="truncate">Other Lab Projects ({otherProjects.length})</span>
-              <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-[#f1f3f7] text-[#515f74] border border-[#dce2ec] leading-none">
-                Read-only
+              <span className="truncate">{t('student.otherProjects')} ({otherProjects.length})</span>
+              <span className="shrink-0 px-1.5 py-0.5 rounded-full text-xs font-medium bg-[#f1f3f7] text-[#515f74] border border-[#dce2ec] leading-none">
+                {t('student.readOnly')}
               </span>
             </span>
             <ChevronIcon open={showOtherProjects} />
@@ -171,14 +173,15 @@ export default function StudentRightRail({
           {showOtherProjects && (
             <div className="space-y-2">
               {otherProjects.length === 0 && projectsError ? (
-                <p className="text-xs text-[#b42318]">Unable to load other lab projects.</p>
+                <p className="text-xs text-[#b42318]">{t('student.otherProjectsError')}</p>
               ) : otherProjects.length === 0 ? (
-                <p className="text-xs text-[#8a96a8]">No other active lab projects yet.</p>
+                <p className="text-xs text-[#8a96a8]">{t('student.noOtherProjects')}</p>
               ) : (
                 otherProjects.map((project) => {
                   const completed = project.status === 'COMPLETED';
                   const stageText =
-                    project.active_stage_label || (completed ? 'Completed' : 'In progress');
+                    project.active_stage_label ||
+                    (completed ? t('status.COMPLETED') : t('student.inProgress'));
                   const meta = project.lead_names
                     ? `${project.lead_names} · ${stageText}`
                     : stageText;
@@ -193,7 +196,7 @@ export default function StudentRightRail({
                           : 'border-[#e2e6ee] bg-[#fcfcfd] hover:border-[#b5c2d4]'
                       }`}
                     >
-                      <div className="text-[13px] font-semibold text-[#194d79] leading-snug group-hover:underline">
+                      <div className="text-[14px] font-semibold text-[#194d79] leading-snug group-hover:underline">
                         {project.title}
                       </div>
                       <SegmentedProgressBar
@@ -221,9 +224,9 @@ export default function StudentRightRail({
             type="button"
             onClick={() => setShowOpenDirections((prev) => !prev)}
             aria-expanded={showOpenDirections}
-            className="w-full flex items-center justify-between py-1 text-[13px] font-medium text-[#1c2430] hover:text-[#194d79] transition cursor-pointer"
+            className="w-full flex items-center justify-between py-1 text-[14px] font-medium text-[#1c2430] hover:text-[#194d79] transition cursor-pointer"
           >
-            <span>Open Directions ({directions.length})</span>
+            <span>{t('student.openDirections')} ({directions.length})</span>
             <ChevronIcon open={showOpenDirections} />
           </button>
 
@@ -241,20 +244,20 @@ export default function StudentRightRail({
                       onClick={onRetryDirections}
                       className="shrink-0 font-semibold text-[#194d79] hover:underline cursor-pointer"
                     >
-                      Retry
+                      {t('common.retry')}
                     </button>
                   )}
                 </div>
               )}
 
               {directions.length === 0 && !directionsError ? (
-                <p className="text-xs text-[#8a96a8]">No open directions right now.</p>
+                <p className="text-xs text-[#8a96a8]">{t('student.noOpenDirections')}</p>
               ) : directions.length > 0 ? (
                 directions.map((dir) => {
                   const isSel = selectedDirectionId === dir.id;
                   const resolvedProposer = usersById?.get(dir.proposed_by)?.name || '';
                   const proposerLabel =
-                    resolvedProposer || (directoryLoading ? '' : 'Lab Admin');
+                    resolvedProposer || (directoryLoading ? '' : t('projects.labAdmin'));
                   return (
                     <Link
                       key={dir.id}
@@ -273,11 +276,11 @@ export default function StudentRightRail({
                       )}
                       {dir.my_interest ? (
                         <div className="text-xs text-[#1f6b3b] font-medium">
-                          ✓ Interest sent
+                          {t('student.interestSent')}
                         </div>
                       ) : proposerLabel ? (
                         <div className="text-xs text-[#8a96a8]">
-                          Proposed by {proposerLabel}
+                          {t('projects.proposedBy', { name: proposerLabel })}
                         </div>
                       ) : null}
                     </Link>
@@ -295,16 +298,16 @@ export default function StudentRightRail({
           type="button"
           onClick={() => setShowCompleted((prev) => !prev)}
           aria-expanded={showCompleted}
-          className="w-full flex items-center justify-between py-1 text-[13px] font-medium text-[#1c2430] hover:text-[#194d79] transition cursor-pointer"
+          className="w-full flex items-center justify-between py-1 text-[14px] font-medium text-[#1c2430] hover:text-[#194d79] transition cursor-pointer"
         >
-          <span>Completed Projects ({completedProjects.length})</span>
+          <span>{t('student.completedProjects')} ({completedProjects.length})</span>
           <ChevronIcon open={showCompleted} />
         </button>
 
         {showCompleted && (
           <div className="space-y-2">
             {completedProjects.length === 0 ? (
-              <p className="text-xs text-[#8a96a8]">No completed projects yet.</p>
+              <p className="text-xs text-[#8a96a8]">{t('student.noCompletedProjects')}</p>
             ) : (
               completedProjects.map((project) => (
                 <ProjectCard

@@ -159,11 +159,18 @@ class EarlierOpenRequestOut(BaseModel):
     member_names: list[str]
 
 
+class AdminWaiveWeekRequest(BaseModel):
+    waived: bool
+    note: str | None = Field(default=None, max_length=300)
+
+
 class AdminWeekOverviewOut(BaseModel):
     week_key: str
     week_start: date
     week_end: date
     bucket_year_month: str
+    is_waived: bool = False
+    waived_note: str | None = None
     lab_summary: LabWeekSummaryOut
     earlier_open_requests: list[EarlierOpenRequestOut]
     needs_your_input: list[NeedsYourInputItemOut]

@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router-dom';
 import { projectsApi } from '../../api/projects.js';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useI18n } from '../../i18n/I18nContext.jsx';
 
 export default function NewProjectForm() {
+  const { t } = useI18n();
   const { isAlumni } = useAuth();
   const navigate = useNavigate();
   const { backLink, timeline, refreshProjects, cacheProjectDetail } = useOutletContext();
@@ -19,11 +21,11 @@ export default function NewProjectForm() {
     return (
       <div className="space-y-5">
         <Link to={backLink.to} className="text-xs font-medium text-[#376593] hover:text-[#194d79]">
-          ← Back to {backLink.label}
+          {t('nav.backTo', { label: backLink.label })}
         </Link>
-        <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">New Project</h2>
+        <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">{t('projects.newProject')}</h2>
         <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
-          Alumni accounts are read-only and cannot create new projects.
+          {t('projects.alumniCannotCreate')}
         </section>
       </div>
     );
@@ -72,11 +74,11 @@ export default function NewProjectForm() {
     <div className="space-y-5">
       <div>
         <Link to={backLink.to} className="text-xs font-medium text-[#376593] hover:text-[#194d79]">
-          ← Back to {backLink.label}
+          {t('nav.backTo', { label: backLink.label })}
         </Link>
       </div>
 
-      <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">New Project</h2>
+      <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">{t('projects.newProject')}</h2>
 
       <form
         onSubmit={handleSubmit}
@@ -90,58 +92,58 @@ export default function NewProjectForm() {
 
         <div className="space-y-1.5">
           <label htmlFor="new-proj-title" className="block font-medium text-[#1c2430]">
-            Project Title
+            {t('projects.projectTitle')}
           </label>
           <input
             id="new-proj-title"
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g., Classroom Empathy Dyadic Analysis"
+            placeholder={t('projects.titlePlaceholder')}
             className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-sm text-[#1c2430] focus:outline-none focus:border-[#194d79]"
           />
         </div>
 
         <div className="space-y-1.5">
           <label htmlFor="new-proj-stage" className="block font-medium text-[#1c2430]">
-            Initial Stage
+            {t('projects.initialStage')}
           </label>
           <input
             id="new-proj-stage"
             type="text"
             value={initialStage}
             onChange={(e) => setInitialStage(e.target.value)}
-            placeholder="e.g., Literature Review"
+            placeholder={t('projects.initialStagePlaceholder')}
             className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
           />
         </div>
 
         <div className="space-y-1.5">
           <label htmlFor="new-proj-thesis" className="block font-medium text-[#1c2430]">
-            Research Question / Thesis{' '}
-            <span className="font-normal text-[#8a96a8]">(Optional)</span>
+            {t('projects.thesisLabel')}{' '}
+            <span className="font-normal text-[#8a96a8]">({t('student.optional')})</span>
           </label>
           <textarea
             id="new-proj-thesis"
             rows={3}
             value={thesis}
             onChange={(e) => setThesis(e.target.value)}
-            placeholder="Brief summary of the research question..."
+            placeholder={t('projects.thesisPlaceholder')}
             className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-sm leading-relaxed text-[#1c2430] focus:outline-none focus:border-[#194d79] resize-none"
           />
         </div>
 
         <div className="space-y-1.5">
           <label htmlFor="new-proj-notes" className="block font-medium text-[#1c2430]">
-            Proposal &amp; Notes{' '}
-            <span className="font-normal text-[#8a96a8]">(Optional)</span>
+            {t('projects.proposalAndNotes')}{' '}
+            <span className="font-normal text-[#8a96a8]">({t('student.optional')})</span>
           </label>
           <input
             id="new-proj-notes"
             type="text"
             value={proposalNote}
             onChange={(e) => setProposalNote(e.target.value)}
-            placeholder="Ethics status, target sample, or key methods..."
+            placeholder={t('projects.proposalPlaceholder')}
             className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79]"
           />
         </div>
@@ -151,14 +153,14 @@ export default function NewProjectForm() {
             to={backLink.to}
             className="px-3.5 py-2 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] font-medium hover:bg-[#f4f6fa]"
           >
-            Cancel
+            {t('common.cancel')}
           </Link>
           <button
             type="submit"
             disabled={submitting}
             className="academic-blue px-4 py-2 rounded-lg font-medium cursor-pointer disabled:opacity-60"
           >
-            {submitting ? 'Creating...' : 'Create Project'}
+            {submitting ? t('projects.creating') : t('projects.createProject')}
           </button>
         </div>
       </form>

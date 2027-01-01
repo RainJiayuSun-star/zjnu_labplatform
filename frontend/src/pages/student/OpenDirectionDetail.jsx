@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { directionsApi } from '../../api/directions.js';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useI18n } from '../../i18n/I18nContext.jsx';
 
 export default function OpenDirectionDetail() {
+  const { t } = useI18n();
   const { id } = useParams();
   const { isAlumni } = useAuth();
   const { backLink, directions, usersById, directoryLoading, refreshDirections } =
@@ -60,47 +62,47 @@ export default function OpenDirectionDetail() {
     return (
       <div className="space-y-5">
         <Link to={backLink.to} className="text-xs font-medium text-[#376593] hover:text-[#194d79]">
-          ← Back to {backLink.label}
+          {t('nav.backTo', { label: backLink.label })}
         </Link>
         <h2 className="text-2xl font-semibold tracking-tight text-[#194d79]">
-          Open Research Direction
+          {t('projects.openResearchDirection')}
         </h2>
         <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
-          Open directions are only available to active lab members.
+          {t('projects.directionsActiveOnly')}
         </section>
       </div>
     );
   }
 
   if (loading) {
-    return <div className="py-12 text-sm text-[#515f74]">Loading research direction...</div>;
+    return <div className="py-12 text-sm text-[#515f74]">{t('projects.loadingDirection')}</div>;
   }
 
   if (!direction) {
     return (
       <div className="space-y-4">
         <Link to={backLink.to} className="text-xs font-medium text-[#376593] hover:text-[#194d79]">
-          ← Back to {backLink.label}
+          {t('nav.backTo', { label: backLink.label })}
         </Link>
         <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 text-sm text-[#515f74]">
-          {error || 'This research direction is no longer open.'}
+          {error || t('projects.directionClosed')}
         </section>
       </div>
     );
   }
 
   const resolvedProposer = usersById?.get(direction.proposed_by)?.name || '';
-  const proposerLabel = resolvedProposer || (directoryLoading ? '' : 'Lab Admin');
+  const proposerLabel = resolvedProposer || (directoryLoading ? '' : t('projects.labAdmin'));
   const statusMessage = direction.my_interest
     ? notice === 'updated'
       ? proposerLabel
-        ? `✓ Interest note updated and shared with ${proposerLabel}.`
-        : '✓ Interest note updated.'
+        ? t('projects.interestUpdatedShared', { name: proposerLabel })
+        : t('projects.interestUpdated')
       : proposerLabel
-        ? `✓ Your interest has been shared with ${proposerLabel}.`
-        : '✓ Your interest has been shared.'
+        ? t('projects.interestSharedWith', { name: proposerLabel })
+        : t('projects.interestShared')
     : notice === 'withdrawn'
-      ? 'Interest withdrawn.'
+      ? t('projects.interestWithdrawn')
       : '';
 
   async function handleExpressOrUpdate(e) {
@@ -151,7 +153,7 @@ export default function OpenDirectionDetail() {
     <div className="space-y-5 w-full">
       <div>
         <Link to={backLink.to} className="text-xs font-medium text-[#376593] hover:text-[#194d79]">
-          ← Back to {backLink.label}
+          {t('nav.backTo', { label: backLink.label })}
         </Link>
       </div>
 
@@ -160,22 +162,22 @@ export default function OpenDirectionDetail() {
       </h2>
 
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
-        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-          Research Direction
+        <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+          {t('projects.researchDirection')}
         </h3>
         <p className="text-sm text-[#1c2430] leading-relaxed">
-          {direction.description || 'No description provided yet.'}
+          {direction.description || t('projects.noDescriptionYet')}
         </p>
         <div className="pt-3 border-t border-[#eef0f5] flex flex-wrap gap-x-6 gap-y-1.5 text-xs text-[#515f74]">
           {proposerLabel && (
             <div>
-              <span className="font-medium text-[#1c2430]">Proposed by:</span>{' '}
+              <span className="font-medium text-[#1c2430]">{t('projects.proposedByLabel')}</span>{' '}
               <span>{proposerLabel}</span>
             </div>
           )}
           {direction.methods && (
             <div>
-              <span className="font-medium text-[#1c2430]">Methods:</span>{' '}
+              <span className="font-medium text-[#1c2430]">{t('projects.methodsLabel')}</span>{' '}
               <span>{direction.methods}</span>
             </div>
           )}
@@ -183,8 +185,8 @@ export default function OpenDirectionDetail() {
       </section>
 
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3 text-xs">
-        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-          Interested in This Direction?
+        <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+          {t('projects.interestedHeading')}
         </h3>
 
         {error && <p className="text-[#b42318]">{error}</p>}
@@ -202,8 +204,8 @@ export default function OpenDirectionDetail() {
             aria-label="Interest note"
             placeholder={
               proposerLabel
-                ? `Optional note to ${proposerLabel} (e.g., how you'd like to contribute)...`
-                : "Optional note (e.g., how you'd like to contribute)..."
+                ? t('projects.interestNotePlaceholderWith', { name: proposerLabel })
+                : t('projects.interestNotePlaceholder')
             }
             className="w-full rounded-lg border border-[#d6dce6] bg-[#fcfcfd] px-3 py-2 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] resize-none"
           />
@@ -215,7 +217,7 @@ export default function OpenDirectionDetail() {
                 onClick={handleWithdraw}
                 className="px-3.5 py-2 rounded-lg border border-[#e7a9a2] bg-[#fffaf8] text-[#b42318] font-medium hover:bg-[#fdecea] transition cursor-pointer disabled:opacity-60"
               >
-                Withdraw Interest
+                {t('projects.withdrawInterest')}
               </button>
             )}
             <button
@@ -223,7 +225,7 @@ export default function OpenDirectionDetail() {
               disabled={saving}
               className="academic-blue px-4 py-2 rounded-lg font-medium cursor-pointer disabled:opacity-60"
             >
-              {direction.my_interest ? 'Update Note' : 'Express Interest'}
+              {direction.my_interest ? t('projects.updateNote') : t('projects.expressInterest')}
             </button>
           </div>
         </form>

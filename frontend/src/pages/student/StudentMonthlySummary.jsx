@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { meApi } from '../../api/me.js';
+import { useI18n } from '../../i18n/I18nContext.jsx';
 import StatusPill, { StatusCountsGrid } from '../../components/StatusPill.jsx';
 import { formatWeekDateRange, weekShortLabel } from '../../utils/dates.js';
 
 export default function StudentMonthlySummary() {
+  const { locale, t } = useI18n();
   const { yearMonth } = useParams();
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -79,8 +81,8 @@ export default function StudentMonthlySummary() {
       {/* Fixed-Format Submission Recap & Week Jumps */}
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-            Monthly Summary
+          <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+            {t('monthly.title')}
           </h3>
           {submittedWeekKeys.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -102,19 +104,19 @@ export default function StudentMonthlySummary() {
 
       {/* Chronological Overall Progress */}
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-5 sm:p-6 space-y-3">
-        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
-          Overall Progress
+        <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
+          {t('monthly.overallProgress')}
         </h3>
         {overallUpdates.length === 0 ? (
           <p className="text-sm text-[#8a96a8]">
-            No overall progress updates submitted for this month.
+            {t('monthly.noOverallUpdates')}
           </p>
         ) : (
           <ul className="divide-y divide-[#eef0f5] -my-2">
             {overallUpdates.map((item) => {
               const range =
                 item.week_start && item.week_end
-                  ? formatWeekDateRange(item.week_start, item.week_end)
+                  ? formatWeekDateRange(item.week_start, item.week_end, locale)
                   : '';
               return (
                 <li
@@ -148,7 +150,7 @@ export default function StudentMonthlySummary() {
 
       {/* Project Updates */}
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-5 sm:p-6 space-y-3">
-        <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+        <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
           Project Updates
         </h3>
         {projectUpdates.length === 0 ? (
@@ -193,7 +195,7 @@ export default function StudentMonthlySummary() {
       {/* Aggregated PI Feedback */}
       {feedbackItems.length > 0 && (
         <section className="bg-white rounded-xl border border-[#e2e6ee] p-5 sm:p-6 space-y-3">
-          <h3 className="text-[15px] font-semibold text-[#1c2430] tracking-tight">
+          <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
             PI Feedback
           </h3>
           <div className="divide-y divide-[#eef0f5] -my-2">

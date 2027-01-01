@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 
 import App from '../App.jsx';
 import { AuthProvider } from '../context/AuthContext.jsx';
+import { previousIsoWeekKey } from '../utils/dates.js';
 
 function jsonResponse(body, { status = 200, headers = {} } = {}) {
   return new Response(body === null ? null : JSON.stringify(body), {
@@ -564,6 +565,7 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
       body: {
         overall_text: 'Finished artifact rejection on Subjects 14–19.',
         share_with_teammates: true,
+        visibility: 'TEAMMATES',
         next_goal_text: null,
         status: 'NEED_PI',
         blocker_text: 'Confirm FDR threshold before finalizing Fig. 3.',
@@ -2420,5 +2422,337 @@ describe('Student View — Week Workspace, Monthly Summary, Project Blueprint & 
     renderApp(['/student/weeks/2027-W01']);
     expect(await screen.findByText(/Last week's goal:/i)).toBeInTheDocument();
     expect(screen.getByText(/Kick off cohort C recruitment on Monday\./i)).toBeInTheDocument();
+  });
+
+  it('previousIsoWeekKey handles 52/53-week boundaries, mid-year dates, and invalid calendar dates', () => {
+    expect(previousIsoWeekKey('2027-01-04')).toBe('2026-W53');
+    expect(previousIsoWeekKey('2021-01-04')).toBe('2020-W53');
+    expect(previousIsoWeekKey('2025-12-29')).toBe('2025-W52');
+    expect(previousIsoWeekKey('2024-01-01')).toBe('2023-W52');
+    expect(previousIsoWeekKey('2026-12-21')).toBe('2026-W51');
+
+    expect(previousIsoWeekKey(null)).toBeNull();
+    expect(previousIsoWeekKey('')).toBeNull();
+    expect(previousIsoWeekKey('not-a-date')).toBeNull();
+    expect(previousIsoWeekKey('2026-02-31')).toBeNull();
+    expect(previousIsoWeekKey('2026-13-01')).toBeNull();
+  });
+
+  it('clears stale Last week goal immediately when switching between editable weeks', async () => {
+    const user = userEvent.setup();
+    const timeline3Weeks = makeTimeline();
+    timeline3Weeks.months[0].weeks = [
+      {
+        week_key: '2026-W52',
+        week_start: '2026-12-21',
+        week_end: '2026-12-27',
+        bucket_year_month: '2026-12',
+        submitted: false,
+        status: null,
+        due_tag: 'Due Fri',
+        has_reminder: false,
+        seen_by_admin: false,
+        request_resolved: false,
+        edited_after_seen: false,
+      },
+      {
+        week_key: '2026-W51',
+        week_start: '2026-12-14',
+        week_end: '2026-12-20',
+        bucket_year_month: '2026-12',
+        submitted: true,
+        status: 'ON_TRACK',
+        due_tag: null,
+        has_reminder: false,
+        seen_by_admin: false,
+        request_resolved: false,
+        edited_after_seen: false,
+      },
+      {
+        week_key: '2026-W50',
+        week_start: '2026-12-07',
+        week_end: '2026-12-13',
+        bucket_year_month: '2026-12',
+        submitted: true,
+        status: 'ON_TRACK',
+        due_tag: null,
+        has_reminder: false,
+        seen_by_admin: true,
+        request_resolved: false,
+        edited_after_seen: false,
+      },
+    ];
+
+    let resolveW50Goal = null;
+    const w50GoalPromise = new Promise((resolve) => {
+      resolveW50Goal = resolve;
+    });
+    let w50Calls = 0;
+
+    setupDefaultMocks({
+      timeline: timeline3Weeks,
+      reports: {
+        '2026-W52': {
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_end: '2026-12-27',
+          bucket_year_month: '2026-12',
+          due_tag: 'Due Fri',
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: true,
+          is_within_window: true,
+          report: null,
+        },
+        '2026-W51': {
+          week_key: '2026-W51',
+          week_start: '2026-12-14',
+          week_end: '2026-12-20',
+          bucket_year_month: '2026-12',
+          due_tag: null,
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: true,
+          is_within_window: true,
+          report: {
+            id: 'rep-51',
+            week_key: '2026-W51',
+            status: 'ON_TRACK',
+            overall_text: 'Wrapped W51.',
+            share_with_teammates: false,
+            next_goal_text: 'W51 unique goal text',
+            blocker_text: '',
+            seen_by_admin: false,
+            request_resolved: false,
+            edited_after_seen: false,
+            project_updates: [],
+            feedback: [],
+          },
+        },
+        '2026-W50': {
+          week_key: '2026-W50',
+          week_start: '2026-12-07',
+          week_end: '2026-12-13',
+          bucket_year_month: '2026-12',
+          due_tag: null,
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: false,
+          is_within_window: false,
+          report: {
+            id: 'rep-50',
+            week_key: '2026-W50',
+            status: 'ON_TRACK',
+            overall_text: 'Wrapped W50.',
+            share_with_teammates: false,
+            next_goal_text: 'W50 unique goal text',
+            blocker_text: '',
+            seen_by_admin: true,
+            request_resolved: false,
+            edited_after_seen: false,
+            project_updates: [],
+            feedback: [],
+          },
+        },
+      },
+    });
+
+    const baseFetch = global.fetch;
+    global.fetch = vi.fn((url, options) => {
+      if (String(url).includes('/api/v1/me/reports/2026-W50')) {
+        w50Calls += 1;
+        if (w50Calls === 1) return w50GoalPromise;
+      }
+      return baseFetch(url, options);
+    });
+
+    renderApp(['/student/weeks/2026-W52']);
+    expect(await screen.findByText(/W51 unique goal text/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /W51/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Last week's goal:/i)).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText(/W50 unique goal text/i)).not.toBeInTheDocument();
+
+    resolveW50Goal(
+      jsonResponse({
+        week_key: '2026-W50',
+        week_start: '2026-12-07',
+        week_end: '2026-12-13',
+        bucket_year_month: '2026-12',
+        due_tag: null,
+        has_reminder: false,
+        reminded_at: null,
+        can_edit: false,
+        is_within_window: false,
+        report: {
+          id: 'rep-50',
+          week_key: '2026-W50',
+          status: 'ON_TRACK',
+          overall_text: 'Wrapped W50.',
+          share_with_teammates: false,
+          next_goal_text: 'W50 unique goal text',
+          blocker_text: '',
+          seen_by_admin: true,
+          request_resolved: false,
+          edited_after_seen: false,
+          project_updates: [],
+          feedback: [],
+        },
+      }),
+    );
+
+    expect(await screen.findByText(/W50 unique goal text/i)).toBeInTheDocument();
+  });
+
+  it('skips previous-week goal fetch when readOnly or when immediately preceding week is unsubmitted, and degrades silently on error', async () => {
+    const timeline = makeTimeline();
+    timeline.months[0].weeks = [
+      {
+        week_key: '2026-W52',
+        week_start: '2026-12-21',
+        week_end: '2026-12-27',
+        bucket_year_month: '2026-12',
+        submitted: false,
+        status: null,
+        due_tag: 'Due Fri',
+        has_reminder: false,
+        seen_by_admin: false,
+        request_resolved: false,
+        edited_after_seen: false,
+      },
+      {
+        week_key: '2026-W51',
+        week_start: '2026-12-14',
+        week_end: '2026-12-20',
+        bucket_year_month: '2026-12',
+        submitted: true,
+        status: 'ON_TRACK',
+        due_tag: null,
+        has_reminder: false,
+        seen_by_admin: true,
+        request_resolved: false,
+        edited_after_seen: false,
+      },
+      {
+        week_key: '2026-W50',
+        week_start: '2026-12-07',
+        week_end: '2026-12-13',
+        bucket_year_month: '2026-12',
+        submitted: true,
+        status: 'ON_TRACK',
+        due_tag: null,
+        has_reminder: false,
+        seen_by_admin: true,
+        request_resolved: false,
+        edited_after_seen: false,
+      },
+    ];
+
+    // 1. readOnly skips extra fetch
+    setupDefaultMocks({
+      timeline,
+      reports: {
+        '2026-W52': {
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_end: '2026-12-27',
+          bucket_year_month: '2026-12',
+          due_tag: null,
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: false,
+          is_within_window: false,
+          report: {
+            id: 'rep-52',
+            week_key: '2026-W52',
+            status: 'ON_TRACK',
+            overall_text: 'Read only week.',
+            share_with_teammates: false,
+            next_goal_text: '',
+            blocker_text: '',
+            seen_by_admin: true,
+            request_resolved: false,
+            edited_after_seen: false,
+            project_updates: [],
+            feedback: [],
+          },
+        },
+      },
+    });
+    const first = renderApp(['/student/weeks/2026-W52']);
+    expect(await screen.findByText('Read only week.')).toBeInTheDocument();
+    expect(
+      global.fetch.mock.calls.some(([url]) => String(url).includes('/api/v1/me/reports/2026-W51')),
+    ).toBe(false);
+    first.unmount();
+
+    // 2. Unsubmitted immediately preceding week skips fetch (does not skip back to W50)
+    const timelineGap = makeTimeline();
+    timelineGap.months[0].weeks = timeline.months[0].weeks.map((w) =>
+      w.week_key === '2026-W51' ? { ...w, submitted: false, status: null } : w,
+    );
+    setupDefaultMocks({
+      timeline: timelineGap,
+      reports: {
+        '2026-W52': {
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_end: '2026-12-27',
+          bucket_year_month: '2026-12',
+          due_tag: 'Due Fri',
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: true,
+          is_within_window: true,
+          report: null,
+        },
+      },
+    });
+    const second = renderApp(['/student/weeks/2026-W52']);
+    expect(await screen.findByLabelText('Overall Progress')).toBeInTheDocument();
+    expect(
+      global.fetch.mock.calls.some(([url]) => String(url).includes('/api/v1/me/reports/2026-W51')),
+    ).toBe(false);
+    expect(
+      global.fetch.mock.calls.some(([url]) => String(url).includes('/api/v1/me/reports/2026-W50')),
+    ).toBe(false);
+    second.unmount();
+
+    // 3. Error on preceding-week fetch degrades silently without alert banner
+    setupDefaultMocks({
+      timeline,
+      reports: {
+        '2026-W52': {
+          week_key: '2026-W52',
+          week_start: '2026-12-21',
+          week_end: '2026-12-27',
+          bucket_year_month: '2026-12',
+          due_tag: 'Due Fri',
+          has_reminder: false,
+          reminded_at: null,
+          can_edit: true,
+          is_within_window: true,
+          report: null,
+        },
+      },
+    });
+    const baseFetch = global.fetch;
+    global.fetch = vi.fn((url, options) => {
+      if (String(url).includes('/api/v1/me/reports/2026-W51')) {
+        return Promise.resolve(jsonResponse({ detail: 'Server error' }, { status: 500 }));
+      }
+      return baseFetch(url, options);
+    });
+    renderApp(['/student/weeks/2026-W52']);
+    expect(await screen.findByLabelText('Overall Progress')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        global.fetch.mock.calls.some(([url]) => String(url).includes('/api/v1/me/reports/2026-W51')),
+      ).toBe(true);
+    });
+    expect(screen.queryByText(/Last week's goal:/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { authApi } from '../api/auth.js';
+import { useI18n } from '../i18n/I18nContext.jsx';
 
 export default function ForcePasswordChangeModal({ user, onComplete, onSignOut }) {
+  const { t } = useI18n();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -56,18 +58,17 @@ export default function ForcePasswordChangeModal({ user, onComplete, onSignOut }
             id="force-password-title"
             className="text-2xl font-semibold tracking-tight text-[#194d79]"
           >
-            Update your password
+            {t('dialogs.forcePasswordTitle')}
           </h2>
           <p className="text-xs text-[#515f74] leading-relaxed">
-            {user?.email ? `Signed in as ${user.email}. ` : ''}
-            You must replace your temporary password before accessing the lab workspace.
+            {t('dialogs.forcePasswordDesc')}
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
           <div className="space-y-1">
             <label htmlFor="force-current-password" className="block font-medium text-[#1c2430]">
-              Current / Temporary Password
+              {t('settings.currentPassword')}
             </label>
             <input
               id="force-current-password"
@@ -84,7 +85,7 @@ export default function ForcePasswordChangeModal({ user, onComplete, onSignOut }
 
           <div className="space-y-1">
             <label htmlFor="force-new-password" className="block font-medium text-[#1c2430]">
-              New Password
+              {t('settings.newPassword')}
             </label>
             <input
               id="force-new-password"
@@ -102,7 +103,7 @@ export default function ForcePasswordChangeModal({ user, onComplete, onSignOut }
 
           <div className="space-y-1">
             <label htmlFor="force-confirm-password" className="block font-medium text-[#1c2430]">
-              Confirm New Password
+              {t('settings.confirmNewPassword')}
             </label>
             <input
               id="force-confirm-password"

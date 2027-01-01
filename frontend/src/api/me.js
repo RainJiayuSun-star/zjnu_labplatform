@@ -27,4 +27,19 @@ export const meApi = {
       params: { format },
     });
   },
+
+  listReflections() {
+    return apiRequest('/api/v1/me/reflections');
+  },
+
+  getReflection(id) {
+    return apiRequest(`/api/v1/me/reflections/${encodeURIComponent(id)}`);
+  },
+
+  saveReflectionResponse(id, payload) {
+    return apiRequest(`/api/v1/me/reflections/${encodeURIComponent(id)}/response`, {
+      method: 'PUT',
+      body: payload,
+    });
+  },
 };

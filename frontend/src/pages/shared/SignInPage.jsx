@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useI18n } from '../../i18n/I18nContext.jsx';
 import SignInBackdrop from '../../components/SignInBackdrop.jsx';
 
 function resolveSafeRedirect(from, fallback) {
@@ -12,6 +13,7 @@ function resolveSafeRedirect(from, fallback) {
 
 export default function SignInPage() {
   const { user, loading, sessionExpired, isAdmin, login } = useAuth();
+  const { locale, setLocale, t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -40,7 +42,7 @@ export default function SignInPage() {
         : resolveSafeRedirect(location.state?.from, defaultHome);
       navigate(target, { replace: true });
     } catch (err) {
-      setError(err?.message || 'Unable to sign in. Please check your email and password.');
+      setError(err?.message || t('auth.defaultError'));
     } finally {
       setSubmitting(false);
     }
@@ -50,20 +52,46 @@ export default function SignInPage() {
     <div className="relative min-h-dvh w-full overflow-x-hidden overflow-y-auto bg-[#03070d] text-[#f3f5f8] flex flex-col justify-between">
       <SignInBackdrop controlsClassName="relative z-20 order-last flex items-center justify-center gap-0.5 px-6 pt-4 pb-6" />
 
-      <header className="relative z-20 order-first px-6 pt-6 pb-4 pointer-events-none">
-        <span className="text-xs sm:text-sm font-medium tracking-tight text-white/75">
-          ZJNU Neuroscience Laboratory for Teacher Education
+      <header className="relative z-20 order-first px-6 pt-6 pb-4 flex items-center justify-between gap-4">
+        <span className="text-xs sm:text-sm font-medium tracking-tight text-white/75 pointer-events-none truncate">
+          {t('brand.full')}
         </span>
+        <div
+          className="inline-flex items-center rounded-full border border-white/15 bg-black/25 backdrop-blur-sm p-0.5 shrink-0"
+          role="group"
+          aria-label={t('auth.toggleLangLabel')}
+        >
+          <button
+            type="button"
+            onClick={() => setLocale('zh-CN')}
+            aria-pressed={locale === 'zh-CN'}
+            className={`px-2.5 py-0.5 rounded-full text-xs font-medium transition cursor-pointer ${
+              locale === 'zh-CN' ? 'bg-white/20 text-white' : 'text-white/60 hover:text-white'
+            }`}
+          >
+            中文
+          </button>
+          <button
+            type="button"
+            onClick={() => setLocale('en')}
+            aria-pressed={locale === 'en'}
+            className={`px-2.5 py-0.5 rounded-full text-xs font-medium transition cursor-pointer ${
+              locale === 'en' ? 'bg-white/20 text-white' : 'text-white/60 hover:text-white'
+            }`}
+          >
+            EN
+          </button>
+        </div>
       </header>
 
       <main className="relative z-10 w-full max-w-sm mx-auto px-5 py-4">
         <div className="w-full rounded-3xl border border-white/20 bg-white/[0.06] backdrop-blur-[28px] backdrop-saturate-150 shadow-[0_32px_90px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(255,255,255,0.06)] p-8 space-y-6">
-          <h1 className="text-2xl font-semibold tracking-tight text-white">Sign in</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-white">{t('auth.signIn')}</h1>
 
           <form onSubmit={handleSubmit} className="space-y-4 text-xs">
             <div className="space-y-1.5">
               <label htmlFor="signin-email" className="block font-medium text-white/85">
-                School Email
+                {t('auth.email')}
               </label>
               <input
                 id="signin-email"
@@ -80,7 +108,7 @@ export default function SignInPage() {
 
             <div className="space-y-1.5">
               <label htmlFor="signin-password" className="block font-medium text-white/85">
-                Password
+                {t('auth.password')}
               </label>
               <input
                 id="signin-password"
@@ -108,7 +136,7 @@ export default function SignInPage() {
               disabled={submitting}
               className="w-full rounded-full bg-[#e6eef8] hover:bg-white text-[#07111e] font-medium py-2.5 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {submitting ? 'Signing in...' : 'Sign in with School Email'}
+              {submitting ? t('auth.signingIn') : t('auth.signInWithEmail')}
             </button>
           </form>
         </div>

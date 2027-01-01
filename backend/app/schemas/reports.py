@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models import ReportStatus
+from app.models import ReportStatus, ReportVisibility
 
 
 def _strip_optional(value: str | None) -> str | None:
@@ -30,6 +30,7 @@ class ProjectUpdateInput(BaseModel):
 class ReportSaveRequest(BaseModel):
     overall_text: str = Field(max_length=4000)
     share_with_teammates: bool = False
+    visibility: ReportVisibility | None = None
     next_goal_text: str | None = Field(default=None, max_length=2000)
     status: ReportStatus
     blocker_text: str | None = Field(default=None, max_length=2000)
@@ -50,8 +51,18 @@ class ReportSaveRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_status_and_projects(self) -> "ReportSaveRequest":
-        if self.status == ReportStatus.NEED_PI and not self.blocker_text:
-            raise ValueError("blocker_text is required when status is NEED_PI")
+        resolved_visibility = self.visibility or (
+            ReportVisibility.TEAMMATES if self.share_with_teammates else ReportVisibility.ADMINS
+        )
+        self.visibility = resolved_visibility
+        self.share_with_teammates = resolved_visibility == ReportVisibility.TEAMMATES
+        if self.status == ReportStatus.NEED_PI:
+            if resolved_visibility == ReportVisibility.PRIVATE:
+                raise ValueError(
+                    "NEED_PI requires switching visibility off PRIVATE so lab admins can read it"
+                )
+            if not self.blocker_text:
+                raise ValueError("blocker_text is required when status is NEED_PI")
         seen_projects: set[UUID] = set()
         for item in self.project_updates:
             if item.project_id in seen_projects:
@@ -95,6 +106,7 @@ class WeeklyReportOut(BaseModel):
     bucket_year_month: str
     overall_text: str
     share_with_teammates: bool
+    visibility: ReportVisibility = ReportVisibility.ADMINS
     next_goal_text: str | None
     status: ReportStatus
     blocker_text: str | None
@@ -132,6 +144,9 @@ class TimelineWeekItem(BaseModel):
     week_end: date
     bucket_year_month: str
     submitted: bool
+    is_private: bool = False
+    is_waived: bool = False
+    waived_note: str | None = None
     expected: bool
     status: ReportStatus | None
     due_tag: str | None

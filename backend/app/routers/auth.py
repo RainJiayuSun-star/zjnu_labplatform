@@ -19,6 +19,7 @@ from app.schemas.auth import (
     UserOut,
 )
 from app.services.audit import record_audit
+from app.services.events import event_hub
 from app.services.auth import (
     SESSION_COOKIE_NAME,
     allow_password_change_only_if_forced,
@@ -44,6 +45,7 @@ from app.services.avatars import (
     resolve_avatar_path,
     save_avatar_upload,
 )
+from app.services.users import current_week_key_shanghai, sync_reporting_period
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])
 _ACADEMIC_FIELDS = ("enrolled_year", "cohort_year", "degree_track")
@@ -230,9 +232,19 @@ async def change_password(
             user.password_updated_at.isoformat() if user.password_updated_at else None
         ),
     }
+    after = {
+        "must_change_password": False,
+        "password_updated_at": now.isoformat(),
+    }
     user.password_hash = hash_password(payload.new_password)
     user.must_change_password = False
     user.password_updated_at = now
+
+    if user.activated_at is None:
+        before["activated_at"] = None
+        user.activated_at = now
+        after["activated_at"] = now.isoformat()
+        await sync_reporting_period(db, user, current_week_key_shanghai())
 
     current_session = auth[1]
     await revoke_user_sessions(db, user.id, except_token_hash=current_session.token_hash)
@@ -244,13 +256,14 @@ async def change_password(
         entity_type="user",
         entity_id=user.id,
         before=before,
-        after={
-            "must_change_password": False,
-            "password_updated_at": now.isoformat(),
-        },
+        after=after,
     )
     await db.commit()
-    return PasswordChangeResponse(password_updated_at=now)
+    event_hub.publish("user.updated", user_id=str(user.id))
+    return PasswordChangeResponse(
+        password_updated_at=now,
+        activated_at=user.activated_at,
+    )
 
 
 @router.get("/avatars/{filename}")

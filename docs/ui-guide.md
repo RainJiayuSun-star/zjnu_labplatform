@@ -9,7 +9,9 @@ Concise baseline established by the Admin View cleanup. Reuse these patterns acr
 - **Content container:** `max-w-5xl w-full` (with `mx-auto` on standalone pages like `Analytics`, `Account Settings`, `Lab Settings`).
 - **Outer padding:** `p-6 sm:p-8` (pages with a left sidebar use `lg:pl-[max(3.5rem,calc(50vw-32rem-var(--sidebar-w)))] lg:pr-8` so content stays aligned with standalone pages).
 - **Page title:** `text-2xl font-semibold tracking-tight text-[#194d79]` (`Source Serif 4` is reserved for the top-left lab brand title only).
-- **Section heading:** `text-[15px] font-semibold text-[#1c2430] tracking-tight`.
+- **Section heading:** `text-base font-semibold text-[#1c2430] tracking-tight`.
+- **Readable typography scale (`index.css` `@theme`):** `--text-xs: 0.875rem` (`14px`), `--text-sm: 1rem` (`16px`), `--text-base: 1.0625rem` (`17px`), `--text-2xl: 1.75rem` (`28px`). Do not introduce arbitrary `text-[11px]`, `text-[13px]`, or `text-[15px]` sizes.
+- **Localization:** Defaults to Simplified Chinese (`zh-CN`), switchable to `EN` inside the top-right `AccountMenu` dropdown (and corner toggle on `SignInPage`). Keep 100% key parity between `en.js` and `zh-CN.js`.
 - **No vertical/horizontal layout shifts:** keep `font-medium` constant on tabs and pill toggles; use `border-transparent` on clickable inline text that swaps to a bordered `<input>`.
 - **Scrollbar stability:** `html { scrollbar-gutter: stable; }` (global in `index.css`).
 
@@ -17,7 +19,8 @@ Concise baseline established by the Admin View cleanup. Reuse these patterns acr
 
 ## 2. Sidebars & Peek Panels
 Reuse `useSidebarState`, `SidebarToggleButton`, and `SidebarResizeHandle` from `frontend/src/components/SidebarControls.jsx`:
-- **Collapsible & resizable left sidebar:** animate width on a zero-padding, zero-border outer `<aside>` with a fixed-width inner wrapper (`--sidebar-panel-w`) so content never snaps or reflows during collapse. Pin the collapsed expand button to the stationary outer shell (`data-sidebar-shell`).
+- **Collapsible & resizable left sidebar:** animate width on a zero-padding, zero-border outer `<aside>` with a fixed-width inner wrapper (`--sidebar-panel-w`) so content never snaps or reflows during collapse. Collapsed expand buttons use `lg:fixed lg:top-20` (`lg:top-[7.25rem]` for Alumni to clear the read-only banner) so they stay floating while scrolling.
+- **Student top banner stack:** place contextual status bars (Weekly Report status/waived, pending Project Invitations, pending Questionnaires) inside a tight `space-y-2` wrapper at the top of `<main>` with `24px` (`space-y-6`) below the stack.
 - **Right peek panel (detail drawer):** use a sticky, independently scrollable `<aside role="complementary">` with `SidebarResizeHandle` (`side="right"`), shrinking `<main>` smoothly on desktop (`lg:`) and sliding over with a backdrop on mobile (`<lg`). Close on `×`, clicking the active row again, or `Escape`.
 - **During drag resize:** set `data-resizing="true"` on the shell to disable CSS transitions.
 - **Accordion sections:** default to `Active` open, secondary sections collapsed (`Timeline` and `Projects` header spacing `p-3`, `pb-2 border-b`, `min-h-[2rem]`).

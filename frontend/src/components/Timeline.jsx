@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { useI18n } from '../i18n/I18nContext.jsx';
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -31,15 +32,22 @@ function parseIsoDate(raw) {
   const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!match) return null;
   return {
+    year: Number(match[1]),
     month: Number(match[2]),
     day: Number(match[3]),
   };
 }
 
-function defaultWeekRange(week) {
+function defaultWeekRange(week, locale = 'en') {
   const start = parseIsoDate(week?.week_start);
   const end = parseIsoDate(week?.week_end);
   if (!start || !end) return '';
+  if (locale === 'zh-CN') {
+    if (start.year !== end.year) {
+      return `${start.year}.${start.month}.${start.day}–${end.year}.${end.month}.${end.day}`;
+    }
+    return `${start.month}.${start.day}–${end.month}.${end.day}`;
+  }
   const startLabel = `${SHORT_MONTHS[start.month - 1]} ${start.day}`;
   if (start.month === end.month) {
     return `${startLabel}–${end.day}`;
@@ -123,6 +131,14 @@ export default function Timeline({
     }
   }, [months, activeWeekKey, activeYearMonth]);
 
+  const { locale, t } = useI18n();
+  const formatMonthLabel = (month) => {
+    if (locale === 'zh-CN' && month?.year_month) {
+      const m = String(month.year_month).match(/^(\d{4})-(\d{2})$/);
+      if (m) return `${m[1]}年${Number(m[2])}月`;
+    }
+    return month.label;
+  };
   const expandedMap = controlledExpanded || internalExpanded;
 
   function handleToggle(yearMonth) {
@@ -154,7 +170,7 @@ export default function Timeline({
       }
       if (matchedWeek) {
         const shortLabel = formatWeekShort(matchedWeek);
-        const rangeLabel = formatWeekRange(matchedWeek);
+        const rangeLabel = formatWeekRange(matchedWeek, locale);
         resolvedMobileLabel = rangeLabel ? `${shortLabel} · ${rangeLabel}` : shortLabel;
       } else {
         resolvedMobileLabel = activeWeekKey;
@@ -209,7 +225,7 @@ export default function Timeline({
                 onClick={onRetry}
                 className="shrink-0 font-semibold text-[#194d79] hover:underline cursor-pointer"
               >
-                Retry
+                {t('common.retry')}
               </button>
             )}
           </div>
@@ -218,7 +234,7 @@ export default function Timeline({
         <div id={navPanelId} className={`${mobileOpen ? 'block' : 'hidden'} lg:block space-y-1.5`}>
           <div className="flex items-center justify-between gap-2 px-1.5 pb-2 border-b border-[#eef0f5] min-h-[2rem]">
             <span className="text-xs uppercase tracking-wider font-semibold text-[#515f74]">
-              Timeline
+              {t('timeline.title')}
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               {yearOptions.length === 1 ? (
@@ -228,7 +244,7 @@ export default function Timeline({
               ) : yearOptions.length > 1 ? (
                 <div className="relative inline-flex items-center">
                   <select
-                    aria-label="Select year"
+                    aria-label={t('timeline.selectYear')}
                     value={year ?? yearOptions[0]}
                     onChange={(e) => onYearChange?.(Number(e.target.value))}
                     className="appearance-none text-xs font-medium text-[#515f74] hover:text-[#1c2430] bg-transparent hover:bg-[#f4f6fa] rounded-md pl-2 pr-6 py-1 focus:outline-none focus:ring-2 focus:ring-[#194d79]/30 cursor-pointer transition-colors"
@@ -251,7 +267,7 @@ export default function Timeline({
 
           <nav className="space-y-1" aria-label="Timeline months and weeks">
             {loading && months.length === 0 ? (
-              <p className="px-1.5 py-2 text-xs text-[#515f74]">Loading timeline...</p>
+              <p className="px-1.5 py-2 text-xs text-[#515f74]">{t('timeline.loading')}</p>
             ) : !error && months.length === 0 ? (
               <p className="px-1.5 py-2 text-xs text-[#8a96a8]">{emptyMessage}</p>
             ) : months.length === 0 ? null : (() => {
@@ -265,9 +281,9 @@ export default function Timeline({
                       type="button"
                       onClick={() => handleToggle(month.year_month)}
                       aria-expanded={isOpen}
-                      className="w-full flex items-center justify-between px-1.5 py-1.5 text-[13px] font-medium text-[#1c2430] hover:text-[#194d79] rounded-md transition-colors cursor-pointer"
+                      className="w-full flex items-center justify-between px-1.5 py-1.5 text-[14px] font-medium text-[#1c2430] hover:text-[#194d79] rounded-md transition-colors cursor-pointer"
                     >
-                      <span>{month.label}</span>
+                      <span>{formatMonthLabel(month)}</span>
                       <ChevronIcon open={isOpen} className="w-3.5 h-3.5 text-[#8a96a8] shrink-0" />
                     </button>
 
@@ -284,7 +300,7 @@ export default function Timeline({
                                 : 'text-[#515f74] hover:bg-[#f4f6fa]'
                             }`}
                           >
-                            Monthly Summary
+                            {t('timeline.monthSummary')}
                           </button>
                         )}
 
@@ -295,7 +311,7 @@ export default function Timeline({
                               (currentWeekKey && week.week_key === currentWeekKey) ||
                               week.due_tag === 'Due Fri',
                           );
-                          const rangeLabel = formatWeekRange(week);
+                          const rangeLabel = formatWeekRange(week, locale);
                           const shortLabel = formatWeekShort(week);
 
                           return (
@@ -360,9 +376,9 @@ export default function Timeline({
                         type="button"
                         onClick={() => setPastOpen((prev) => !prev)}
                         aria-expanded={pastOpen}
-                        className="w-full flex items-center justify-between px-1.5 py-1.5 text-[13px] font-medium text-[#515f74] hover:text-[#1c2430] rounded-md transition-colors cursor-pointer"
+                        className="w-full flex items-center justify-between px-1.5 py-1.5 text-[14px] font-medium text-[#515f74] hover:text-[#1c2430] rounded-md transition-colors cursor-pointer"
                       >
-                        <span>Past</span>
+                        <span>{t('timeline.past')}</span>
                         <ChevronIcon open={pastOpen} className="w-3.5 h-3.5 text-[#8a96a8] shrink-0" />
                       </button>
                       {pastOpen && (
