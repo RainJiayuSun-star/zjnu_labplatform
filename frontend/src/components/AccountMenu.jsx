@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { getUserInitials, useAuth } from '../context/AuthContext.jsx';
+import { useI18n } from '../i18n/I18nContext.jsx';
 
 export function UserAvatar({ user, size = 'sm', className = '' }) {
   const sizeClass = size === 'lg' ? 'w-12 h-12 text-sm' : 'w-8 h-8 text-xs';
@@ -34,6 +35,7 @@ export function UserAvatar({ user, size = 'sm', className = '' }) {
 
 export default function AccountMenu() {
   const { user, isAdmin, isAlumni, logout } = useAuth();
+  const { locale, setLocale, t } = useI18n();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
   const menuId = useId();
@@ -85,7 +87,7 @@ export default function AccountMenu() {
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        aria-label={`Account menu for ${user.name}`}
+        aria-label={t('account.menuLabel', { name: user.name })}
         className="flex items-center gap-2.5 text-xs rounded-full pl-2.5 pr-1 py-1 hover:bg-[#eef4f9] transition cursor-pointer"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -113,7 +115,11 @@ export default function AccountMenu() {
                       : 'bg-[#eef4f9] text-[#194d79]'
                 }`}
               >
-                {isAdmin ? 'Administrator' : isAlumni ? 'Alumni' : 'Student'}
+                {isAdmin
+                  ? t('account.administrator')
+                  : isAlumni
+                    ? t('account.alumni')
+                    : t('account.student')}
               </span>
             </div>
             <p className="text-xs text-[#515f74] truncate">{user.email}</p>
@@ -126,7 +132,7 @@ export default function AccountMenu() {
               onClick={() => setOpen(false)}
               className="block w-full text-left px-3 py-2 rounded-lg text-[#1c2430] hover:bg-[#f4f7fb] hover:text-[#194d79] font-medium transition"
             >
-              Account Settings
+              {t('account.settings')}
             </Link>
 
             {isAdmin && (
@@ -136,7 +142,7 @@ export default function AccountMenu() {
                 onClick={() => setOpen(false)}
                 className="block w-full text-left px-3 py-2 rounded-lg text-[#1c2430] hover:bg-[#f4f7fb] hover:text-[#194d79] font-medium transition"
               >
-                Lab Settings
+                {t('account.labSettings')}
               </Link>
             )}
 
@@ -147,7 +153,7 @@ export default function AccountMenu() {
                 onClick={() => setOpen(false)}
                 className="w-full text-left px-3 py-2 rounded-lg text-[#1c2430] hover:bg-[#f4f7fb] hover:text-[#194d79] transition flex items-center justify-between"
               >
-                <span>Administrator View</span>
+                <span>{t('account.adminView')}</span>
                 <span className="text-[#515f74]" aria-hidden="true">→</span>
               </Link>
             )}
@@ -159,10 +165,40 @@ export default function AccountMenu() {
                 onClick={() => setOpen(false)}
                 className="w-full text-left px-3 py-2 rounded-lg text-[#1c2430] hover:bg-[#f4f7fb] hover:text-[#194d79] transition flex items-center justify-between"
               >
-                <span>Student View</span>
+                <span>{t('account.studentView')}</span>
                 <span className="text-[#515f74]" aria-hidden="true">→</span>
               </Link>
             )}
+          </div>
+
+          <div className="px-4 py-2 border-t border-[#eef0f5] flex items-center justify-between gap-2 text-xs">
+            <span className="text-[#515f74]">{t('account.language')}</span>
+            <div className="inline-flex items-center rounded-full border border-[#dce2ec] bg-[#f8f9fc] p-0.5">
+              <button
+                type="button"
+                onClick={() => setLocale('zh-CN')}
+                aria-pressed={locale === 'zh-CN'}
+                className={`px-2.5 py-0.5 rounded-full text-xs font-medium transition cursor-pointer ${
+                  locale === 'zh-CN'
+                    ? 'bg-white text-[#194d79] shadow-xs'
+                    : 'text-[#515f74] hover:text-[#194d79]'
+                }`}
+              >
+                中文
+              </button>
+              <button
+                type="button"
+                onClick={() => setLocale('en')}
+                aria-pressed={locale === 'en'}
+                className={`px-2.5 py-0.5 rounded-full text-xs font-medium transition cursor-pointer ${
+                  locale === 'en'
+                    ? 'bg-white text-[#194d79] shadow-xs'
+                    : 'text-[#515f74] hover:text-[#194d79]'
+                }`}
+              >
+                EN
+              </button>
+            </div>
           </div>
 
           <div className="p-1.5 border-t border-[#eef0f5]">
@@ -172,7 +208,7 @@ export default function AccountMenu() {
               onClick={handleSignOut}
               className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-[#b42318] hover:bg-[#fdecea] transition cursor-pointer"
             >
-              Sign out
+              {t('account.signOut')}
             </button>
           </div>
         </div>

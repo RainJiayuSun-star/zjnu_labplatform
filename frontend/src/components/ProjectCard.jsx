@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useI18n } from '../i18n/I18nContext.jsx';
 import SegmentedProgressBar from './SegmentedProgressBar.jsx';
 
 export default function ProjectCard({
@@ -11,18 +12,19 @@ export default function ProjectCard({
   action = null,
   className = '',
 }) {
+  const { t } = useI18n();
   const completed = project?.status === 'COMPLETED';
   const isInteractive = Boolean(to || onClick);
   const subtitle =
     meta ??
     project?.active_stage_label ??
-    (completed ? 'Completed' : 'In progress');
+    (completed ? t('status.COMPLETED') : t('student.inProgress'));
 
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
         <div
-          className={`text-[13px] font-semibold text-[#194d79] leading-snug ${
+          className={`text-[14px] font-semibold text-[#194d79] leading-snug ${
             isInteractive ? 'group-hover:underline' : ''
           }`.trim()}
         >

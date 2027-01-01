@@ -1,3 +1,5 @@
+import { useI18n } from '../i18n/I18nContext.jsx';
+
 const STATUS_META = {
   ON_TRACK: {
     label: 'On Track',
@@ -188,6 +190,7 @@ export function StatusMarker({
 }
 
 export function StatusCountsGrid({ counts }) {
+  const { t } = useI18n();
   const c = counts || {};
   const needPiTotal = Number(c.need_pi ?? 0);
   const hasOpenField = c.open_need_pi !== undefined && c.open_need_pi !== null;
@@ -197,32 +200,32 @@ export function StatusCountsGrid({ counts }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
       <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
-        <div className="text-[#515f74]">On Track</div>
+        <div className="text-[#515f74]">{t('status.ON_TRACK')}</div>
         <div className="text-base font-semibold text-[#1f6b3b] tabular-nums mt-0.5">
           {c.on_track ?? 0}
         </div>
       </div>
       <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
-        <div className="text-[#515f74]">Slow</div>
+        <div className="text-[#515f74]">{t('status.SLOW')}</div>
         <div className="text-base font-semibold text-[#9a5b08] tabular-nums mt-0.5">
           {c.slow ?? 0}
         </div>
       </div>
       <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
-        <div className="text-[#515f74]">Need PI</div>
+        <div className="text-[#515f74]">{t('status.NEED_PI')}</div>
         <div className="flex items-baseline gap-1.5 mt-0.5">
           <span className={`text-base font-semibold tabular-nums ${needPiValueClass}`}>
             {c.need_pi ?? 0}
           </span>
           {c.need_pi > 0 && hasOpenField && (
             <span className="text-xs text-[#515f74] tabular-nums">
-              {c.open_need_pi} open
+              {c.open_need_pi} {t('common.open')}
             </span>
           )}
         </div>
       </div>
       <div className="rounded-lg border border-[#e2e6ee] bg-[#f9f9fd] px-3 py-2.5">
-        <div className="text-[#515f74]">Missing</div>
+        <div className="text-[#515f74]">{t('status.MISSING')}</div>
         <div className="text-base font-semibold text-[#515f74] tabular-nums mt-0.5">
           {c.missing ?? 0}
         </div>
@@ -238,9 +241,11 @@ export default function StatusPill({
   variant = 'dot',
   className = '',
 }) {
+  const { t } = useI18n();
   const key = resolveStatusKey(status, resolved);
   const meta = STATUS_META[key];
-  const displayLabel = label ?? meta.label;
+  const translated = t(`status.${key}`);
+  const displayLabel = label ?? (translated !== `status.${key}` ? translated : meta.label);
 
   if (variant === 'badge') {
     return (

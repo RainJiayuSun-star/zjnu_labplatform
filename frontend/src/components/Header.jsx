@@ -1,9 +1,11 @@
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useI18n } from '../i18n/I18nContext.jsx';
 import AccountMenu from './AccountMenu.jsx';
 
 export default function Header({ navItems = [], inert = false, children }) {
   const { user, isAdmin, isAlumni } = useAuth();
+  const { t } = useI18n();
   const location = useLocation();
   const homePath = isAdmin ? '/admin/reports' : '/student/weeks';
   const inStudentArea = location.pathname.startsWith('/student');
@@ -16,18 +18,18 @@ export default function Header({ navItems = [], inert = false, children }) {
           to={user ? homePath : '/login'}
           className="serif-heading text-base sm:text-lg lg:text-[20px] font-bold text-[#194d79] tracking-tight leading-tight min-w-0 truncate"
         >
-          <span className="sm:hidden">ZJNU NeuroLab</span>
-          <span className="hidden sm:inline">ZJNU Neuroscience Laboratory for Teacher Education</span>
+          <span className="sm:hidden">{t('brand.short')}</span>
+          <span className="hidden sm:inline">{t('brand.full')}</span>
         </Link>
 
         <div className="flex items-center gap-2 sm:gap-3 lg:gap-5 shrink-0">
           {navItems.length > 0 && (
-            <nav className="flex items-center gap-1" aria-label="Primary navigation">
+            <nav className="flex items-center gap-1" aria-label={t('nav.primaryLabel')}>
               {navItems.map((item) => (
                 <Link
                   key={item.to}
                   to={item.to}
-                  className={`px-3.5 py-1.5 text-[13px] font-medium rounded-full transition-colors whitespace-nowrap ${
+                  className={`px-3.5 py-1.5 text-[14px] font-medium rounded-full transition-colors whitespace-nowrap ${
                     item.active
                       ? 'bg-[#eef4f9] text-[#194d79]'
                       : 'text-[#515f74] hover:text-[#194d79] hover:bg-[#f1f3f7]'
@@ -43,7 +45,7 @@ export default function Header({ navItems = [], inert = false, children }) {
               to="/admin/reports"
               className="px-3 py-1 rounded-full text-xs font-medium bg-[#eef4f9] text-[#194d79] border border-[#c7d9ea] hover:bg-[#e1ecf6] transition whitespace-nowrap"
             >
-              Back to Admin View
+              {t('nav.backToAdmin')}
             </Link>
           )}
           {children}
@@ -58,16 +60,16 @@ export default function Header({ navItems = [], inert = false, children }) {
         >
           <div className="flex items-center gap-2">
             <span className="px-2 py-0.5 rounded-full bg-white border border-[#d6dce6] font-semibold text-[#194d79]">
-              Alumni · Read-Only
+              {t('account.alumniBadge')}
             </span>
-            <span>Your account is archived. You can browse past reports and download your history.</span>
+            <span>{t('account.alumniBanner')}</span>
           </div>
           {!onAccountPage && (
             <Link
               to="/account"
               className="font-medium text-[#194d79] hover:underline whitespace-nowrap"
             >
-              Download my history →
+              {t('account.downloadHistoryLink')}
             </Link>
           )}
         </div>

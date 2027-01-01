@@ -8,6 +8,16 @@
   --color-slate-blue: #376593;
   --color-canvas: #f9f9fd;
   --color-border-subtle: #e2e6ee;
+
+  /* Readable Typography Scale */
+  --text-xs: 0.875rem;                /* 14px (was 13px) — pills, metadata, tooltips */
+  --text-xs--line-height: 1.45;
+  --text-sm: 1rem;                    /* 16px (was 15px) — body prose, textareas */
+  --text-sm--line-height: 1.6;
+  --text-base: 1.0625rem;             /* 17px (was 16px) — card headings, subheadings */
+  --text-base--line-height: 1.5;
+  --text-2xl: 1.75rem;                /* 28px (was 26px) — page titles */
+  --text-2xl--line-height: 1.25;
 }
 
 @layer base {

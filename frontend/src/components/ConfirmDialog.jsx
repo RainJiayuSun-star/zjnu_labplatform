@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
+import { useI18n } from '../i18n/I18nContext.jsx';
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -7,13 +8,16 @@ export default function ConfirmDialog({
   open,
   title,
   description,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
   confirmVariant = 'primary',
   busy = false,
   onConfirm,
   onCancel,
 }) {
+  const { t } = useI18n();
+  const resolvedConfirm = confirmLabel ?? t('common.confirm');
+  const resolvedCancel = cancelLabel ?? t('common.cancel');
   const titleId = useId();
   const descriptionId = useId();
   const dialogRef = useRef(null);
@@ -141,7 +145,7 @@ export default function ConfirmDialog({
             onClick={() => onCancel?.()}
             className="px-3.5 py-2 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] font-medium transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
           >
-            {cancelLabel}
+            {resolvedCancel}
           </button>
           <button
             ref={confirmBtnRef}
@@ -150,7 +154,7 @@ export default function ConfirmDialog({
             onClick={() => onConfirm?.()}
             className={`px-4 py-2 rounded-lg font-medium transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79] ${confirmClass}`}
           >
-            {confirmLabel}
+            {resolvedConfirm}
           </button>
         </div>
       </div>

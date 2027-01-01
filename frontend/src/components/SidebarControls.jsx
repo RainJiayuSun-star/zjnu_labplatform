@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n/I18nContext.jsx';
 import {
   DEFAULT_SIDEBAR_WIDTH,
   MAX_SIDEBAR_WIDTH,
@@ -112,14 +113,15 @@ export const SidebarToggleButton = forwardRef(function SidebarToggleButton(
   { collapsed, onClick, className = '', side = 'left', ariaLabel },
   ref,
 ) {
+  const { t } = useI18n();
   const defaultLabel =
     side === 'right'
       ? collapsed
-        ? 'Expand projects sidebar'
-        : 'Collapse projects sidebar'
+        ? t('sidebar.expandProjects')
+        : t('sidebar.collapseProjects')
       : collapsed
-        ? 'Expand sidebar'
-        : 'Collapse sidebar';
+        ? t('sidebar.expand')
+        : t('sidebar.collapse');
   const label = ariaLabel || defaultLabel;
   return (
     <button
@@ -149,8 +151,10 @@ export function SidebarResizeHandle({
   minWidth = MIN_SIDEBAR_WIDTH,
   maxWidth = MAX_SIDEBAR_WIDTH,
   cssVarPrefix = '--sidebar',
-  ariaLabel = 'Resize sidebar',
+  ariaLabel,
 }) {
+  const { t } = useI18n();
+  const resolvedAriaLabel = ariaLabel || t('sidebar.resize');
   const cleanupRef = useRef(null);
   const direction = side === 'right' ? -1 : 1;
 
@@ -235,12 +239,12 @@ export function SidebarResizeHandle({
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label={ariaLabel}
+      aria-label={resolvedAriaLabel}
       aria-valuemin={minWidth}
       aria-valuemax={maxWidth}
       aria-valuenow={width}
       tabIndex={0}
-      title="Drag to resize · Double-click to reset"
+      title={t('sidebar.resizeHint')}
       onPointerDown={handlePointerDown}
       onKeyDown={handleKeyDown}
       onDoubleClick={onReset}
