@@ -1,6 +1,6 @@
 # Design: Custom Written Reflections & `Private` Visibility
 
-**Status:** Implemented *(updated 2027-01-01 with `问卷` naming, recipient editing, and `auto_include_new_members`)*
+**Status:** Implemented *(updated 2027-01-01 with `任务` naming, recipient editing, and `auto_include_new_members`)*
 **Date:** 2026-12-31
 **Size:** Project (backend schema + API + Admin & Student UI)
 
@@ -67,7 +67,7 @@
 ## Left to the Builder (Reasonable Defaults)
 - **Default recipients on publish:** active members with `participates_in_reports = true`, tweakable via checkboxes before hitting **Publish**.
 - **Peer visibility timing when `LAB`:** show peers' non-private responses only *after* the viewer submits their own non-private response (reduces anchoring).
-- **Student nav placement:** quiet **`问卷` / `Questionnaires`** link in the Student top header (shown only when the user has at least one questionnaire) + a single-line pending banner inside the `StudentLayout` `space-y-2` banner stack when an `OPEN` questionnaire is unsubmitted.
+- **Student nav placement:** quiet **`任务` / `Questionnaires`** link in the Student top header (shown only when the user has at least one questionnaire) + a single-line pending banner inside the `StudentLayout` `space-y-2` banner stack when an `OPEN` questionnaire is unsubmitted.
 - **New-member enrollment:** when creating a new active user, `admin_users.py` automatically enrolls them into any `OPEN` questionnaire with `auto_include_new_members = true` (and emits SSE `reflection.updated`).
 - **Personal export:** include user's own submitted (and optionally `PRIVATE`) reflections in `Account Settings → Download my history`.
 - **UI views for Admin:** toggle between `By Person` and `By Question` inside an open reflection, reusing existing card styles, `ConfirmDialog`, and right peek/inline feedback styling.

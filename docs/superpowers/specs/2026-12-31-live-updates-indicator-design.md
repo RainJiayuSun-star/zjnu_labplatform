@@ -8,7 +8,7 @@
 
 ## 1. Intent & Why
 
-When a student saves a report, changes a project member's role, or accepts/declines an invitation—or when an admin publishes a questionnaire (`问卷`)—other open tabs should reflect the change immediately without manual refresh or constant `30s` polling.
+When a student saves a report, changes a project member's role, or accepts/declines an invitation—or when an admin publishes a questionnaire (`任务`)—other open tabs should reflect the change immediately without manual refresh or constant `30s` polling.
 
 At the same time, silently reordering rows while a PI is mid-read or mid-reply in **Reports** risks jarring layout shifts or losing drafts.
 
