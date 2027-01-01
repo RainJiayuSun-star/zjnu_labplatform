@@ -47,6 +47,7 @@ class UserOut(BaseModel):
     must_change_password: bool
     password_updated_at: datetime | None
     joined_at: datetime
+    activated_at: datetime | None
     deactivated_at: datetime | None
 
 
@@ -101,6 +102,7 @@ class PasswordChangeResponse(BaseModel):
     ok: bool = True
     must_change_password: bool = False
     password_updated_at: datetime
+    activated_at: datetime | None = None
 
 
 class LogoutResponse(BaseModel):

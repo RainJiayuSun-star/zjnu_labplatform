@@ -37,6 +37,7 @@ async def _seed_user(
     cohort_year: int | None = None,
     degree_track: str | None = None,
     must_change_password: bool = False,
+    activated: bool = True,
 ) -> User:
     if participates_in_reports is None:
         participates_in_reports = role == UserRole.STUDENT
@@ -51,6 +52,7 @@ async def _seed_user(
         cohort_year=cohort_year,
         degree_track=degree_track,
         must_change_password=must_change_password,
+        activated_at=datetime(2026, 12, 1, 9, 0, tzinfo=TZ_SHANGHAI) if activated else None,
     )
     db_session.add(user)
     await db_session.commit()
@@ -146,6 +148,7 @@ async def test_admin_creates_member_with_temp_password_and_reporting_period(
     assert created_user["cohort_year"] == 2029
     assert created_user["degree_track"] == "PhD Candidate"
     assert created_user["must_change_password"] is True
+    assert created_user["activated_at"] is None
     assert "password_hash" not in created_user
 
     # Duplicate email returns 409.
@@ -155,15 +158,13 @@ async def test_admin_creates_member_with_temp_password_and_reporting_period(
     )
     assert dup_resp.status_code == 409
 
-    # Reporting period opened starting current week.
+    # No reporting period opened while member is still invited (activated_at is None).
     periods = (
         await db_session.execute(
             select(ReportingPeriod).where(ReportingPeriod.user_id == created_user["id"])
         )
     ).scalars().all()
-    assert len(periods) == 1
-    assert periods[0].started_week_key == expected_week
-    assert periods[0].ended_week_key is None
+    assert periods == []
 
     # Audit log written without leaking password_hash or temp_password.
     audits = (
@@ -193,6 +194,7 @@ async def test_admin_creates_member_with_temp_password_and_reporting_period(
     assert admin_create_resp.status_code == 201, admin_create_resp.text
     new_admin = admin_create_resp.json()["user"]
     assert new_admin["participates_in_reports"] is False
+    assert new_admin["activated_at"] is None
     admin_periods = (
         await db_session.execute(
             select(ReportingPeriod).where(ReportingPeriod.user_id == new_admin["id"])
@@ -200,7 +202,7 @@ async def test_admin_creates_member_with_temp_password_and_reporting_period(
     ).scalars().all()
     assert admin_periods == []
 
-    # Creating an ADMIN with explicit participates_in_reports=True overrides default and opens period.
+    # Creating an ADMIN with explicit participates_in_reports=True stays invited with no period until activated.
     dual_resp = await client.post(
         "/api/v1/admin/users",
         json={
@@ -213,21 +215,50 @@ async def test_admin_creates_member_with_temp_password_and_reporting_period(
     assert dual_resp.status_code == 201, dual_resp.text
     dual_user = dual_resp.json()["user"]
     assert dual_user["participates_in_reports"] is True
+    assert dual_user["activated_at"] is None
     dual_periods = (
         await db_session.execute(
             select(ReportingPeriod).where(ReportingPeriod.user_id == dual_user["id"])
         )
     ).scalars().all()
-    assert len(dual_periods) == 1
-    assert dual_periods[0].started_week_key == expected_week
+    assert dual_periods == []
+
+    # Re-issuing temp password keeps activated_at=None.
+    reissue_resp = await client.post(f"/api/v1/admin/users/{created_user['id']}/reset-password")
+    assert reissue_resp.status_code == 200, reissue_resp.text
+    temp_password = reissue_resp.json()["temp_password"]
+    refreshed_list = (await client.get("/api/v1/admin/users")).json()
+    reissued_user = next(u for u in refreshed_list if u["id"] == created_user["id"])
+    assert reissued_user["activated_at"] is None
 
     # No DELETE route exists.
     delete_resp = await client.delete(f"/api/v1/admin/users/{created_user['id']}")
     assert delete_resp.status_code in (404, 405)
 
-    # New member can sign in with returned temp password and sees must_change_password=True.
+    # New member signs in with returned temp password: still invited until password change completes.
     await client.post("/api/v1/auth/logout")
     login_resp = await _login(client, "lin.wei@zjnu.edu.cn", temp_password)
+    assert login_resp.status_code == 200, login_resp.text
+    assert login_resp.json()["activated_at"] is None
+
+    # Completing forced password change activates the member and opens their reporting period.
+    change_resp = await client.post(
+        "/api/v1/account/password",
+        json={"current_password": temp_password, "new_password": "NewStrongPassword!"},
+    )
+    assert change_resp.status_code == 200, change_resp.text
+    assert change_resp.json()["activated_at"] is not None
+
+    activated_periods = (
+        await db_session.execute(
+            select(ReportingPeriod).where(ReportingPeriod.user_id == created_user["id"])
+        )
+    ).scalars().all()
+    assert len(activated_periods) == 1
+    assert activated_periods[0].started_week_key == expected_week
+    assert activated_periods[0].ended_week_key is None
+    await client.post("/api/v1/auth/logout")
+    login_resp = await _login(client, "lin.wei@zjnu.edu.cn", "NewStrongPassword!")
     assert login_resp.status_code == 200
     assert login_resp.json()["must_change_password"] is True
 
