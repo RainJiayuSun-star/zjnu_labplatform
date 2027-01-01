@@ -260,7 +260,7 @@ async def test_admin_creates_member_with_temp_password_and_reporting_period(
     await client.post("/api/v1/auth/logout")
     login_resp = await _login(client, "lin.wei@zjnu.edu.cn", "NewStrongPassword!")
     assert login_resp.status_code == 200
-    assert login_resp.json()["must_change_password"] is True
+    assert login_resp.json()["must_change_password"] is False
 
 
 @pytest.mark.asyncio

@@ -11,6 +11,7 @@ export default function StudentReflectionsPage() {
   const [detail, setDetail] = useState(null);
   const [answers, setAnswers] = useState({});
   const [visibility, setVisibility] = useState('ADMINS');
+  const [savedSnapshot, setSavedSnapshot] = useState({ answers: {}, visibility: 'ADMINS' });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
@@ -23,11 +24,11 @@ export default function StudentReflectionsPage() {
       const res = await meApi.listReflections();
       setList(res?.items || []);
     } catch (err) {
-      setError(err?.message || 'Unable to load reflections.');
+      setError(err?.message || t('reflections.unableToLoadList'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const loadDetail = useCallback(async (refId) => {
     setLoading(true);
@@ -40,15 +41,17 @@ export default function StudentReflectionsPage() {
       for (const a of d?.my_response?.answers || []) {
         map[a.question_id] = a.body_text;
       }
+      const nextVis = d?.my_response?.visibility || (d?.visibility === 'LAB' ? 'LAB' : 'ADMINS');
       setAnswers(map);
-      setVisibility(d?.my_response?.visibility || (d?.visibility === 'LAB' ? 'LAB' : 'ADMINS'));
+      setVisibility(nextVis);
+      setSavedSnapshot({ answers: map, visibility: nextVis });
     } catch (err) {
-      setError(err?.message || 'Unable to load reflection.');
+      setError(err?.message || t('reflections.unableToLoadOne'));
       setDetail(null);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (id) loadDetail(id);
@@ -58,8 +61,35 @@ export default function StudentReflectionsPage() {
     }
   }, [id, loadDetail, loadList]);
 
+  const isDirty = Boolean(
+    detail?.can_edit &&
+      (visibility !== savedSnapshot.visibility ||
+        (detail.questions || []).some(
+          (q) => (answers[q.id] || '') !== (savedSnapshot.answers[q.id] || ''),
+        )),
+  );
+
+  useEffect(() => {
+    if (!isDirty) return undefined;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty]);
+
   async function handleSave(nextVisibility) {
     if (!detail) return;
+    if (nextVisibility !== 'PRIVATE') {
+      const missingRequired = (detail.questions || []).some(
+        (q) => q.is_required && !(answers[q.id] || '').trim(),
+      );
+      if (missingRequired) {
+        setError(t('reflections.requiredAnswersMissing'));
+        return;
+      }
+    }
     setSaving(true);
     setError('');
     setSavedMsg('');
@@ -73,11 +103,12 @@ export default function StudentReflectionsPage() {
       });
       setDetail(updated);
       setVisibility(nextVisibility);
+      setSavedSnapshot({ answers: { ...answers }, visibility: nextVisibility });
       setSavedMsg(
         nextVisibility === 'PRIVATE' ? t('audience.privateOnly') : t('common.saved'),
       );
     } catch (err) {
-      setError(err?.message || 'Unable to save response.');
+      setError(err?.message || t('reflections.unableToSaveResponse'));
     } finally {
       setSaving(false);
     }
@@ -160,6 +191,7 @@ export default function StudentReflectionsPage() {
                       <button
                         key={v}
                         type="button"
+                        aria-pressed={visibility === v}
                         onClick={() => setVisibility(v)}
                         className={`px-3 py-1 rounded-full font-medium cursor-pointer ${
                           visibility === v

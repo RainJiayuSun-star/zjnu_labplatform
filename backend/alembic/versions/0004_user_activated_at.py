@@ -28,7 +28,8 @@ def upgrade() -> None:
     )
     op.execute(
         sa.text(
-            "UPDATE users SET activated_at = joined_at WHERE activated_at IS NULL"
+            "UPDATE users SET activated_at = joined_at"
+            " WHERE activated_at IS NULL AND must_change_password IS FALSE"
         )
     )
 

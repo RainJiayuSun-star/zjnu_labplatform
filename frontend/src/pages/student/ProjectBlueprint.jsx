@@ -30,6 +30,7 @@ export default function ProjectBlueprint() {
     cacheProjectDetail,
   } = useOutletContext();
   const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteError, setInviteError] = useState('');
 
   const [project, setProject] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -344,44 +345,60 @@ export default function ProjectBlueprint() {
 
       {/* Pending invitation bar */}
       {project.my_invite_status === 'PENDING' && !isAlumni && (
-        <div className="rounded-xl border border-[#c7d9ea] bg-[#eef4f9] px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#194d79]">
-          <span className="font-medium">{t('projects.invitePreviewText')}</span>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={inviteBusy}
-              onClick={async () => {
-                setInviteBusy(true);
-                try {
-                  await projectsApi.declineInvitation(project.id);
-                  await refreshInvitations?.();
-                  navigate(backLink.to, { replace: true });
-                } finally {
-                  setInviteBusy(false);
-                }
-              }}
-              className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] font-medium hover:text-[#b42318] hover:border-[#e7a9a2] cursor-pointer disabled:opacity-60"
+        <div className="space-y-2">
+          {inviteError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-[#f5c2bc] bg-[#fdecea] px-4 py-2 text-xs text-[#b42318]"
             >
-              {inviteBusy ? t('projects.inviteDeclining') : t('projects.inviteDecline')}
-            </button>
-            <button
-              type="button"
-              disabled={inviteBusy}
-              onClick={async () => {
-                setInviteBusy(true);
-                try {
-                  const accepted = await projectsApi.acceptInvitation(project.id);
-                  setProject(accepted);
-                  cacheProjectDetail(accepted);
-                  await Promise.all([refreshProjects(), refreshInvitations?.()]);
-                } finally {
-                  setInviteBusy(false);
-                }
-              }}
-              className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
-            >
-              {inviteBusy ? t('projects.inviteAccepting') : t('projects.inviteAcceptFull')}
-            </button>
+              {inviteError}
+            </div>
+          )}
+          <div className="rounded-xl border border-[#c7d9ea] bg-[#eef4f9] px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#194d79]">
+            <span className="font-medium">{t('projects.invitePreviewText')}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={inviteBusy}
+                onClick={async () => {
+                  setInviteBusy(true);
+                  setInviteError('');
+                  try {
+                    await projectsApi.declineInvitation(project.id);
+                    await refreshInvitations?.();
+                    navigate(backLink.to, { replace: true });
+                  } catch (err) {
+                    setInviteError(err?.message || t('projects.inviteActionError'));
+                  } finally {
+                    setInviteBusy(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] font-medium hover:text-[#b42318] hover:border-[#e7a9a2] cursor-pointer disabled:opacity-60"
+              >
+                {inviteBusy ? t('projects.inviteDeclining') : t('projects.inviteDecline')}
+              </button>
+              <button
+                type="button"
+                disabled={inviteBusy}
+                onClick={async () => {
+                  setInviteBusy(true);
+                  setInviteError('');
+                  try {
+                    const accepted = await projectsApi.acceptInvitation(project.id);
+                    setProject(accepted);
+                    cacheProjectDetail(accepted);
+                    await Promise.all([refreshProjects(), refreshInvitations?.()]);
+                  } catch (err) {
+                    setInviteError(err?.message || t('projects.inviteActionError'));
+                  } finally {
+                    setInviteBusy(false);
+                  }
+                }}
+                className="academic-blue px-3.5 py-1.5 rounded-lg font-medium cursor-pointer disabled:opacity-60"
+              >
+                {inviteBusy ? t('projects.inviteAccepting') : t('projects.inviteAcceptFull')}
+              </button>
+            </div>
           </div>
         </div>
       )}

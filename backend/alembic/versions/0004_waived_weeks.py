@@ -1,7 +1,7 @@
 """Add waived_weeks table
 
 Revision ID: 0004_waived_weeks
-Revises: 0003_project_invite_status
+Revises: 0004_user_activated_at
 Create Date: 2027-01-01 15:10:00.000000
 
 """

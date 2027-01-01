@@ -252,6 +252,11 @@ async def post_week_reminders(
 ) -> AdminRemindResponse:
     week_info = parse_week_key(week_key)
     wk = week_info.week_key
+    if await db.get(WaivedWeek, wk) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This week is waived; reminders are disabled",
+        )
     expected_ids = await expected_reporter_ids_for_week(db, wk)
     submitted_ids = set(
         (

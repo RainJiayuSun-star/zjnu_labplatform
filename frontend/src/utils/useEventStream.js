@@ -32,7 +32,18 @@ function openSharedStream() {
   if (typeof window === 'undefined' || typeof window.EventSource !== 'function') {
     return null;
   }
-  if (sharedSource) return sharedSource;
+  const closedState = window.EventSource.CLOSED ?? 2;
+  if (sharedSource) {
+    if (sharedSource.readyState !== closedState) {
+      return sharedSource;
+    }
+    try {
+      sharedSource.close();
+    } catch {
+      // ignore close errors on already-closed stream
+    }
+    sharedSource = null;
+  }
   const source = new window.EventSource(STREAM_URL, { withCredentials: true });
   for (const eventType of KNOWN_EVENTS) {
     source.addEventListener(eventType, (event) => {
@@ -83,7 +94,19 @@ export function useEventStream(eventTypes, handler, { enabled = true } = {}) {
     subscriberCount += 1;
     openSharedStream();
 
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        openSharedStream();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
     return () => {
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
       for (const t of types) {
         listeners.get(t)?.delete(wrapped);
       }

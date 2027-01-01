@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { adminApi } from '../../api/admin.js';
 import { authApi } from '../../api/auth.js';
+import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import { useI18n } from '../../i18n/I18nContext.jsx';
 
 export default function AdminReflectionsPage() {
@@ -21,6 +22,7 @@ export default function AdminReflectionsPage() {
   const [showRecipientsPanel, setShowRecipientsPanel] = useState(false);
   const [selectedRecipientIds, setSelectedRecipientIds] = useState([]);
   const [autoIncludeDraft, setAutoIncludeDraft] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -45,11 +47,11 @@ export default function AdminReflectionsPage() {
       const list = await adminApi.listReflections();
       setItems(Array.isArray(list) ? list : []);
     } catch (err) {
-      setError(err?.message || 'Unable to load reflections.');
+      setError(err?.message || t('reflections.unableToLoadList'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const loadDetail = useCallback(async (refId) => {
     setLoading(true);
@@ -58,12 +60,12 @@ export default function AdminReflectionsPage() {
       const d = await adminApi.getReflection(refId);
       setDetail(d);
     } catch (err) {
-      setError(err?.message || 'Unable to load reflection.');
+      setError(err?.message || t('reflections.unableToLoadOne'));
       setDetail(null);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (id) {
@@ -85,7 +87,11 @@ export default function AdminReflectionsPage() {
         is_required: Boolean(p.is_required),
       }))
       .filter((p) => p.prompt_text);
-    if (!title.trim() || cleaned.length === 0) return;
+    if (!title.trim()) return;
+    if (cleaned.length === 0) {
+      setError(t('reflections.promptsRequired'));
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -106,7 +112,7 @@ export default function AdminReflectionsPage() {
       setPrompts([{ prompt_text: '', helper_text: '', is_required: true }]);
       navigate(`/admin/reflections/${created.id}`);
     } catch (err) {
-      setError(err?.message || 'Unable to create reflection.');
+      setError(err?.message || t('reflections.unableToCreate'));
     } finally {
       setBusy(false);
     }
@@ -119,7 +125,7 @@ export default function AdminReflectionsPage() {
       const updated = await fn();
       if (updated) setDetail(updated);
     } catch (err) {
-      setError(err?.message || 'Action failed.');
+      setError(err?.message || t('reflections.actionFailed'));
     } finally {
       setBusy(false);
     }
@@ -128,11 +134,14 @@ export default function AdminReflectionsPage() {
   async function handleDeleteDraft() {
     if (!detail) return;
     setBusy(true);
+    setError('');
     try {
       await adminApi.deleteReflection(detail.id);
+      setConfirmDeleteOpen(false);
       navigate('/admin/reflections');
     } catch (err) {
-      setError(err?.message || 'Unable to delete draft.');
+      setConfirmDeleteOpen(false);
+      setError(err?.message || t('reflections.unableToDeleteDraft'));
     } finally {
       setBusy(false);
     }
@@ -140,12 +149,16 @@ export default function AdminReflectionsPage() {
 
   async function handleExportMd() {
     if (!detail) return;
+    setError('');
     try {
       const res = await fetch(
         `/api/v1/admin/reflections/${encodeURIComponent(detail.id)}/export?format=md`,
         { credentials: 'include' },
       );
-      if (!res.ok) return;
+      if (!res.ok) {
+        setError(t('reflections.unableToExport'));
+        return;
+      }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -153,8 +166,8 @@ export default function AdminReflectionsPage() {
       a.download = `${detail.title.replace(/\s+/g, '_')}.md`;
       a.click();
       URL.revokeObjectURL(url);
-    } catch {
-      // ignore download error
+    } catch (err) {
+      setError(err?.message || t('reflections.unableToExport'));
     }
   }
 
@@ -260,7 +273,7 @@ export default function AdminReflectionsPage() {
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={handleDeleteDraft}
+                        onClick={() => setConfirmDeleteOpen(true)}
                         className="px-3.5 py-2 rounded-full border border-[#f5c2bc] text-[#b42318] hover:bg-[#fdecea] font-medium cursor-pointer"
                       >
                         {t('reflections.deleteDraft')}
@@ -369,6 +382,9 @@ export default function AdminReflectionsPage() {
                       </button>
                     </div>
                   </div>
+                  {detail.status === 'DRAFT' && (
+                    <p className="text-xs text-[#515f74]">{t('reflections.publishSelectHint')}</p>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                     {labUsers.map((u) => {
                       const checked = selectedRecipientIds.includes(u.id);
@@ -589,6 +605,16 @@ export default function AdminReflectionsPage() {
               )}
             </>
           )}
+          <ConfirmDialog
+            open={confirmDeleteOpen}
+            title={t('reflections.deleteDraftTitle')}
+            description={t('reflections.deleteDraftDesc')}
+            confirmLabel={t('reflections.deleteDraft')}
+            confirmVariant="danger"
+            busy={busy}
+            onConfirm={handleDeleteDraft}
+            onCancel={() => setConfirmDeleteOpen(false)}
+          />
         </div>
       </main>
     );
@@ -660,8 +686,9 @@ export default function AdminReflectionsPage() {
             <h2 className="text-base font-semibold text-[#1c2430]">{t('reflections.createTitle')}</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="font-medium text-[#515f74]">{t('reflections.fieldTitle')}</label>
+                <label htmlFor="ref-title" className="font-medium text-[#515f74]">{t('reflections.fieldTitle')}</label>
                 <input
+                  id="ref-title"
                   type="text"
                   required
                   value={title}
@@ -670,8 +697,9 @@ export default function AdminReflectionsPage() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="font-medium text-[#515f74]">{t('reflections.fieldDue')}</label>
+                <label htmlFor="ref-due" className="font-medium text-[#515f74]">{t('reflections.fieldDue')}</label>
                 <input
+                  id="ref-due"
                   type="date"
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
@@ -680,8 +708,9 @@ export default function AdminReflectionsPage() {
               </div>
             </div>
             <div className="space-y-1">
-              <label className="font-medium text-[#515f74]">{t('reflections.fieldDesc')}</label>
+              <label htmlFor="ref-desc" className="font-medium text-[#515f74]">{t('reflections.fieldDesc')}</label>
               <textarea
+                id="ref-desc"
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -689,12 +718,13 @@ export default function AdminReflectionsPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="font-medium text-[#515f74]">{t('reflections.fieldVisibility')}</label>
-              <div className="flex gap-2">
+              <span id="ref-vis-label" className="block font-medium text-[#515f74]">{t('reflections.fieldVisibility')}</span>
+              <div role="group" aria-labelledby="ref-vis-label" className="flex gap-2">
                 {['ADMINS', 'LAB'].map((v) => (
                   <button
                     key={v}
                     type="button"
+                    aria-pressed={visibility === v}
                     onClick={() => setVisibility(v)}
                     className={`px-3 py-1.5 rounded-full border font-medium cursor-pointer ${
                       visibility === v
@@ -708,10 +738,11 @@ export default function AdminReflectionsPage() {
               </div>
             </div>
             <div className="space-y-2">
-              <label className="font-medium text-[#515f74]">{t('reflections.prompts')}</label>
+              <label htmlFor="ref-prompt-0" className="font-medium text-[#515f74]">{t('reflections.prompts')}</label>
               {prompts.map((p, idx) => (
                 <div key={idx} className="flex items-start gap-2">
                   <input
+                    id={`ref-prompt-${idx}`}
                     type="text"
                     required
                     value={p.prompt_text}

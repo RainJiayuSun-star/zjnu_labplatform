@@ -991,7 +991,8 @@ export default function LabSettingsPage() {
                   <div className="divide-y divide-[#eef0f5]">
                     {invitedMembers.map((m) => {
                       const meta = formatAcademicMeta(m);
-                      const roleLabel = m.role === 'ADMIN' ? 'Administrator' : 'Student';
+                      const roleLabel =
+                        m.role === 'ADMIN' ? t('account.administrator') : t('account.student');
                       return (
                         <div key={m.id} id={`lab-member-${m.id}`} className="py-3">
                           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1000,6 +1001,9 @@ export default function LabSettingsPage() {
                               <div className="space-y-0.5 min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="font-semibold text-[#1c2430]">{m.name}</span>
+                                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-[#fef6e7] text-[#9a5b08] border border-[#f0ce8c]">
+                                    {t('settings.awaitingJoin')}
+                                  </span>
                                   <span className="text-[#8a96a8]">{m.email}</span>
                                 </div>
                                 <div className="text-[#515f74]">
@@ -1017,7 +1021,7 @@ export default function LabSettingsPage() {
                                     participates_in_reports: !m.participates_in_reports,
                                   }).catch(() => {})
                                 }
-                                title="Tracking starts after the member completes first sign-in and password setup."
+                                title={t('settings.weeklyReportsInvitedTitle')}
                                 className={`px-2.5 py-1 rounded-full border text-xs font-medium transition cursor-pointer disabled:opacity-60 ${
                                   m.participates_in_reports
                                     ? 'border-[#c7d9ea] bg-[#eef4f9] text-[#194d79]'
@@ -1025,8 +1029,8 @@ export default function LabSettingsPage() {
                                 }`}
                               >
                                 {m.participates_in_reports
-                                  ? 'Weekly reports: On'
-                                  : 'Weekly reports: Off'}
+                                  ? t('settings.weeklyReportsOn')
+                                  : t('settings.weeklyReportsOff')}
                               </button>
 
                               <button
@@ -1035,7 +1039,7 @@ export default function LabSettingsPage() {
                                 onClick={() => setEditingMemberId(m.id)}
                                 className="px-2.5 py-1 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] hover:border-[#194d79] hover:text-[#194d79] font-medium transition cursor-pointer disabled:opacity-60"
                               >
-                                Edit
+                                {t('common.edit')}
                               </button>
 
                               <button
@@ -1051,10 +1055,10 @@ export default function LabSettingsPage() {
                                 type="button"
                                 disabled={busyUserId === m.id}
                                 onClick={() => setConfirmAction({ type: 'deactivate', member: m })}
-                                title="Deactivate this pending invite"
+                                title={t('settings.deactivatePendingInviteTitle')}
                                 className="px-2.5 py-1 rounded-lg border border-[#e7a9a2] bg-white text-[#b42318] hover:bg-[#fdecea] font-medium transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                               >
-                                Deactivate
+                                {t('settings.deactivate')}
                               </button>
                             </div>
                           </div>

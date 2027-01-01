@@ -1290,7 +1290,7 @@ export function ProjectCollaborationSection({
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative inline-flex items-center flex-1 min-w-[180px]">
                 <select
-                  aria-label="Select collaborator"
+                  aria-label={t('projects.selectCollaboratorLabel')}
                   value={selectedUserId}
                   onChange={(e) => setSelectedUserId(e.target.value)}
                   className="appearance-none w-full rounded-lg border border-[#d6dce6] bg-white pl-2.5 pr-8 py-1.5 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] cursor-pointer"
@@ -1319,7 +1319,7 @@ export function ProjectCollaborationSection({
               </div>
               <div className="relative inline-flex items-center">
                 <select
-                  aria-label="Member role"
+                  aria-label={t('projects.memberRoleLabel')}
                   value={memberRole}
                   onChange={(e) => setMemberRole(e.target.value)}
                   className="appearance-none rounded-lg border border-[#d6dce6] bg-white pl-2.5 pr-8 py-1.5 text-xs text-[#1c2430] focus:outline-none focus:border-[#194d79] cursor-pointer"
@@ -1376,7 +1376,7 @@ export function ProjectCollaborationSection({
               {canEdit && onUpdateMemberRole && (isAdmin || m.member_role !== 'ADMIN') ? (
                 <span className="relative inline-flex items-center">
                   <select
-                    aria-label={`${m.name} role`}
+                    aria-label={t('projects.memberRoleAria', { name: m.name })}
                     value={m.member_role}
                     disabled={updatingRoleUserId === m.user_id}
                     onChange={async (e) => {
@@ -1387,7 +1387,7 @@ export function ProjectCollaborationSection({
                       try {
                         await onUpdateMemberRole(m.user_id, nextRole);
                       } catch (err) {
-                        setError(err?.message || 'Unable to update member role.');
+                        setError(err?.message || t('projects.unableToUpdateRole'));
                       } finally {
                         setUpdatingRoleUserId(null);
                       }
@@ -1436,7 +1436,7 @@ export function ProjectCollaborationSection({
                 <button
                   type="button"
                   disabled={removingUserId === m.user_id}
-                  aria-label={`Remove ${m.name}`}
+                  aria-label={t('projects.removeMemberAria', { name: m.name })}
                   onClick={() => setConfirmRemoveMember(m)}
                   className="text-[#8a96a8] hover:text-[#b42318] disabled:opacity-40 cursor-pointer ml-0.5 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#194d79]"
                 >

@@ -6,6 +6,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -162,11 +163,16 @@ async def list_admin_reflections(db: AsyncSession) -> list[ReflectionAdminListIt
             )
         ).all()
     )
-    # Option B: PRIVATE responses never count as submitted
+    # Option B: PRIVATE responses never count as submitted; ignore removed recipients
     sub_counts = dict(
         (
             await db.execute(
                 select(ReflectionResponse.reflection_id, func.count(ReflectionResponse.id))
+                .join(
+                    ReflectionRecipient,
+                    (ReflectionRecipient.reflection_id == ReflectionResponse.reflection_id)
+                    & (ReflectionRecipient.user_id == ReflectionResponse.user_id),
+                )
                 .where(
                     ReflectionResponse.reflection_id.in_(ids),
                     ReflectionResponse.visibility != ReflectionResponseVisibility.PRIVATE,
@@ -727,7 +733,13 @@ async def get_member_reflection_detail(
         peer_rows = list(
             (
                 await db.execute(
-                    select(ReflectionResponse).where(
+                    select(ReflectionResponse)
+                    .join(
+                        ReflectionRecipient,
+                        (ReflectionRecipient.reflection_id == ReflectionResponse.reflection_id)
+                        & (ReflectionRecipient.user_id == ReflectionResponse.user_id),
+                    )
+                    .where(
                         ReflectionResponse.reflection_id == ref.id,
                         ReflectionResponse.user_id != user.id,
                         ReflectionResponse.visibility == ReflectionResponseVisibility.LAB,
@@ -817,27 +829,25 @@ async def save_member_reflection_response(
                 )
 
     now = _now_utc()
-    resp = (
-        await db.execute(
-            select(ReflectionResponse).where(
-                ReflectionResponse.reflection_id == ref.id,
-                ReflectionResponse.user_id == user.id,
-            )
-        )
-    ).scalar_one_or_none()
-    if resp is None:
-        resp = ReflectionResponse(
+    resp_stmt = (
+        pg_insert(ReflectionResponse)
+        .values(
             reflection_id=ref.id,
             user_id=user.id,
             visibility=payload.visibility,
             submitted_at=now,
             updated_at=now,
         )
-        db.add(resp)
-        await db.flush()
-    else:
-        resp.visibility = payload.visibility
-        resp.updated_at = now
+        .on_conflict_do_update(
+            constraint="uq_reflection_responses_reflection_user",
+            set_={
+                "visibility": payload.visibility,
+                "updated_at": now,
+            },
+        )
+        .returning(ReflectionResponse)
+    )
+    resp = (await db.execute(resp_stmt)).scalar_one()
 
     await db.execute(
         delete(ReflectionAnswer).where(ReflectionAnswer.response_id == resp.id)
@@ -924,7 +934,11 @@ async def update_reflection_recipients(
 
 
 async def auto_enroll_user_in_open_reflections(db: AsyncSession, user: User) -> int:
-    if not user.is_active:
+    if (
+        not user.is_active
+        or user.role != UserRole.STUDENT
+        or not user.participates_in_reports
+    ):
         return 0
     open_ids = list(
         (

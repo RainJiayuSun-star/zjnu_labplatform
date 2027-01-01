@@ -113,6 +113,7 @@ export default function StudentLayout() {
   const [pendingReflections, setPendingReflections] = useState(0);
   const [pendingInvitations, setPendingInvitations] = useState([]);
   const [inviteBusyId, setInviteBusyId] = useState(null);
+  const [inviteError, setInviteError] = useState('');
 
   const refreshInvitations = useCallback(() => {
     if (isAlumni) {
@@ -693,7 +694,13 @@ export default function StudentLayout() {
                   ? 'border-[#dce2ec] bg-[#f1f3f7] text-[#515f74]'
                   : 'border-[#c7d9ea] bg-[#eef4f9] text-[#194d79]';
             const message = isWaived
-              ? `${t('nav.currentWeekBannerWaived', { week: weekLabel })}${waivedNote ? `（${waivedNote}）` : ''}`
+              ? `${t('nav.currentWeekBannerWaived', { week: weekLabel })}${
+                  waivedNote
+                    ? locale === 'zh-CN'
+                      ? `（${waivedNote}）`
+                      : ` (${waivedNote})`
+                    : ''
+                }`
               : isSubmitted
                 ? t('nav.currentWeekBannerSubmitted', { week: weekLabel })
                 : isPrivate
@@ -719,6 +726,14 @@ export default function StudentLayout() {
               </div>
             );
           })()}
+          {!isAlumni && inviteError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#f5c2bc] bg-[#fdecea] px-4 py-2.5 text-xs text-[#b42318]"
+            >
+              {inviteError}
+            </div>
+          )}
           {!isAlumni && pendingInvitations.length > 0 && pendingInvitations.map((inv) => {
             const busy = inviteBusyId === inv.project_id;
             return (
@@ -744,11 +759,14 @@ export default function StudentLayout() {
                     disabled={busy}
                     onClick={async () => {
                       setInviteBusyId(inv.project_id);
+                      setInviteError('');
                       try {
                         await projectsApi.declineInvitation(inv.project_id);
                         setPendingInvitations((prev) =>
                           prev.filter((item) => item.project_id !== inv.project_id),
                         );
+                      } catch (err) {
+                        setInviteError(err?.message || t('projects.inviteActionError'));
                       } finally {
                         setInviteBusyId(null);
                       }
@@ -762,6 +780,7 @@ export default function StudentLayout() {
                     disabled={busy}
                     onClick={async () => {
                       setInviteBusyId(inv.project_id);
+                      setInviteError('');
                       try {
                         const accepted = await projectsApi.acceptInvitation(inv.project_id);
                         setPendingInvitations((prev) =>
@@ -769,6 +788,8 @@ export default function StudentLayout() {
                         );
                         cacheProjectDetail(accepted);
                         await refreshProjects();
+                      } catch (err) {
+                        setInviteError(err?.message || t('projects.inviteActionError'));
                       } finally {
                         setInviteBusyId(null);
                       }

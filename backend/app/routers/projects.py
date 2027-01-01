@@ -633,6 +633,11 @@ async def accept_project_invitation(
     db: AsyncSession = Depends(get_db),
 ) -> ProjectDetailOut:
     project = await get_project_or_404(db, project_id, for_update=True)
+    if project.status != ProjectStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot accept invitation for a non-active project",
+        )
     membership = await get_membership(db, project.id, user.id)
     if membership is None or membership.invite_status != InviteStatus.PENDING:
         raise HTTPException(

@@ -13,6 +13,7 @@ export function useLiveUpdateCheck({
   const [pendingUpdate, setPendingUpdate] = useState(null);
   const pollSeqRef = useRef(0);
   const lastCheckAtRef = useRef(0);
+  const sseTimerRef = useRef(null);
 
   const resourceKeyRef = useRef(resourceKey);
   resourceKeyRef.current = resourceKey;
@@ -44,6 +45,10 @@ export function useLiveUpdateCheck({
   }, []);
 
   useEffect(() => {
+    if (sseTimerRef.current) {
+      clearTimeout(sseTimerRef.current);
+      sseTimerRef.current = null;
+    }
     pollSeqRef.current += 1;
     lastCheckAtRef.current = 0;
     setPendingUpdate(null);
@@ -109,12 +114,33 @@ export function useLiveUpdateCheck({
     };
   }, [enabled, resourceKey, debounceMs]);
 
+  const sseEnabled = Boolean(enabled && resourceKey);
+
+  useEffect(() => {
+    if (!sseEnabled && sseTimerRef.current) {
+      clearTimeout(sseTimerRef.current);
+      sseTimerRef.current = null;
+    }
+    return () => {
+      if (sseTimerRef.current) {
+        clearTimeout(sseTimerRef.current);
+        sseTimerRef.current = null;
+      }
+    };
+  }, [sseEnabled]);
+
   useEventStream(
     ['report.updated'],
     () => {
-      runCheckRef.current?.({ force: true });
+      if (sseTimerRef.current) {
+        clearTimeout(sseTimerRef.current);
+      }
+      sseTimerRef.current = setTimeout(() => {
+        sseTimerRef.current = null;
+        runCheckRef.current?.({ force: true });
+      }, 600);
     },
-    { enabled: Boolean(enabled && resourceKey) },
+    { enabled: sseEnabled },
   );
 
   const hasPendingUpdate = Boolean(pendingUpdate && pendingUpdate.key === resourceKey);

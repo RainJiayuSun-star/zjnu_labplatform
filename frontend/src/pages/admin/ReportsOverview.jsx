@@ -241,8 +241,8 @@ function MonthlyRollupView({ yearMonth }) {
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-[#eef0f5] text-[#515f74]">
-                  <th className="py-2.5 px-6 font-medium">{locale === 'zh-CN' ? '周次' : 'Week'}</th>
-                  <th className="py-2.5 px-4 text-right font-medium">{locale === 'zh-CN' ? '已提交' : 'Submitted'}</th>
+                  <th className="py-2.5 px-6 font-medium">{t('monthly.weekHeader')}</th>
+                  <th className="py-2.5 px-4 text-right font-medium">{t('monthly.submittedHeader')}</th>
                   <th className="py-2.5 px-4 text-right font-medium">{t('status.ON_TRACK')}</th>
                   <th className="py-2.5 px-4 text-right font-medium">{t('status.SLOW')}</th>
                   <th className="py-2.5 px-4 text-right font-medium">{t('status.NEED_PI')}</th>
@@ -333,10 +333,10 @@ function MonthlyRollupView({ yearMonth }) {
 
       <section className="bg-white rounded-xl border border-[#e2e6ee] p-6 space-y-3">
         <h3 className="text-base font-semibold text-[#1c2430] tracking-tight">
-          Project Updates
+          {t('monthly.projectUpdates')}
         </h3>
         {updates.length === 0 ? (
-          <p className="text-sm text-[#8a96a8]">No project updates recorded for this month.</p>
+          <p className="text-sm text-[#8a96a8]">{t('monthly.noProjectUpdatesRecorded')}</p>
         ) : (
           <ul className="divide-y divide-[#eef0f5] -my-2">
             {updates.map((item, idx) => (
@@ -1028,7 +1028,9 @@ export default function ReportsOverview() {
       <main
         className={`flex-1 min-w-0 bg-[#f9f9fd] p-6 sm:p-8 ${
           peekOpen
-            ? 'lg:pl-8 lg:pr-6'
+            ? sidebar.collapsed
+              ? 'lg:pl-14 lg:pr-6'
+              : 'lg:pl-8 lg:pr-6'
             : 'lg:pl-[max(3.5rem,calc(50vw-32rem-var(--sidebar-w)))] lg:pr-8'
         } transition-[padding] duration-200 ease-out`}
       >
@@ -1175,7 +1177,9 @@ export default function ReportsOverview() {
               <div className="rounded-xl border border-[#dce2ec] bg-[#f1f3f7] px-4 py-2.5 text-xs text-[#515f74] flex flex-wrap items-center gap-2">
                 <span>{t('admin.waivedAdminBanner')}</span>
                 {overview.waived_note && (
-                  <span className="font-medium text-[#1c2430]">（{overview.waived_note}）</span>
+                  <span className="font-medium text-[#1c2430]">
+                    {locale === 'zh-CN' ? `（${overview.waived_note}）` : `(${overview.waived_note})`}
+                  </span>
                 )}
               </div>
             )}
