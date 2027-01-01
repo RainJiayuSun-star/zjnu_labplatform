@@ -7,7 +7,15 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models import ReportFeedback, ReportReminder, ReportStatus, User, WeeklyReport
+from app.models import (
+    ReportFeedback,
+    ReportReminder,
+    ReportStatus,
+    ReportVisibility,
+    User,
+    WaivedWeek,
+    WeeklyReport,
+)
 from app.schemas.admin import (
     AdminAnalyticsOut,
     AdminFeedbackCreateRequest,
@@ -17,11 +25,13 @@ from app.schemas.admin import (
     AdminResolvePatchRequest,
     AdminSeenPatchRequest,
     AdminTimelineOut,
+    AdminWaiveWeekRequest,
     AdminWeekOverviewOut,
 )
 from app.schemas.reports import WeeklyReportOut
 from app.services.audit import record_audit
 from app.services.auth import require_active_admin
+from app.services.events import event_hub
 from app.services.reports import (
     build_admin_analytics,
     build_admin_month_summary_view,
@@ -54,6 +64,51 @@ async def get_admin_week_overview(
     db: AsyncSession = Depends(get_db),
 ) -> AdminWeekOverviewOut:
     week_info = parse_week_key(week_key)
+    return await build_admin_week_overview(db, week_info=week_info)
+
+
+@router.put("/weeks/{week_key}/waive", response_model=AdminWeekOverviewOut)
+async def set_week_waived(
+    week_key: str,
+    payload: AdminWaiveWeekRequest,
+    admin: User = Depends(require_active_admin),
+    db: AsyncSession = Depends(get_db),
+) -> AdminWeekOverviewOut:
+    week_info = parse_week_key(week_key)
+    wk = week_info.week_key
+    existing = await db.get(WaivedWeek, wk)
+    cleaned_note = (payload.note or "").strip() or None
+
+    if payload.waived:
+        if existing is None:
+            db.add(WaivedWeek(week_key=wk, note=cleaned_note, waived_by=admin.id))
+        else:
+            existing.note = cleaned_note
+            existing.waived_by = admin.id
+            existing.waived_at = datetime.now(timezone.utc)
+        record_audit(
+            db,
+            actor_id=admin.id,
+            action="week.waive",
+            entity_type="waived_week",
+            entity_id=admin.id,
+            before={"week_key": wk, "waived": existing is not None},
+            after={"week_key": wk, "waived": True, "note": cleaned_note},
+        )
+    elif existing is not None:
+        await db.delete(existing)
+        record_audit(
+            db,
+            actor_id=admin.id,
+            action="week.unwaive",
+            entity_type="waived_week",
+            entity_id=admin.id,
+            before={"week_key": wk, "waived": True, "note": existing.note},
+            after={"week_key": wk, "waived": False},
+        )
+
+    await db.commit()
+    event_hub.publish("report.updated", week_key=wk)
     return await build_admin_week_overview(db, week_info=week_info)
 
 
@@ -199,7 +254,14 @@ async def post_week_reminders(
     wk = week_info.week_key
     expected_ids = await expected_reporter_ids_for_week(db, wk)
     submitted_ids = set(
-        (await db.execute(select(WeeklyReport.user_id).where(WeeklyReport.week_key == wk)))
+        (
+            await db.execute(
+                select(WeeklyReport.user_id).where(
+                    WeeklyReport.week_key == wk,
+                    WeeklyReport.visibility != ReportVisibility.PRIVATE,
+                )
+            )
+        )
         .scalars()
         .all()
     )

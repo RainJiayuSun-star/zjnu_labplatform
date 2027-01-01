@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { authApi } from '../../api/auth.js';
 import { directionsApi } from '../../api/directions.js';
 import { meApi } from '../../api/me.js';
@@ -13,7 +13,9 @@ import {
 import StatusPill, { StatusMarker } from '../../components/StatusPill.jsx';
 import Timeline from '../../components/Timeline.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useI18n } from '../../i18n/I18nContext.jsx';
 import { weekLongLabel } from '../../utils/dates.js';
+import { useEventStream } from '../../utils/useEventStream.js';
 import StudentRightRail from './StudentRightRail.jsx';
 
 function getJoinedYear(joinedAt) {
@@ -32,11 +34,25 @@ function renderCompactMarker(status, label) {
   );
 }
 
-function renderStudentWeekMeta(week) {
+function renderStudentWeekMeta(week, t) {
+  if (week.is_waived && !week.submitted) {
+    return (
+      <span className="text-xs font-medium text-[#515f74] whitespace-nowrap">
+        {t('status.WAIVED')}
+      </span>
+    );
+  }
+  if (week.is_private && !week.submitted) {
+    return (
+      <span className="text-xs font-medium text-[#515f74] whitespace-nowrap">
+        {t('audience.privateOnly')}
+      </span>
+    );
+  }
   if (!week.submitted && week.expected !== false && week.has_reminder) {
     return (
       <span className="text-xs font-medium text-[#9a5b08] whitespace-nowrap">
-        Reminder
+        {t('status.REMINDER')}
       </span>
     );
   }
@@ -45,32 +61,37 @@ function renderStudentWeekMeta(week) {
       return <StatusPill status="NEED_PI" resolved={false} />;
     }
     if (week.seen_by_admin && week.edited_after_seen) {
-      return renderCompactMarker('EDITED', 'Edited since seen');
+      return renderCompactMarker('EDITED', t('student.editedSinceSeen'));
     }
     if (week.seen_by_admin) {
-      return renderCompactMarker('RESOLVED', 'Seen');
+      return renderCompactMarker('RESOLVED', t('status.SEEN'));
     }
     if (week.status === 'NEED_PI') {
-      return renderCompactMarker('RESOLVED', 'Resolved');
+      return renderCompactMarker('RESOLVED', t('status.RESOLVED'));
     }
     if (week.status === 'SLOW') {
-      return renderCompactMarker('SLOW', 'Slow');
+      return renderCompactMarker('SLOW', t('status.SLOW'));
     }
     if (week.status === 'ON_TRACK') {
-      return renderCompactMarker('ON_TRACK', 'On Track');
+      return renderCompactMarker('ON_TRACK', t('status.ON_TRACK'));
     }
-    return renderCompactMarker('ON_TRACK', 'Saved');
+    return renderCompactMarker('ON_TRACK', t('student.timelineSaved'));
   }
   if (week.expected === false) {
     return null;
   }
   if (week.due_tag === 'Due Fri') {
-    return <span className="text-xs text-[#b45309] font-medium whitespace-nowrap">Due Fri</span>;
+    return (
+      <span className="text-xs text-[#b45309] font-medium whitespace-nowrap">
+        {t('status.DUE_FRI')}
+      </span>
+    );
   }
   if (week.due_tag) {
-    return <span className="text-xs text-[#8a96a8] whitespace-nowrap">{week.due_tag}</span>;
+    const tagText = week.due_tag === 'Draft' ? t('status.DRAFT') : week.due_tag;
+    return <span className="text-xs text-[#8a96a8] whitespace-nowrap">{tagText}</span>;
   }
-  return <span className="text-xs text-[#8a96a8] whitespace-nowrap">Draft</span>;
+  return <span className="text-xs text-[#8a96a8] whitespace-nowrap">{t('status.DRAFT')}</span>;
 }
 
 function parseYearFromRoute(pathname, weekKey, yearMonth) {
@@ -86,8 +107,81 @@ function parseYearFromRoute(pathname, weekKey, yearMonth) {
 
 export default function StudentLayout() {
   const { isAlumni } = useAuth();
+  const { t, locale } = useI18n();
   const params = useParams();
   const location = useLocation();
+  const [pendingReflections, setPendingReflections] = useState(0);
+  const [pendingInvitations, setPendingInvitations] = useState([]);
+  const [inviteBusyId, setInviteBusyId] = useState(null);
+
+  const refreshInvitations = useCallback(() => {
+    if (isAlumni) {
+      setPendingInvitations([]);
+      return Promise.resolve();
+    }
+    return projectsApi
+      .listMyInvitations()
+      .then((items) => {
+        setPendingInvitations(Array.isArray(items) ? items : []);
+      })
+      .catch(() => {
+        // Keep last known invitations on transient error.
+      });
+  }, [isAlumni]);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      meApi
+        .listReflections()
+        .then((res) => {
+          if (!active) return;
+          setPendingReflections(Number(res?.pending_count ?? 0));
+        })
+        .catch(() => {
+          if (active) setPendingReflections(0);
+        });
+      if (!isAlumni) {
+        projectsApi
+          .listMyInvitations()
+          .then((items) => {
+            if (!active) return;
+            setPendingInvitations(Array.isArray(items) ? items : []);
+          })
+          .catch(() => {});
+      }
+    };
+    refresh();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', refresh);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [location.pathname, isAlumni]);
+
+  useEventStream(
+    ['project.updated', 'reflection.updated', 'report.updated'],
+    (payload) => {
+      if (payload?.type === 'reflection.updated') {
+        meApi
+          .listReflections()
+          .then((res) => setPendingReflections(Number(res?.pending_count ?? 0)))
+          .catch(() => {});
+      } else if (payload?.type === 'project.updated' && !isAlumni) {
+        refreshInvitations();
+        refreshProjects();
+      } else if (payload?.type === 'report.updated') {
+        refreshTimeline();
+      }
+    },
+    { enabled: true },
+  );
   const navigate = useNavigate();
 
   const leftSidebar = useSidebarState('labplatform_student_left_sidebar', { maxWidth: 340 });
@@ -447,6 +541,8 @@ export default function StudentLayout() {
       directionsError,
       refreshProjects,
       refreshDirections,
+      pendingInvitations,
+      refreshInvitations,
       projectDetailsCache,
       ensureProjectDetail,
       cacheProjectDetail,
@@ -474,6 +570,8 @@ export default function StudentLayout() {
       directionsError,
       refreshProjects,
       refreshDirections,
+      pendingInvitations,
+      refreshInvitations,
       projectDetailsCache,
       ensureProjectDetail,
       cacheProjectDetail,
@@ -506,7 +604,7 @@ export default function StudentLayout() {
           ref={leftExpandRef}
           collapsed
           onClick={leftSidebar.toggleCollapsed}
-          className="hidden lg:inline-flex lg:absolute lg:top-4 lg:left-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs"
+          className={`hidden lg:inline-flex lg:fixed ${isAlumni ? 'lg:top-[7.25rem]' : 'lg:top-20'} lg:left-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs`}
         />
       )}
 
@@ -516,7 +614,7 @@ export default function StudentLayout() {
           side="right"
           collapsed
           onClick={rightSidebar.toggleCollapsed}
-          className="hidden lg:inline-flex lg:absolute lg:top-4 lg:right-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs"
+          className={`hidden lg:inline-flex lg:fixed ${isAlumni ? 'lg:top-[7.25rem]' : 'lg:top-20'} lg:right-4 lg:z-20 bg-white border border-[#e2e6ee] shadow-xs`}
         />
       )}
 
@@ -535,7 +633,7 @@ export default function StudentLayout() {
         activeYearMonth={isMonthRoute ? routeYearMonth : null}
         onSelectWeek={handleSelectWeek}
         onSelectMonth={handleSelectMonth}
-        renderWeekMeta={renderStudentWeekMeta}
+        renderWeekMeta={(week) => renderStudentWeekMeta(week, t)}
         loading={timelineLoading}
         error={timelineError}
         onRetry={refreshTimeline}
@@ -568,6 +666,136 @@ export default function StudentLayout() {
         } ${rightSidebar.collapsed ? 'lg:pr-14' : ''}`.trim()}
       >
         <div className="max-w-5xl mx-auto w-full space-y-6">
+          <div className="space-y-2">
+          {!isAlumni && timeline?.current_week_key && (() => {
+            const currentKey = timeline.current_week_key;
+            const currentWeekObj = (timeline.months || [])
+              .flatMap((m) => m.weeks || [])
+              .find((w) => w.week_key === currentKey);
+            const currentPath = `/student/weeks/${encodeURIComponent(currentKey)}`;
+            const onCurrentWeek =
+              location.pathname === currentPath || location.pathname === '/student/weeks';
+            const weekLabel = weekLongLabel(currentKey, locale);
+            const isSubmitted = Boolean(currentWeekObj?.submitted);
+            const isWaived = Boolean(currentWeekObj?.is_waived);
+            const waivedNote = currentWeekObj?.waived_note || '';
+            const isPrivate = Boolean(currentWeekObj?.is_private && !isSubmitted);
+            const isExpected = currentWeekObj?.expected !== false;
+            const isDraft = currentWeekObj?.due_tag === 'Draft';
+
+            if (!isWaived && !isSubmitted && !isPrivate && (!isExpected || isDraft)) return null;
+
+            const toneClass = isWaived
+              ? 'border-[#dce2ec] bg-[#f1f3f7] text-[#515f74]'
+              : isSubmitted
+                ? 'border-[#cfe3d5] bg-[#f4faf6] text-[#1f6b3b]'
+                : isPrivate
+                  ? 'border-[#dce2ec] bg-[#f1f3f7] text-[#515f74]'
+                  : 'border-[#c7d9ea] bg-[#eef4f9] text-[#194d79]';
+            const message = isWaived
+              ? `${t('nav.currentWeekBannerWaived', { week: weekLabel })}${waivedNote ? `（${waivedNote}）` : ''}`
+              : isSubmitted
+                ? t('nav.currentWeekBannerSubmitted', { week: weekLabel })
+                : isPrivate
+                  ? t('nav.currentWeekBannerPrivate', { week: weekLabel })
+                  : t('nav.currentWeekBannerDue', { week: weekLabel });
+            const actionLabel = isSubmitted || isWaived
+              ? t('nav.currentWeekBannerActionView')
+              : t('nav.currentWeekBannerActionGo');
+
+            return (
+              <div
+                className={`rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${toneClass}`}
+              >
+                <span>{message}</span>
+                {!onCurrentWeek && (
+                  <Link
+                    to={currentPath}
+                    className="font-semibold hover:underline underline-offset-2 whitespace-nowrap"
+                  >
+                    {actionLabel}
+                  </Link>
+                )}
+              </div>
+            );
+          })()}
+          {!isAlumni && pendingInvitations.length > 0 && pendingInvitations.map((inv) => {
+            const busy = inviteBusyId === inv.project_id;
+            return (
+              <div
+                key={inv.project_id}
+                className="rounded-xl border border-[#c7d9ea] bg-[#eef4f9] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#194d79]"
+              >
+                <span>
+                  {t('projects.inviteBannerText', {
+                    inviter: inv.invited_by_name,
+                    title: inv.project_title,
+                  })}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Link
+                    to={`/student/projects/${encodeURIComponent(inv.project_id)}`}
+                    className="font-semibold hover:underline underline-offset-2 whitespace-nowrap mr-1"
+                  >
+                    {t('projects.inviteView')}
+                  </Link>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setInviteBusyId(inv.project_id);
+                      try {
+                        await projectsApi.declineInvitation(inv.project_id);
+                        setPendingInvitations((prev) =>
+                          prev.filter((item) => item.project_id !== inv.project_id),
+                        );
+                      } finally {
+                        setInviteBusyId(null);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-[#d6dce6] bg-white text-[#515f74] font-medium hover:text-[#b42318] hover:border-[#e7a9a2] cursor-pointer disabled:opacity-60"
+                  >
+                    {busy ? t('projects.inviteDeclining') : t('projects.inviteDecline')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setInviteBusyId(inv.project_id);
+                      try {
+                        const accepted = await projectsApi.acceptInvitation(inv.project_id);
+                        setPendingInvitations((prev) =>
+                          prev.filter((item) => item.project_id !== inv.project_id),
+                        );
+                        cacheProjectDetail(accepted);
+                        await refreshProjects();
+                      } finally {
+                        setInviteBusyId(null);
+                      }
+                    }}
+                    className="academic-blue px-2.5 py-1 rounded-lg font-medium cursor-pointer disabled:opacity-60"
+                  >
+                    {busy ? t('projects.inviteAccepting') : t('projects.inviteAccept')}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {pendingReflections > 0 && (
+            <div
+              role="status"
+              className="rounded-xl border border-[#c7d9ea] bg-[#eef4f9] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#194d79]"
+            >
+              <span>{t('reflections.pendingBanner', { count: pendingReflections })}</span>
+              <Link
+                to="/student/reflections"
+                className="font-semibold hover:underline underline-offset-2 whitespace-nowrap"
+              >
+                {t('reflections.title')} →
+              </Link>
+            </div>
+          )}
+          </div>
           <Outlet context={outletContext} />
         </div>
       </main>

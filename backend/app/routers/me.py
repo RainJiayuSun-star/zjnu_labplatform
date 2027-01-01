@@ -14,6 +14,7 @@ from app.schemas.reports import (
     WeeklyReportOut,
 )
 from app.services.auth import allow_password_change_only_if_forced, require_active_user
+from app.services.events import event_hub
 from app.services.reports import (
     build_student_export_data,
     build_student_month_summary_view,
@@ -64,6 +65,7 @@ async def put_my_report(
     )
     await db.commit()
     await db.refresh(report)
+    event_hub.publish("report.updated", week_key=week_info.week_key)
     return await build_weekly_report_out(db, report)
 
 
